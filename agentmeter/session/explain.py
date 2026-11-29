@@ -1029,6 +1029,7 @@ def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = N
             for k in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
                 env.pop(k, None)
         log_p = explain_log_path()
+        start = log_p.stat().st_size if log_p.exists() else 0      # this run's lines start here
         with open(log_p, "a", encoding="utf-8") as lf:
             lf.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} {mspec['id']} on {mspec.get('engine', 'hf')} =====\n")
             lf.flush()
@@ -1043,7 +1044,7 @@ def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = N
                 p.communicate()
                 timed_out = True
         _CHILD["p"] = None
-        err_s = _tail(log_p)
+        err_s = _tail(log_p, start=start)
         if timed_out:
             got = _read_json(out_p)                 # the sections saved before it was killed
             if got and not got.get("error") and got.get("sections"):
@@ -1123,11 +1124,11 @@ def explain_log_path() -> Path:
     return p
 
 
-def _tail(p: Path, n: int = 4000) -> str:
-    """The end of a log file (for an error's trace)."""
+def _tail(p: Path, n: int = 4000, start: int = 0) -> str:
+    """The end of a log file (for an error's trace), never before `start` (this run's first byte)."""
     try:
         with open(p, "rb") as f:
-            f.seek(max(0, f.seek(0, 2) - n))
+            f.seek(max(start, f.seek(0, 2) - n))
             return f.read().decode("utf-8", "replace")
     except OSError:
         return ""

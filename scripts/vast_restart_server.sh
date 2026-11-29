@@ -56,6 +56,13 @@ fi
 
 # the data preparation service runs the same code: restart it too (it registers within a minute)
 if [ -n "${CLOUD_PREP_SECRET:-}" ]; then
+  # an upload being prepared right now is finished first (up to 10 minutes), never cut off
+  for _ in $(seq 1 120); do
+    busy="$(python3 -c 'from agentmeter.server.gpulock import holder; h = holder() or {}; print("yes" if h.get("kind") == "prepare" else "")' 2>/dev/null || true)"
+    [ -z "$busy" ] && break
+    [ "$_" = 1 ] && echo "an upload is being prepared; waiting for it to finish before restarting the preparation service ..."
+    sleep 5
+  done
   pkill -f "scripts/prep_local.py" 2>/dev/null || true
   for _ in $(seq 1 15); do pgrep -f "scripts/prep_local.py" >/dev/null || break; sleep 1; done
   nohup nice -n 19 python3 scripts/prep_local.py run > "$LOGS/prep.log" 2>&1 &

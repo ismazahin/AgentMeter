@@ -516,8 +516,8 @@ function setAgentSlots(res) {
   AG_ORDER = ag.agent_order || ["perceive", "reason", "decide", "act"]; AG_TITLE = {};
   (ag.pipeline || []).forEach(function (a) { if (!a.builtin) AG_TITLE[a.name] = a.title; });
 }
-function agColor(a) { var i = AG_ORDER.indexOf(a); return i < 0 ? "var(--muted)" : "var(--ag-" + (i % 8 + 1) + ")"; }
-function agName(a) { return AG_TITLE[a] || a; }
+function agColor(a) { var i = AG_ORDER.indexOf(a); return i < 0 ? "var(--muted)" : "var(--ag-" + (i % 10 + 1) + ")"; }
+function agName(a) { a = String(a || ""); return AG_TITLE[a] || a.charAt(0).toUpperCase() + a.slice(1); }
 function agentsTab(res) {
   var ag = res.agents;
   if (!ag) return '<div class="card"><p class="muted">This session predates the per-agent breakdown.</p></div>';
@@ -552,6 +552,24 @@ function agentsTab(res) {
 }
 // hand-off diagram: which step's output each later prompt re-sends, and how many tokens
 function oneAgent(res) { var o = ((res.agents || {}).agent_order || []); return o.length === 1; }
+// above four agents the arrows overlap: a matrix of who re-reads whose answer (tokens per flow)
+function handoffMatrix(g) {
+  return g.per_model.map(function (m) {
+    var by = {}, max = 1, tot = {};
+    m.edges.forEach(function (e) { by[e.from + ">" + e.to] = e.tokens; max = Math.max(max, e.tokens || 0); tot[e.to] = (tot[e.to] || 0) + (e.tokens || 0); });
+    var top = g.agents.slice().sort(function (a, b) { return (tot[b] || 0) - (tot[a] || 0); })[0];
+    return '<div class="ho" data-model="' + esc(m.model) + '"><h3><i class="sw" style="--c:' + modelColor(m.model) + '"></i>' + esc(short(m.model)) + ' <span class="muted small">' + fmtNum(m.resent_tokens, 0) + ' tokens re-sent per flow</span></h3>' +
+      '<p class="small" style="margin:4px 0 8px">' + esc(agName(top)) + ' re-reads the most, ' + fmtNum(tot[top] || 0, 0) + ' tokens, because it reads every answer before it.</p>' +
+      '<div class="table-wrap"><table class="ho-mx" id="agents-handoff-matrix"><thead><tr><th>Reads ↓ / answer of →</th>' +
+      g.agents.map(function (a) { return '<th title="' + esc(agName(a)) + '">' + esc(agName(a).slice(0, 4)) + '</th>'; }).join("") + '<th>Re-read</th></tr></thead><tbody>' +
+      g.agents.map(function (to) {
+        return '<tr><td><b style="color:' + agColor(to) + '">' + esc(agName(to)) + '</b></td>' + g.agents.map(function (from) {
+          var v = by[from + ">" + to];
+          return v == null ? '<td class="z">·</td>' : '<td class="v" style="--a:' + Math.round(60 * (v || 0) / max) + '" title="' + esc(agName(to) + " re-reads " + agName(from) + ": " + fmtNum(v, 0) + " tokens") + '">' + fmtNum(v, v < 10 ? 1 : 0) + '</td>';
+        }).join("") + '<td><b>' + fmtNum(tot[to] || 0, 0) + '</b></td></tr>';
+      }).join("") + '</tbody></table></div><p class="small muted" style="margin:6px 0 0">Tokens per flow. A darker cell carries more tokens.</p></div>';
+  }).join("");
+}
 function handoffCard(res) {
   if (oneAgent(res)) return '<div class="card" id="agents-handoffs"><h2>Hand-offs between agents</h2><p class="small" style="margin-bottom:0">Nothing. This run has one agent, so no answer is sent again. ' +
     ((res.session || {}).experiment ? 'The runs with more agents in <a href="#/session/' + enc(SESSION.id) + '/variants">Size &amp; agents</a> show what passing answers on costs.' : "") + '</p></div>';
@@ -559,7 +577,8 @@ function handoffCard(res) {
   if (!g || !g.per_model.length) return "";
   var X = function (i) { return 10 + i * 200; }, W = 130, Y = 92, H = 58;
   var maxTok = Math.max.apply(null, g.per_model.map(function (m) { return Math.max.apply(null, m.edges.map(function (e) { return e.tokens || 0; }).concat([1])); }));
-  var diagrams = g.per_model.map(function (m, mi) {
+  var matrix = g.agents.length > 4;
+  var diagrams = matrix ? handoffMatrix(g) : g.per_model.map(function (m, mi) {
     var idx = {}; g.agents.forEach(function (a, i) { idx[a] = i; });
     var edges = m.edges.map(function (e, ei) {
       var a = idx[e.from], b = idx[e.to], sw = 1.5 + 4 * (e.tokens || 0) / maxTok, lbl = e.tokens == null ? "—" : fmtNum(e.tokens, e.tokens < 10 ? 1 : 0) + " tok";
@@ -582,7 +601,9 @@ function handoffCard(res) {
       '<div class="ho-scroll"><svg viewBox="0 0 ' + (20 + (g.agents.length - 1) * 200 + W) + ' 168" style="min-width:' + Math.max(0, (g.agents.length - 4) * 150) + 'px" role="img" aria-label="' + esc("Hand-offs for " + short(m.model) + ": " + m.edges.map(function (e) { return agName(e.from) + " to " + agName(e.to); }).join(", ")) + '">' +
       '<defs><marker id="ho-arrow-' + mi + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah"/></marker></defs>' + edges + nodes + '</svg></div></div>';
   }).join("");
-  return '<div class="card" id="agents-handoffs"><h2>Hand-offs between agents</h2><p class="muted small" style="margin-top:0">Each arrow is one step\'s answer sent again inside a later step\'s prompt. Its label and thickness are the tokens it carries per flow, which is the sender\'s mean output. This is where the agentic overhead comes from.</p>' + diagrams +
+  return '<div class="card" id="agents-handoffs"><h2>Hand-offs between agents</h2><p class="muted small" style="margin-top:0">' + (matrix
+      ? "Each row is an agent and each filled cell an earlier answer its prompt carries again, in tokens per flow (the sender\'s mean output). This is where the agentic overhead comes from."
+      : "Each arrow is one step\'s answer sent again inside a later step\'s prompt. Its label and thickness are the tokens it carries per flow, which is the sender\'s mean output. This is where the agentic overhead comes from.") + '</p>' + diagrams +
     '<details class="info"><summary>Show as table</summary><div class="table-wrap"><table id="agents-handoff-table"><thead><tr><th>Model</th><th>From</th><th>To</th><th class="num">Tokens re-sent / flow</th></tr></thead><tbody>' +
     g.per_model.map(function (m) { return m.edges.map(function (e) { return '<tr><td class="mono">' + esc(short(m.model)) + '</td><td>' + esc(agName(e.from)) + '</td><td>' + esc(agName(e.to)) + '</td><td class="num">' + fmtNum(e.tokens, 1) + '</td></tr>'; }).join(""); }).join("") +
     '</tbody></table></div></details></div>';
@@ -668,6 +689,41 @@ function refreshLimits() {
   }
   paintLimits();
 }
+// Recommendations for a run compared in Size & agents: what the other runs of the same alerts
+// measured, one sentence each (fewer agents at the same size; the standard size at the same agents)
+function recGroupHtml(res, runs) {
+  var v = (res.session || {}).variant || {}, me = runs.filter(function (r) { return r.session_id === SESSION.id; })[0];
+  if (!me || !me.metrics) return "";
+  var vo = function (r) { var x = r.variant || {}; return { p: x.precision || "4bit", n: +x.agents || 4 }; }, mine = { p: v.precision || "4bit", n: +v.agents || 4 };
+  var done = runs.filter(function (r) { return r.session_id !== SESSION.id && r.metrics && Object.keys(r.metrics).length; });
+  var fewer = done.filter(function (r) { var o = vo(r); return o.p === mine.p && o.n < mine.n; }).sort(function (a, b) { return vo(a).n - vo(b).n; })[0];
+  var std = mine.p !== "4bit" ? done.filter(function (r) { var o = vo(r); return o.p === "4bit" && o.n === mine.n; })[0] : null;
+  var x = function (a, b) { return a && b ? fmtNum(a / b, 1) + " times" : null; };
+  var out = [];
+  Object.keys(me.metrics).forEach(function (m) {
+    var a = me.metrics[m] || {};
+    if (fewer && fewer.metrics[m]) {
+      var b = fewer.metrics[m], n = vo(fewer).n;
+      out.push('<b>Fewer agents.</b> The ' + n + '-agent run of the same alerts took ' + fmtTime(b.mean_latency_s) + ' per flow against ' + fmtTime(a.mean_latency_s) + ' here' +
+        (a.mean_latency_s > b.mean_latency_s ? ' (' + x(a.mean_latency_s, b.mean_latency_s) + ' faster)' : "") + ', used ' + fmtNum(b.mean_tokens_per_flow) + ' tokens against ' + fmtNum(a.mean_tokens_per_flow) +
+        (b.valid_rate != null && a.valid_rate != null ? ', and answered ' + fmtPct(b.valid_rate) + ' of flows against ' + fmtPct(a.valid_rate) + ' here' : "") + '.');
+    }
+    if (std && std.metrics[m]) {
+      var c = std.metrics[m];
+      out.push('<b>4-bit.</b> The 4-bit run with the same ' + mine.n + ' agent' + (mine.n === 1 ? "" : "s") + ' took ' + fmtTime(c.mean_latency_s) + ' per flow against ' + fmtTime(a.mean_latency_s) + ' here' +
+        (c.cost_per_1k_flows_usd != null && a.cost_per_1k_flows_usd != null ? ', at ' + fmtUsd(c.cost_per_1k_flows_usd) + ' per 1,000 flows against ' + fmtUsd(a.cost_per_1k_flows_usd) : "") +
+        (c.total_peak_mb != null && a.total_peak_mb != null ? ', with ' + fmtMB(c.total_peak_mb) + ' of GPU memory against ' + fmtMB(a.total_peak_mb) : "") + '.');
+    }
+  });
+  return out.map(function (t) { return '<p class="small">' + t + '</p>'; }).join("") + (out.length ? '<p class="small muted">Measured on these alerts and this GPU.</p>' : "");
+}
+// how to measure the same flows again: the same file, alerts prepared, alerts and classes triaged, threshold
+function reproSteps(res, job, nFlows) {
+  var ids = res.ids || {}, smp = (((res.session_identity || {}).settings || {}).sample) || {};
+  if (!ids.n_prepared) return "upload the same file and pick the same number of flows (" + fmtNum(nFlows) + ")";
+  return "upload the same file, prepare the same number of alerts (" + fmtNum(ids.n_prepared) + "), and triage " + fmtNum(nFlows) + " alerts" +
+    (smp.classes && smp.classes.length ? " of the same classes (" + smp.classes.join(", ") + ")" : " of every class") + " at IDS threshold " + fmtNum(ids.threshold, 3);
+}
 function recLimitsTab(res) {
   var rel = res.relative_comparison, dh = res.decision_helper, h = [];
   var hint = window.REPORT ? window.REPORT.optimisationHint(res, ((res.per_model || [])[0] || {}).db_label) : { text: "" };
@@ -679,7 +735,10 @@ function recLimitsTab(res) {
   var vline = rel && typeof headline === "function" ? headline(rel, res.per_model || []) + "." : vhead;
   h.push('<div class="card"><h2>Measured verdict</h2><p class="verdict">' + esc(vline) + '</p>' +
     '<p class="verdict-why"><a href="#/session/' + enc(SESSION.id || "") + '/overview" data-to-verdict>See the full verdict on Overview</a></p>' +
-    (hint.text ? '<p class="small">' + esc(hint.text) + '</p>' : "") + '<p class="muted small">Decision support, not a deployment sign-off.</p></div>');
+    '<div id="rec-group"></div>' + (hint.text ? '<p class="small">' + ((res.session || {}).experiment ? "<b>Within this pipeline.</b> " : "") + esc(hint.text) + '</p>' : "") +
+    '<p class="muted small">Decision support, not a deployment sign-off.</p></div>');
+  var exp = (res.session || {}).experiment;
+  if (exp && typeof xpLoad === "function") xpLoad(exp).then(function (runs) { var el = $("rec-group"); if (el) el.innerHTML = recGroupHtml(res, runs); });
   h.push(pickerCard(res), fitCard(res));
   if (dh) {
     h.push('<form class="card" id="dh-form" novalidate><h2>Does a model fit your limits?</h2><p class="muted small">' + esc(dh.framing) +
@@ -776,7 +835,7 @@ function downloadsTab(res, job) {
     '<h3 style="margin-top:16px">Reproducibility package</h3><p class="muted small" style="margin-top:0">One .zip with everything needed to check or repeat this session: the results, the exact settings and pipeline, ' +
     'the GPU, driver and library versions, the prepared flows with their fingerprint, the PDF and a README saying how to run it again.</p>' +
     '<div class="actions"><button type="button" class="btn" id="svc-dl-repro">Download reproducibility package (.zip)</button><span class="small muted" id="svc-repro-status" aria-live="polite"></span></div></div>' +
-    '<div class="card"><h2>Prepared set</h2><p class="muted small">The exact flows this session measured. Download them to keep them. To measure them again, start a new benchmark: upload the same file and pick the same number of flows, and the fingerprint will match.</p>' +
+    '<div class="card"><h2>Prepared set</h2><p class="muted small">The exact flows this session measured. Download them to keep them. To measure them again, start a new benchmark: ' + esc(reproSteps(res, job, (res.session || {}).n_flows)) + '. The fingerprint will then match.</p>' +
     '<p class="mono small">' + esc(job.run_name || "") + '</p><div class="actions" id="svc-downloads"></div>' +
     '<div class="actions"><a class="btn" id="svc-again" href="#/new">New benchmark</a></div></div>' +
     (CP && job.can_delete ? '<div class="card"><h2>Delete this session</h2><p class="muted small">Removes the stored session (results, PDF, prepared-set copy) for everyone. ' +
@@ -836,7 +895,7 @@ function reproPackage(res, job, btn) {
       "- Settings fingerprint: `" + (ident.settings_fingerprint || "unknown") + "`\n" +
       "- Driver / CUDA: " + (env.driver_version || "—") + " / " + (env.cuda_runtime_version || "—") + ", torch " + (env.torch || "—") + ", transformers " + (env.transformers || "—") + ", bitsandbytes " + (env.bitsandbytes || "—") + "\n" +
       "\n## How to run it again\n\n" +
-      "1. Open AgentMeter's New benchmark (" + again + "), upload the same file and pick the same number of flows (" + fmtNum(run.n_flows || job.n_flows) + ").\n" +
+      "1. Open AgentMeter's New benchmark (" + again + "), " + reproSteps(res, job, run.n_flows || job.n_flows) + ".\n" +
       "   Preparation is repeatable (fixed seed), so the prepared set's SHA-256 above comes out the same. The models were: " + (run.models || []).join(", ") + ".\n" +
       "2. Use the same GPU type. Results are only comparable on the same prepared set, GPU and settings.\n" +
       "3. The new session appears on Leaderboard > Consistency next to this one, and a change beyond the usual spread is flagged.\n";

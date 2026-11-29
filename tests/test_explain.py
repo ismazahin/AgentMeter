@@ -525,3 +525,14 @@ def test_the_worker_script_loads_only_the_session_code():
             "bad = [m for m in sys.modules if m.split('.')[0] in ('pandas', 'numpy', 'yaml', 'torch')]; print(bad)")
     r = subprocess.run([sys.executable, "-S", "-c", code], cwd=str(E.ROOT), capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.strip() == "[]", r.stderr
+
+
+def test_an_error_trace_reads_only_this_runs_log(tmp_path):
+    """The explain log is appended to across runs: a trace starts at this run's first byte."""
+    p = tmp_path / "x.log"
+    p.write_text("old run line\n" * 10)
+    start = p.stat().st_size
+    with open(p, "a") as f:
+        f.write("===== new run =====\nImportError: no vllm\n")
+    t = E._tail(p, start=start)
+    assert "old run line" not in t and "ImportError" in t

@@ -36,6 +36,12 @@ LAYOUT = "agentmeter-report-layout-3"
 
 
 # ---------------------------------------------------------------- number formats (as the web shows them)
+def _ag(name: Any) -> str:
+    """A built-in agent's name as the page shows it (perceive -> Perceive)."""
+    t = str(name or "")
+    return t[:1].upper() + t[1:]
+
+
 def _num(v: Any) -> Optional[float]:
     try:
         f = float(v)
@@ -640,7 +646,7 @@ class Report:
             return ""
         blocks = []
         for m in ag:
-            parts = [dict(label=f'{a["agent"]} {ftime(a.get("mean_latency_s"))}', value=_num(a.get("mean_latency_s")) or 0,
+            parts = [dict(label=f'{_ag(a["agent"])} {ftime(a.get("mean_latency_s"))}', value=_num(a.get("mean_latency_s")) or 0,
                           color=ch.AGENT[j % len(ch.AGENT)]) for j, a in enumerate(m.get("agents") or [])]
             o = m.get("overhead") or {}
             ans = self.answers.get("@agent:" + self._bare(m["model"]))
@@ -916,23 +922,25 @@ class Report:
         for m in ag:
             rows = [[e(a["agent"]), ftime(a.get("mean_latency_s")), fpct(a.get("latency_share")), fint(a.get("mean_input_tokens")), fint(a.get("mean_output_tokens")),
                      fpct(a.get("token_share")), fmb(a.get("mean_peak_vram_mb"))] for a in m.get("agents") or []]
-            parts = [dict(label=a["agent"], value=_num(a.get("mean_latency_s")) or 0, color=ch.AGENT[j % len(ch.AGENT)]) for j, a in enumerate(m.get("agents") or [])]
+            parts = [dict(label=_ag(a["agent"]), value=_num(a.get("mean_latency_s")) or 0, color=ch.AGENT[j % len(ch.AGENT)]) for j, a in enumerate(m.get("agents") or [])]
             cards.append(self.card(f"{self.nick(m['model'])}: where does the time go?", ch.stacked(parts) + self.table(["Agent", "Latency", "Share of flow time", "Tokens in", "Tokens out", "Token share", "Working memory"], rows, num=(1, 2, 3, 4, 5, 6)),
                                    key="@agent:" + self._bare(m["model"])))
         hg = self.I.call("handoffGraph", default={}) or {}
         if hg.get("per_model"):
-            rows = [[self.mname(m["model"]), e(x["from"]), e(x["to"]), fint(x.get("tokens"))] for m in hg["per_model"] for x in m.get("edges") or []]
-            cards.append(self.card("What do agents pass to each other?", self.table(["Model", "From", "To", "Tokens re-sent per flow"], rows, num=(3,))))
+            rows = [[self.mname(m["model"]), e(_ag(x["from"])), e(_ag(x["to"])), fint(x.get("tokens"))] for m in hg["per_model"] for x in m.get("edges") or []]
+            if rows:
+                cards.append(self.card("What do agents pass to each other?", self.table(["Model", "From", "To", "Tokens re-sent per flow"], rows, num=(3,))))
         pc = self.res.get("prompt_composition") or {}
         if pc.get("per_model"):
-            rows = [[self.mname(m["model"]), e(a["agent"]), fint(a.get("input_tokens")), fint(a.get("system_tokens")), fint(a.get("feature_tokens")), fint(a.get("handoff_tokens")),
+            rows = [[self.mname(m["model"]), e(_ag(a["agent"])), fint(a.get("input_tokens")), fint(a.get("system_tokens")), fint(a.get("feature_tokens")), fint(a.get("handoff_tokens")),
                      fint(a.get("other_tokens")), fpct(a.get("cacheable_share"), 0)] for m in pc["per_model"] for a in m.get("agents") or []]
             cards.append(self.card("What are the prompts made of?", self.table(["Model", "Agent", "Input", "System", "Features", "Hand-off", "Other", "Cacheable"], rows, num=(2, 3, 4, 5, 6, 7)), note=pc.get("note")))
         ra = self.I.call("removeAgent", default={}) or {}
         if ra.get("per_model"):
-            rows = [[self.mname(m["model"]), e(a["agent"]), ftime(a.get("saves_s")), fpct(a.get("saves_share"), 0), fint(a.get("saves_tokens")),
+            rows = [[self.mname(m["model"]), e(_ag(a["agent"])), ftime(a.get("saves_s")), fpct(a.get("saves_share"), 0), fint(a.get("saves_tokens")),
                      e(", ".join(a.get("readers") or []) or "nobody")] for m in ra["per_model"] for a in m.get("agents") or [] if a.get("agent") != ra.get("label_agent")]
-            cards.append(self.card("What if one agent were removed?", self.table(["Model", "Remove", "Time saved / flow", "Share of flow time", "Tokens saved / flow", "Who loses its answer"], rows, num=(2, 3, 4)),
+            if rows:
+                cards.append(self.card("What if one agent were removed?", self.table(["Model", "Remove", "Time saved / flow", "Share of flow time", "Tokens saved / flow", "Who loses its answer"], rows, num=(2, 3, 4)),
                                    intro=f"The {ra.get('label_agent')} agent gives the answer, so it cannot be removed."))
         bt = self.I.call("budgetTuning", default=[]) or []
         if bt:

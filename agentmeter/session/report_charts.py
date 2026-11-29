@@ -15,7 +15,7 @@ INK, MUTED, FAINT, GRID, PAPER, GOOD = "#0F1B33", "#5A657A", "#8A94A8", "#DCE2EE
 FAMILY = [("qwen", "#0B86A6"), ("llama", "#2E5BD8"), ("mistral", "#C2621A"), ("phi", "#7350D0"),
           ("gemma", "#C23D7E")]
 EXTRA = ["#6B7690", "#3E8E5E", "#A2470D", "#1E4BB8"]
-AGENT = ["#1E4BB8", "#4F7FE0", "#A2470D", "#E8742A", "#3E8E5E", "#7350D0"]
+AGENT = ["#1E4BB8", "#4F7FE0", "#A2470D", "#E8742A", "#3E8E5E", "#7350D0", "#C2417A", "#0E8FA6", "#8A5A2B", "#5E6B12"]  # 10 agents, all distinct
 
 
 def model_colors(models: Sequence[str]) -> dict[str, str]:

@@ -1044,8 +1044,13 @@
     if (pc.length) {
       var t = { input: 0, feat: 0, sys: 0, ho: 0 };
       pc.forEach(function (m) { (m.agents || []).forEach(function (a) { t.input += a.input_tokens || 0; t.feat += a.feature_tokens || 0; t.sys += a.system_tokens || 0; t.ho += a.handoff_tokens || 0; }); });
-      if (t.input) out["What are the prompts made of?"] = "Mostly the flow itself. Its features are " + pct(t.feat / t.input, 0) + " of every prompt, the agents' instructions " + pct(t.sys / t.input, 0) +
-        " and earlier answers " + pct(t.ho / t.input, 0) + ".";
+      if (t.input) {
+        // the headline names the largest part; the sentence gives the other two
+        var parts = [["the flow's features", t.feat], ["the agents' instructions", t.sys], ["earlier agents' answers", t.ho]].sort(function (a, b) { return b[1] - a[1]; });
+        var lead = parts[0][0] === "the flow's features" ? "Mostly the flow itself" : parts[0][0] === "earlier agents' answers" ? "Mostly earlier agents' answers" : "Mostly the agents' instructions";
+        out["What are the prompts made of?"] = lead + ", " + pct(parts[0][1] / t.input, 0) + " of every prompt. " + parts[1][0].charAt(0).toUpperCase() + parts[1][0].slice(1) + " are " +
+          pct(parts[1][1] / t.input, 0) + " and " + parts[2][0] + " " + pct(parts[2][1] / t.input, 0) + ".";
+      }
     }
     var ra = removeAgent(res);
     if (ra.per_model.length) {

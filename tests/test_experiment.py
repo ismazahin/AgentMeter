@@ -178,3 +178,17 @@ def test_a_run_at_another_size_or_number_of_agents_is_not_graded():
     assert ungrade(p) == 3
     assert p["per_model"][0]["saw_efficiency_only"] == {"composite_100": 71.7, "tier": NOT_GRADED, "rank": 1, "graded": False}
     assert p["ranking"][0]["tier"] == NOT_GRADED and p["other"]["tier"] == "kept (not a score)"
+
+
+def test_the_explanation_is_told_the_model_size_and_number_of_agents():
+    """A run at another size or number of agents: a checked statement names them, first in the
+    summary, and the score sentence does not call 'not graded' a tier."""
+    from agentmeter.session.statements import build_statements
+    res = {"session": {"variant": {"precision": "16bit", "agents": 10, "standard": False}}, "per_model": [{"model": "m"}]}
+    dig = {"per_model": [{"name": "Qwen", "efficiency_score_out_of_100": 71.7, "tier": "not graded", "rank": 1}], "session": {}}
+    st = build_statements(res, dig)
+    assert st["ranking"][0]["text"].startswith("This run is 16-bit (fp16) with 10 agents")
+    assert any(x["text"] == "Qwen scores 71.7 of 100 on the efficiency score, not graded." for x in st["ranking"])
+    assert st["summary"][0]["text"].startswith("This run is 16-bit (fp16) with 10 agents")
+    std = build_statements({"session": {"variant": {"precision": "4bit", "agents": 4, "standard": True}}, "per_model": [{"model": "m"}]}, dig)
+    assert not any("This run is" in x["text"] for x in std["ranking"])

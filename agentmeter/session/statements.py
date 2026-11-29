@@ -103,11 +103,18 @@ def build_statements(res: dict, digest: dict) -> dict[str, list[dict]]:
     # ---------------- ranking
     ranked = sorted([p for p in pms if _num(p.get("efficiency_score_out_of_100")) is not None],
                     key=lambda p: (-float(p["efficiency_score_out_of_100"]), p.get("rank") or 99))
+    # the model size and number of agents this run used, when it is not the standard 4-bit, 4 agents
+    v = (res.get("session") or {}).get("variant") or {}
+    if v and v.get("standard") is False:
+        from .experiment import QUANT_TEXT
+        n_ag = int(v.get("agents") or 4)
+        sec["ranking"].add(f"This run is {QUANT_TEXT.get(v.get('precision'), v.get('precision'))} with {n_ag} agent{'' if n_ag == 1 else 's'}, "
+                           "so its score is not graded against the targets, which are set for 4-bit with 4 agents.", [])
     if one:
         sec["ranking"].add(f"Only one model ran, {names[0]}, so nothing is ranked or compared between models.", [names[0]])
     for p in ranked:
-        sec["ranking"].add(f"{p['name']} scores {p['efficiency_score_out_of_100']:.1f} of 100 on the efficiency score, "
-                           f"in the {p.get('tier')} tier.", [p["name"]])
+        sec["ranking"].add(f"{p['name']} scores {p['efficiency_score_out_of_100']:.1f} of 100 on the efficiency score"
+                           + (", not graded." if p.get("tier") == "not graded" else f", in the {p.get('tier')} tier."), [p["name"]])
     if len(ranked) > 1:
         a, b = ranked[0], ranked[1]
         gap = float(a["efficiency_score_out_of_100"]) - float(b["efficiency_score_out_of_100"])

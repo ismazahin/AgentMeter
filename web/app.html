@@ -56,7 +56,7 @@
     --series-1: #1E4BB8; --series-2: #E8742A;
     --mseries-1: #2a78d6; --mseries-2: #eda100; --mseries-3: #e87ba4; --mseries-4: #008300;
     --part-1: #3b4651; --part-2: #6f7a85; --part-3: #a3acb5; --part-4: #d2d7dc;
-    --ag-1: #2a78d6; --ag-2: #eb6834; --ag-3: #1baf7a; --ag-4: #eda100; --ag-5: #e87ba4; --ag-6: #008300; --ag-7: #6250d6; --ag-8: #e34948;
+    --ag-1: #2a78d6; --ag-2: #eb6834; --ag-3: #1baf7a; --ag-4: #eda100; --ag-5: #e87ba4; --ag-6: #008300; --ag-7: #6250d6; --ag-8: #e34948; --ag-9: #0e8fa6; --ag-10: #8a5a2b;
     --radius: 3px; --radius-lg: 4px; --side: 232px;
     color-scheme: light;
   }
@@ -73,7 +73,7 @@
     --series-1: #7FA3F5; --series-2: #F59A5A;
     --mseries-1: #3987e5; --mseries-2: #c98500; --mseries-3: #d55181; --mseries-4: #008300;
     --part-1: #e3e7eb; --part-2: #aab3bc; --part-3: #707b86; --part-4: #434c55;
-    --ag-1: #3987e5; --ag-2: #d95926; --ag-3: #199e70; --ag-4: #c98500; --ag-5: #d55181; --ag-6: #008300; --ag-7: #9085e9; --ag-8: #e66767;
+    --ag-1: #3987e5; --ag-2: #d95926; --ag-3: #199e70; --ag-4: #c98500; --ag-5: #d55181; --ag-6: #008300; --ag-7: #9085e9; --ag-8: #e66767; --ag-9: #22b5cc; --ag-10: #c08a52;
     color-scheme: dark;
   } }
   :root[data-theme="dark"] {
@@ -89,7 +89,7 @@
     --series-1: #7FA3F5; --series-2: #F59A5A;
     --mseries-1: #3987e5; --mseries-2: #c98500; --mseries-3: #d55181; --mseries-4: #008300;
     --part-1: #e3e7eb; --part-2: #aab3bc; --part-3: #707b86; --part-4: #434c55;
-    --ag-1: #3987e5; --ag-2: #d95926; --ag-3: #199e70; --ag-4: #c98500; --ag-5: #d55181; --ag-6: #008300; --ag-7: #9085e9; --ag-8: #e66767;
+    --ag-1: #3987e5; --ag-2: #d95926; --ag-3: #199e70; --ag-4: #c98500; --ag-5: #d55181; --ag-6: #008300; --ag-7: #9085e9; --ag-8: #e66767; --ag-9: #22b5cc; --ag-10: #c08a52;
     color-scheme: dark;
   }
 
@@ -727,6 +727,10 @@
   .rep-spread { margin: 0 6px 4px; }
   .finding-line { margin: 4px 0 10px; }
   .xp-chip { display: inline-block; margin-top: 4px; }
+  .ho-mx td, .ho-mx th { text-align: right; white-space: nowrap; }
+  .ho-mx td:first-child, .ho-mx th:first-child { text-align: left; }
+  .ho-mx td.z { color: var(--muted); }
+  .ho-mx td.v { background: color-mix(in srgb, var(--series-1, #2a78d6) calc(var(--a) * 1%), transparent); }
   .chip.lb-std, .chip.lb-var { font-size: 11px; padding: 0 7px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
   .chip.lb-std { background: var(--accent-bg, rgba(200,240,74,.15)); }
   .lb-hidden { margin: 10px 12px; }
@@ -1488,7 +1492,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
     <div class="login-box">
     <div class="page-head"><div>
       <h1 id="h-login">Log in to AgentMeter</h1>
-      <p>Measure how efficiently open&#8209;source LLMs run a 4&#8209;agent task.</p>
+      <p>Measure how efficiently open&#8209;source LLMs triage network alerts.</p>
     </div></div>
     <form class="card narrow" id="login-form" novalidate>
       <div class="field"><label for="login-user">Username</label>
@@ -1517,7 +1521,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
   <section id="view-offline" class="view" hidden aria-labelledby="h-offline">
     <div class="page-head"><div>
       <h1 id="h-offline">Benchmark the resource efficiency of LLMs on your network flows</h1>
-      <p>AgentMeter <b>measures</b> how efficiently open-source language models run a fixed 4-agent analysis task.
+      <p>AgentMeter <b>measures</b> how efficiently open-source language models triage the alerts an IDS raises, with a 4-agent pipeline as standard.
         It measures latency, GPU memory, tokens, cost and energy, and checks that every answer is usable. It is a
         measurement tool, not a threat-detection product, and it makes no security decision about your network.</p>
     </div></div>
@@ -1543,8 +1547,8 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
       <div class="guide-head"><h2>How AgentMeter works</h2><button type="button" class="btn" id="home-guide-hide">Got it</button></div>
       <ol class="guide-steps">
         <li><b>Data.</b> Upload a CSV (CIC-IDS2017 flows, with labels) or a PCAP. AgentMeter samples the flows you ask for into a <i>prepared set</i>. It is prepared on the GPU server, never while a benchmark runs there, so preparing cannot change a reading: if a benchmark is running, your upload waits and is prepared as soon as it ends. Every benchmark starts from a new upload. Sampling uses a fixed seed, so the same file with the same number of flows gives the same flows and the same fingerprint.</li>
-        <li><b>Models.</b> Pick one to four open models (4-bit). The wizard estimates the time and cost from earlier runs.</li>
-        <li><b>Run.</b> Each flow goes through the agents, one model at a time, on the same GPU. The agents are Perceive, Reason, Decide and Act.</li>
+        <li><b>Models.</b> Pick one to four open models. The standard run is 4-bit with four agents, and you can also compare 8-bit, 16-bit or 1 to 10 agents on the same alerts. The wizard estimates the time and cost from earlier runs.</li>
+        <li><b>Run.</b> Each flow goes through the agents, one model at a time, on the same GPU. The standard agents are Perceive, Reason, Decide and Act.</li>
         <li><b>Read.</b> Each session tab opens with a one-line summary. Tables download as CSV, and line charts and diagrams as PNG. Reference labels only check that the output is valid, because AgentMeter measures efficiency.</li>
       </ol>
     </div>
@@ -1575,7 +1579,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
       <ol class="guide-steps">
         <li><b>Upload.</b> Open <a href="#/new">New Benchmark</a> and upload a CSV of flows (CIC-IDS2017 or another CICFlowMeter export, with a <span class="mono">Label</span> column for the reference-label check) or a PCAP, and choose how many flows the benchmark samples. The file is prepared on the GPU machine. If a benchmark is running there, your upload is saved and waits, and it is prepared as soon as the benchmark ends, so preparing never changes a reading. Each upload starts one benchmark.</li>
         <li><b>Preparing and your data.</b> The data is prepared and the IDS scores every flow. Then you see what is in it, the alerts, what the IDS caught and missed (labelled CSV), a threshold to try, and the projected LLM cost. <b>Continue</b> when the GPU server is running.</li>
-        <li><b>Models.</b> Pick one to four open models. Every model runs in 4-bit NF4 on the same GPU, one at a time, so the numbers are comparable. The wizard estimates time and cost from earlier runs.</li>
+        <li><b>Models.</b> Pick one to four open models. Every model runs at the same model size on the same GPU, one at a time, so the numbers are comparable. The wizard estimates time and cost from earlier runs.</li>
         <li><b>Run.</b> The session page shows live progress. If the GPU is busy, your run is queued and starts by itself. With a Telegram chat in Settings you get a message when it finishes. You can leave the page, and the run continues on the GPU server. Stop it from the same page if needed.</li>
       </ol>
       <p class="muted small">No GPU connected? The app says so in the sidebar. Uploading and preparing data, the IDS results and old sessions still work. To run a benchmark, the GPU server must be running first.</p>
@@ -1619,7 +1623,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
       <h2>Methodology, or how every number is measured and judged</h2>
       <p class="small muted" style="margin-top:0">The rules AgentMeter applies everywhere, in one place, so a result can be checked by hand.</p>
       <h3>What is held equal (a "setup")</h3>
-      <p class="small">Results are only compared when three things match. These are the <b>prepared set</b> (the exact flows, identified by the SHA-256 hash of the prepared files), the <b>GPU</b>, and the <b>settings</b> (4-bit NF4 quantisation, token caps, engine and the agent pipeline, identified by a settings fingerprint). Every model then answers exactly the same flows on the same hardware, so a difference belongs to the model.</p>
+      <p class="small">Results are only compared when three things match. These are the <b>prepared set</b> (the exact flows, identified by the SHA-256 hash of the prepared files), the <b>GPU</b>, and the <b>settings</b> (model size, number of agents, token caps, engine and the agent pipeline, identified by a settings fingerprint). Every model then answers exactly the same flows on the same hardware, so a difference belongs to the model.</p>
       <h3>The measures</h3>
       <ul class="small">
         <li><b>Latency per flow</b> is the wall-clock time from a flow entering the first agent to the last agent's answer, per model. The session shows the mean, median, p95 and p99 over all flows.</li>
@@ -1653,7 +1657,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
         <dt>VRAM</dt><dd>GPU memory. <i>Total peak</i> includes the model weights; <i>working</i> is what the agent calls add on top.</dd>
         <dt>Label agent</dt><dd>The one agent in a pipeline that gives the answer, an attack class from the allowed list (Decide in the default pipeline). The reliability check reads its answer.</dd>
         <dt>Hand-off tokens</dt><dd>Earlier agents' output that a later agent's prompt sends again. It is the overhead of splitting the work into agents.</dd>
-        <dt>4-bit NF4</dt><dd>The quantisation every model runs in, so a 7B model fits on one GPU and all models are measured the same way.</dd>
+        <dt>4-bit NF4</dt><dd>The standard model size, so a 7B model fits on one GPU and all models are measured the same way. 8-bit and 16-bit runs are compared in a session's Size &amp; agents tab.</dd>
         <dt>Demo (mock)</dt><dd>A run without a real model, to try the app. Its numbers are not measurements.</dd>
       </dl>
     </div>

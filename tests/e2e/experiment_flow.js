@@ -76,6 +76,18 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForSelector('#agents-handoffs', { timeout: 30000 });
     log(/Nothing\. This run has one agent/.test(await p.textContent('#agents-handoffs')) && !(await p.$('#agents-remove')),
         'Agent Analysis (1 agent): nothing passed on, no removal card');
+    // the 4-bit, 10-agent run: a hand-off matrix, ten named agents, advice from the 1-agent run
+    await p.goto(BASE + '/app.html#/session/' + sid + '/variants');
+    await p.waitForSelector('#xp-cells tbody tr', { timeout: 30000 });
+    const id10 = await p.$$eval('#xp-cells tbody tr', trs => { const t = trs.find(r => r.cells[1].innerText === '4-bit' && r.cells[2].innerText === '10'); return t && t.querySelector('a').getAttribute('href').split('/')[2]; });
+    await p.goto(BASE + '/app.html#/session/' + id10 + '/agents');
+    await p.waitForSelector('#agents-handoff-matrix', { timeout: 30000 });
+    const mx = await p.$$eval('#agents-handoff-matrix tbody tr', trs => trs.map(t => t.cells[0].innerText));
+    log(mx.length === 10 && mx[0] === 'Perceive' && mx[9] === 'Act' && /re-reads the most/.test(await p.textContent('#agents-handoffs')),
+        'Agent Analysis (10 agents): a matrix of who re-reads whom, agents by name: ' + mx.join(', '));
+    await p.goto(BASE + '/app.html#/session/' + id10 + '/recommendations');
+    await p.waitForFunction(() => /Fewer agents\. The 1-agent run of the same alerts/.test((document.getElementById('rec-group') || {}).textContent || ''), null, { timeout: 30000 });
+    log(true, 'Recommendations (10 agents): what the 1-agent run of the same alerts measured');
     await p.goto(BASE + '/app.html#/sessions');
     await p.waitForSelector('#sessions-table');
     log((await p.$$('#sessions-table .xp-chip')).length === 1 && /Size & agents: 6 runs/.test(await p.textContent('#sessions-table')),

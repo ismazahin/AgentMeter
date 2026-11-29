@@ -17,7 +17,7 @@ import copy
 import uuid
 from typing import Any, Optional
 
-from ..pipeline.agents import AGENT_COUNTS, STANDARD_AGENTS, ladder
+from ..pipeline.agents import AGENT_COUNTS, DEFAULT_BUDGET, ROLE_KIND, STANDARD_AGENTS, ladder
 
 STANDARD_PRECISION = "4bit"
 PRECISIONS: dict[str, dict[str, Any]] = {
@@ -74,7 +74,16 @@ def apply_variant(data: dict[str, Any], precision: Optional[str] = None, agents:
     n = normalize_agents(agents or STANDARD_AGENTS)[0]
     hf = data.setdefault("model", {}).setdefault("hf", {})
     hf["quantization"] = copy.deepcopy(PRECISIONS[p])
-    data.setdefault("pipeline", {})["agents"] = ladder(n)
+    pl = data.setdefault("pipeline", {})
+    pl["agents"] = ladder(n)
+    # the output-token cap each agent really runs with (agents._max_tokens: a role the config does
+    # not list gets its kind's default), written down so reports and later fits read the true caps.
+    # The standard 4 agents are listed already, so a standard run's settings do not change.
+    budgets = pl.get("max_new_tokens")
+    if isinstance(budgets, dict) and budgets:
+        for a in pl["agents"]:
+            if not budgets.get(a) and ROLE_KIND.get(a):
+                budgets[a] = DEFAULT_BUDGET[ROLE_KIND[a]]
     return data
 
 
@@ -100,6 +109,18 @@ def plan(models: list[str], precisions: Any, agents: Any) -> dict[str, Any]:
     jobs = [{"precision": p, "agents": n, "models": models} for p in ps for n in ns]
     return {"id": "exp_" + uuid.uuid4().hex[:16], "precisions": ps, "agents": ns, "models": models,
             "cells": cells, "jobs": jobs, "is_experiment": len(jobs) > 1}
+
+
+QUANT_TEXT = {"4bit": "4-bit NF4", "8bit": "8-bit (LLM.int8)", "16bit": "16-bit (fp16)"}
+
+
+def setup_text(variant: Optional[dict]) -> str:
+    """How a session's model ran, for reports: "4-bit NF4, 4 agents"; a session stored before
+    variants existed is the standard pipeline."""
+    v = variant or {}
+    p = v.get("precision") if v.get("precision") in QUANT_TEXT else STANDARD_PRECISION
+    n = v.get("agents") or STANDARD_AGENTS
+    return f"{QUANT_TEXT[p]}, {n} agent{'' if n == 1 else 's'}"
 
 
 def label(precision: Optional[str], agents: Optional[int]) -> str:

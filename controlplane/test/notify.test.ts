@@ -60,7 +60,7 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
       await backendCall("PUT", `/api/backend/sessions/${id}/summary`, { summary: s });
       expect(sent).toHaveLength(i);                                    // nothing for run 1, one message after run 2
     }
-    expect(sent[0].body.text).toMatch(/experiment exp_abc \(2 runs\)/);
+    expect(sent[0].body.text).toMatch(/2 runs \(model size and number of agents\)/);
   });
 
   it("a stopped experiment sends one message, from its last run", async () => {
@@ -74,7 +74,7 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
     for (const [i, id] of ids.entries())
       await backendCall("POST", `/api/backend/jobs/${id}/status`, { status: "stopped", stopped_by: "u", experiment: { id: "exp_s", index: i + 1, total: 3 } });
     expect(sent).toHaveLength(1);
-    expect(sent[0].body.text).toMatch(/experiment exp_s \(3 runs\)/);
+    expect(sent[0].body.text).toMatch(/3 runs \(model size and number of agents\)/);
   });
 
   it("respects notify_on: failed only / none", async () => {

@@ -130,3 +130,31 @@ def test_alerts_chosen_after_seeing_the_file(env):  # noqa: F811
     scen = pd.read_csv(Path(mgr.get(jid)["run_dir"]) / "session_scenarios.csv")
     assert set(scen["label"]) <= {"DoS Hulk", "Port Scanning"} and len(scen) == res["session"]["n_flows"]
     assert c.post("/api/jobs", json={"run": run, "models": ["a"], "provider": "mock", "alerts": {"n": 0}}).status_code == 400
+
+
+def test_every_agent_of_a_variant_records_its_real_output_budget():
+    """The caps a ladder's agents run with are written into the session config (reports and the
+    budget check read them); the standard pipeline's settings stay as they were."""
+    from agentmeter.pipeline.agents import DEFAULT_BUDGET, ROLE_KIND, _max_tokens
+    from agentmeter.config import Config
+    from agentmeter.session.experiment import apply_variant
+    base = {"pipeline": {"max_new_tokens": {"perceive": 160, "reason": 200, "decide": 12, "act": 160}}}
+    std = apply_variant(copy.deepcopy(base), "4bit", 4)
+    assert std["pipeline"]["max_new_tokens"] == base["pipeline"]["max_new_tokens"]
+    for n in (1, 2, 10):
+        d = apply_variant(copy.deepcopy(base), "8bit", n)
+        b = d["pipeline"]["max_new_tokens"]
+        assert all(b.get(a) for a in d["pipeline"]["agents"])
+        cfg = Config(copy.deepcopy(base), Path("x.yaml"))
+        for a in d["pipeline"]["agents"]:
+            assert b[a] == _max_tokens(cfg, a), a          # the same cap the run uses
+        assert b.get("enrich", DEFAULT_BUDGET[ROLE_KIND["enrich"]]) == 200
+
+
+def test_reports_name_the_model_size_and_agents_of_the_run():
+    from agentmeter.session.experiment import setup_text
+    assert setup_text({"precision": "16bit", "agents": 10}) == "16-bit (fp16), 10 agents"
+    assert setup_text({"precision": "8bit", "agents": 1}) == "8-bit (LLM.int8), 1 agent"
+    assert setup_text(None) == "4-bit NF4, 4 agents"                 # sessions stored before variants
+    src = (Path(__file__).resolve().parents[1] / "agentmeter" / "session" / "report_html.py").read_text()
+    assert '"4-bit NF4" if self.real' not in src and "4-bit NF4\"\n" not in src

@@ -48,11 +48,24 @@ def _per_1k(n_in: int, n_alerts: int, ids_s_per_flow: Optional[float], llm_s_per
 
 
 def ids_block(info: dict[str, Any], ids_df: pd.DataFrame, sr: list[dict], label_of: dict[str, str],
-              table: dict[str, str], *, cost: Optional[dict] = None) -> dict[str, Any]:
+              table: dict[str, str], *, cost: Optional[dict] = None, pool: Optional[pd.DataFrame] = None) -> dict[str, Any]:
+    """The IDS and the LLM, end to end. `ids_df` holds the session's prepared flows with their
+    scores; `pool` (ids_scores.csv of the traffic analysis: every flow of the upload's pool) is
+    the IDS's own population when the prepared set holds alerts only. Detection numbers then come
+    from the pool, triage numbers from the alerts the LLM really triaged (the flows in `sr`), and
+    rates over incoming flows combine the two (the triaged alerts are a sample of the alerts)."""
     tau = float(info["threshold"])
     labelled = bool(info.get("labelled"))
-    n_in = int(len(ids_df))
-    alerts = ids_df[ids_df["flagged"].astype(bool)]
+    triaged = {str(r["scenario_id"]) for r in sr}
+    base = ids_df
+    if pool is not None and len(pool) > len(ids_df) and {"flow_id", "score"} <= set(pool.columns):
+        base = pool.assign(flow_id=pool["flow_id"].astype(str))
+        if labelled and "label" not in base.columns:
+            base = ids_df
+    sampled = base is not ids_df
+    n_in = int(len(base))
+    alerts = ids_df[ids_df["flagged"].astype(bool) & ids_df["flow_id"].astype(str).isin(triaged)]
+    base_score = base["score"].astype(float)
     price = ((cost or {}).get("price") or {}).get("usd_per_hour")
     cost_of = {r["model"]: r for r in ((cost or {}).get("per_model") or [])}
     model_of = {dbm: m for m, dbm in label_of.items()}
@@ -62,33 +75,46 @@ def ids_block(info: dict[str, Any], ids_df: pd.DataFrame, sr: list[dict], label_
             pred.setdefault(model_of[r["model"]], {})[str(r["scenario_id"])] = r.get("predicted_label")
     truth = dict(zip(ids_df["flow_id"].astype(str), ids_df["label"])) if labelled else {}
     score = dict(zip(ids_df["flow_id"].astype(str), ids_df["score"]))
+    base_att = (base["label"] != BENIGN).to_numpy() if labelled else None
 
     def model_view(m: str, t: float) -> dict[str, Any]:
-        ids_ = [f for f in alerts["flow_id"].astype(str) if score[f] >= t]
+        ids_ = [f for f in alerts["flow_id"].astype(str) if score[f] >= t]        # the triaged alerts
+        n_flag = int((base_score >= t).sum())                                       # every alert at t
+        share = n_flag / n_in if n_in else 0.0
         p = pred.get(m, {})
         prio = {f: priority_of(p.get(f), table) for f in ids_}
         queue = {k: sum(1 for v in prio.values() if v == k) for k in (ESCALATE, INVESTIGATE, DISMISS)}
         c = cost_of.get(m) or {}
         out: dict[str, Any] = {"alerts": len(ids_), "queue": queue,
-                               "per_1k_incoming": _per_1k(n_in, len(ids_), info.get("scoring_s_per_flow"),
+                               "per_1k_incoming": _per_1k(n_in, n_flag, info.get("scoring_s_per_flow"),
                                                           c.get("mean_latency_s"), price, c.get("wh_per_flow"))}
         if labelled:
-            att_all = sum(1 for f in truth if truth[f] != BENIGN)
-            ids_missed = sum(1 for f in truth if truth[f] != BENIGN and score[f] < t)
+            att_all = int(base_att.sum())
+            ids_missed = int((base_att & (base_score < t).to_numpy()).sum())
             fa = [f for f in ids_ if truth[f] == BENIGN]               # the IDS's false alarms
             ta = [f for f in ids_ if truth[f] != BENIGN]               # true attacks it flagged
             fa_dis = sum(1 for f in fa if prio[f] == DISMISS)
             ta_dis = sum(1 for f in ta if prio[f] == DISMISS)
-            missed = ids_missed + ta_dis
+            queue_n = queue[ESCALATE] + queue[INVESTIGATE]
+            if sampled:
+                # the triaged alerts are a sample: the IDS's misses over the pool, then the model's
+                # dismissals over the flagged attacks it saw (rates, no counts across the two)
+                ids_rate = ids_missed / att_all if att_all else None
+                llm_rate = ta_dis / len(ta) if ta else None
+                missed, missed_rate = None, (None if ids_rate is None or llm_rate is None
+                                             else ids_rate + (1.0 - ids_rate) * llm_rate)
+                queue_share = queue_n / len(ids_) * share if ids_ else None
+            else:
+                missed = ids_missed + ta_dis
+                missed_rate = missed / att_all if att_all else None
+                queue_share = queue_n / n_in if n_in else None
             out.update({
                 "false_alarms": len(fa), "false_alarms_dismissed": fa_dis,
                 "false_alarms_dismissed_rate": fa_dis / len(fa) if fa else None,
                 "attacks_flagged": len(ta), "attacks_dismissed_by_llm": ta_dis,
                 "attacks_dismissed_by_llm_rate": ta_dis / len(ta) if ta else None,
-                "missed_by_ids": ids_missed, "missed_total": missed,
-                "missed_total_rate": missed / att_all if att_all else None,
-                "analyst_queue": queue[ESCALATE] + queue[INVESTIGATE],
-                "analyst_queue_share_of_incoming": (queue[ESCALATE] + queue[INVESTIGATE]) / n_in if n_in else None,
+                "missed_by_ids": ids_missed, "missed_total": missed, "missed_total_rate": missed_rate,
+                "analyst_queue": queue_n, "analyst_queue_share_of_incoming": queue_share,
             })
         return out
 
@@ -101,18 +127,23 @@ def ids_block(info: dict[str, Any], ids_df: pd.DataFrame, sr: list[dict], label_
                                               ("alerts", "missed_total_rate", "per_1k_incoming", "analyst_queue")}}
                           for t in grid]
         per.append(v)
-    ids_curve = [{"threshold": t, **({k: x for k, x in _ids_metrics(ids_df, t).items()
+    ids_curve = [{"threshold": t, **({k: x for k, x in _ids_metrics(base, t).items()
                                       if k in ("recall", "false_positive_rate", "flagged_share")}
-                                     if labelled else {"flagged_share": float((ids_df["score"] >= t).mean())})}
+                                     if labelled else {"flagged_share": float((base_score >= t).mean())})}
                  for t in grid]
+    n_alerts = int((base_score >= tau).sum())
     return {
         "model": info.get("model"), "threshold": tau, "threshold_source": info.get("threshold_source"),
-        "labelled": labelled, "n_flows_in": n_in, "n_alerts": int(len(alerts)),
-        "llm_calls_saved_share": 1.0 - len(alerts) / n_in if n_in else None,
+        "labelled": labelled, "n_flows_in": n_in, "n_alerts": n_alerts,
+        # the alerts the LLM agents really triaged in this session (a sample of n_alerts when the
+        # prepared set holds alerts only), and how many alerts were prepared
+        "n_triaged": int(len(alerts)), "n_prepared": int(len(ids_df)), "sampled": sampled,
+        "population": "the upload's pool (every flow scored at data preparation)" if sampled else "the prepared flows",
+        "llm_calls_saved_share": 1.0 - n_alerts / n_in if n_in else None,
         "scoring_s_per_flow": info.get("scoring_s_per_flow"),
         "training_overlap": info.get("training_overlap"),
         "features_missing": info.get("features_missing") or [],
-        "ids": _ids_metrics(ids_df, tau) if labelled else {"flagged_share": info.get("flagged_share")},
+        "ids": _ids_metrics(base, tau) if labelled else {"flagged_share": n_alerts / n_in if n_in else None},
         "ids_curve": ids_curve,
         "per_model": per,
         "notes": {

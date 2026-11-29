@@ -427,3 +427,35 @@ def test_stop_while_the_explanation_is_written_keeps_the_results(tmp_path):
     mgr, jid, _ = _explained_job(tmp_path, explainer)
     j = mgr.wait(jid, timeout=30)
     assert j["status"] == "done" and j["explanation"] == "stopped" and j["result_ready"] and not j.get("stop_requested")
+
+
+def test_a_restart_while_the_explanation_is_written_keeps_the_session(tmp_path):
+    """The results are scored and only the explanation was being written: after a restart the
+    session is done (explanation 'interrupted'), not interrupted and measured again."""
+    res = tmp_path / "res.json"
+    res.write_text("{}")
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    jid = "job_20990101_000000_" + "b" * 32
+    (jobs / f"{jid}.json").write_text(json.dumps({"job_id": jid, "status": "running", "models": ["m"],
+                                                  "explanation": "writing", "result_path": str(res), "created_ns": 1}))
+    other = "job_20990101_000001_" + "c" * 32
+    (jobs / f"{other}.json").write_text(json.dumps({"job_id": other, "status": "running", "models": ["m"], "created_ns": 2}))
+    mgr = JobManager(jobs_dir=jobs, results_root=tmp_path, runner=lambda job: str(res),
+                     progress_fn=lambda job: {"completed": 1, "total": 1}, gpu_available=lambda: False)
+    j = mgr.get(jid)
+    assert j["status"] == "done" and j["explanation"] == "interrupted" and j["result_ready"] and not j.get("cp_uploaded")
+    assert mgr.get(other)["status"] == "interrupted"          # still measuring: as before
+
+
+def test_a_stop_before_the_explanation_model_starts_is_kept(monkeypatch):
+    """Stop while the plan is built: the flag set then survives until the model would start."""
+    import agentmeter.session.explain as E
+    E.clear_stop()
+    E.stop_running()                                          # pressed before _try_models runs
+    tried = []
+    monkeypatch.setattr(E, "_run_child", lambda *a, **k: tried.append(1) or {"status": "ok", "sections": {"x": "y"}})
+    monkeypatch.setattr(E, "_engine_problem", lambda engine: None)
+    out = E._try_models({"statements": {}, "groups": [], "digest": {}}, [{"id": "a"}], {"timeout_s": 600, "max_new_tokens": 10}, None, False)
+    assert not tried and out["status"] == "stopped"
+    E.clear_stop()

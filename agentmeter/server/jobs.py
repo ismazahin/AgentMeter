@@ -340,7 +340,14 @@ class JobManager:
     def _recover(self) -> None:
         """Startup: running -> interrupted (process died); re-queue queued jobs (FIFO)."""
         for job in self._all():
-            if job["status"] == "running":
+            if job["status"] == "running" and job.get("explanation") == "writing" and job.get("result_path") \
+                    and Path(job["result_path"]).is_file():
+                # scored already; only the written explanation was cut short: the session is done
+                # (the control plane gets it on the next heartbeat, cp_uploaded is unset)
+                self._update(job["job_id"], status="done", finished_at=_now(), explanation="interrupted",
+                             final_progress=self.progress_fn(job), stop_requested=False,
+                             message="done — results ready; the explanation was cut short by a server restart")
+            elif job["status"] == "running":
                 self._update(job["job_id"], status="interrupted", finished_at=_now(),
                              message="the server stopped while this job was running; "
                                      "resume to continue from the last completed flow")
@@ -811,6 +818,8 @@ class JobManager:
     def _explain(self, job_id: str, result_path: str) -> str:
         """The explanation of a scored session (the job is still running). Never fails the session."""
         job = self._update(job_id, result_path=result_path, explanation="writing", message="writing the explanation")
+        from ..session.explain import clear_stop
+        clear_stop()                     # a Stop from now on ends this explanation, however early
         try:
             return str(self.explainer(job) or "skipped")
         except Exception as e:  # noqa: BLE001

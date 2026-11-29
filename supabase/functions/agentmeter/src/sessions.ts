@@ -210,7 +210,8 @@ function scopeOf(user: Viewer, owner?: string | null): string {
 function sessionsInfo(ss: Summary[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const s of ss) out[s.session_id] = { owner: ROW_OF.get(s)?.owner ?? null, title: ROW_OF.get(s)?.title || "", run_name: s.run_name ?? null,
-    finished_at: s.finished_at ?? s.created_at ?? null, gpu: s.gpu ?? (s.identity || {}).gpu_name ?? null, metrics: s.metrics || {} };
+    finished_at: s.finished_at ?? s.created_at ?? null, gpu: s.gpu ?? (s.identity || {}).gpu_name ?? null, metrics: s.metrics || {},
+    variant: (s as unknown as { variant?: unknown }).variant ?? null };
   return out;
 }
 

@@ -1326,11 +1326,19 @@ def add_analyses(payload: dict[str, Any], *, db_path: str | Path, run_id: str, r
     apply_gate(payload["triage"], payload.get("output_reliability"), gate_config(config_data))
     # the IDS gate (agentmeter/ids): detection before the LLM triage, end to end per model
     from ..ids.analysis import ids_block
-    from ..ids.stage import read_ids
+    from ..ids.stage import IDS_SCORES_CSV, read_ids
     ids_info, ids_df = read_ids(Path(run_dir))
     if ids_info is not None:
+        pool = None                                  # the traffic analysis: every flow of the upload's pool
+        pool_csv = Path(run_dir) / IDS_SCORES_CSV
+        if pool_csv.is_file() and str(ids_info.get("scores_source") or "").startswith("prepared set"):
+            import pandas as _pd
+            try:
+                pool = _pd.read_csv(pool_csv, dtype={"flow_id": str})
+            except (OSError, ValueError):
+                pool = None
         payload["ids"] = ids_block(ids_info, ids_df, sr, label_of, triage_table(config_data),
-                                   cost=payload["cost_energy"])
+                                   cost=payload["cost_energy"], pool=pool)
         cav = (payload.get("session") or {}).get("caveats")
         if isinstance(cav, list):
             if (ids_info.get("model") or {}).get("demo"):

@@ -52,15 +52,15 @@ function renderPlanner() {
   rows.forEach(function (x) { x.day_usd = x.usd_per_gpu_hour == null ? null : x.gpus_all_day * 24 * x.usd_per_gpu_hour; });
   var cheapest = rows.filter(function (x) { return x.day_usd != null; }).sort(function (a, b) { return a.day_usd - b.day_usd || a.latency_s_per_flow - b.latency_s_per_flow; })[0];
   var fastest = rows.slice().sort(function (a, b) { return a.latency_s_per_flow - b.latency_s_per_flow; })[0];
-  $("pl-body").innerHTML = '<p class="pl-lede">' + fmtNum(n) + ' alerts a day' + (many ? " on each GPU measured" : ' on <b>' + esc(plGpuName(rows[0].gpu)) + '</b>') + ', models at <b>4-bit</b> as benchmarked, one alert at a time.' +
-      infoI("Each GPU answers one alert after another, at the time per alert its benchmark measured, with the model loaded at 4-bit as in that benchmark. A projection: it assumes the same GPU, the same settings and similar alerts.") + '</p>' +
+  $("pl-body").innerHTML = '<p class="pl-lede">' + fmtNum(n) + ' alerts a day' + (many ? " on each GPU measured" : ' on <b>' + esc(plGpuName(rows[0].gpu)) + '</b>') + ', from each model\'s latest standard run (<b>4-bit, 4 agents</b>), one alert at a time.' +
+      infoI("Each GPU answers one alert after another, at the time per alert its benchmark measured. Runs at another model size or number of agents are not used here, they are compared in a session's Size & agents tab. A projection: it assumes the same GPU, the same settings and similar alerts.") + '</p>' +
     '<div class="table-wrap"><table id="pl-table" class="pl-table"><thead><tr><th>Model</th><th class="num">Time per alert</th><th class="num">GPU time per day</th>' +
     '<th class="num">GPUs needed</th><th class="num">Usable answers</th><th class="num">Cost per day</th><th class="num">Energy per day</th></tr></thead><tbody>' +
     rows.map(function (x) {
       var h = x.gpu_hours || 0, gpus = x.gpus_all_day || 1, busy = h / (24 * gpus), tight = busy > PL_TIGHT, v = x.valid_rate, low = v != null && v < PL_USABLE;
       return '<tr><td><span class="pl-nm">' + mdot(x.model) + esc(nick(x.model)) + '</span>' + extraTag(x.model) + (x === cheapest ? '<span class="pl-tag c">Cheapest</span>' : "") +
           (x === fastest ? '<span class="pl-tag f">Fastest</span>' : "") +
-          '<span class="pl-sub">' + (many ? esc(plGpuName(x.gpu)) + ", from" : "from") + ' the benchmark of <a href="#/session/' + enc(x.source_session) + '">' + esc(plDay(x.measured_at)) + '</a></span></td>' +
+          '<span class="pl-sub">' + (many ? esc(plGpuName(x.gpu)) + ", " : "") + '4-bit, 4 agents, <a href="#/session/' + enc(x.source_session) + '">' + esc(plDay(x.measured_at)) + '</a></span></td>' +
         '<td class="num">' + fmtNum(x.latency_s_per_flow, 2) + ' s</td>' +
         '<td class="num"><span class="pl-day' + (h > 24 ? " over" : "") + '" aria-hidden="true"><i style="width:' + Math.min(100, h / 24 * 100) + '%;background:' + modelVar(x.model) + '"></i></span>' + plHours(h) +
           '<span class="pl-sub">' + (h > 24 ? "over one GPU-day" : "of 24 hours") + '</span></td>' +

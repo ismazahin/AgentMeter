@@ -66,10 +66,24 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     log(/Run \d of 6/.test(await p.textContent('#session-chips')), 'a run links back to its experiment');
     await p.goto(BASE + '/app.html#/sessions');
     await p.waitForSelector('#sessions-table');
-    log((await p.$$('#sessions-table .xp-chip')).length === 1 && /Experiment: 6 runs/.test(await p.textContent('#sessions-table')),
+    log((await p.$$('#sessions-table .xp-chip')).length === 1 && /Size & agents: 6 runs/.test(await p.textContent('#sessions-table')),
         'the Sessions list shows the 6 runs as one experiment row');
     log(/\/variants$/.test(await p.$eval('#sessions-table .xp-chip', e => e.closest('tr').querySelector('a[data-open]').getAttribute('href'))),
         'the experiment row opens the comparison');
+    // Leaderboard: standard setups by default, each labelled; the others behind Model size / Agents
+    await p.evaluate(() => { try { localStorage.removeItem('agentmeter.lbf'); } catch (e) {} });
+    await p.goto(BASE + '/app.html#/leaderboard?tab=setup');
+    await p.waitForSelector('#lb-slist', { timeout: 30000 });
+    const std = await p.$$eval('#lb-slist .sitem .chip', cs => cs.map(c => c.textContent));
+    log(std.length >= 1 && std.every(t => t === '4-bit, 4 agents') && /at another model size or number of agents/.test(await p.textContent('#lb-hidden')),
+        'Leaderboard: standard setups by default, labelled, the others counted: ' + JSON.stringify(std));
+    await p.selectOption('#lb-size', '8bit');
+    await p.selectOption('#lb-agents', '');
+    await p.waitForFunction(() => [...document.querySelectorAll('#lb-slist .sitem .chip')].some(c => /^8-bit, (1|4|10) agents?$/.test(c.textContent)));
+    const v8 = await p.$$eval('#lb-slist .sitem .chip', cs => cs.map(c => c.textContent));
+    log(v8.length === 3 && v8.every(t => /^8-bit/.test(t)) && !/experiment/i.test(await p.textContent('#lb-slist')),
+        'Leaderboard: 8-bit setups by their size and agents, no other label: ' + JSON.stringify(v8));
+    await p.selectOption('#lb-size', '4bit'); await p.selectOption('#lb-agents', '4');
   } catch (e) {
     log(false, 'walk-through crashed: ' + e.message.split('\n')[0]);
   }

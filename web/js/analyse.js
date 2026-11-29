@@ -339,7 +339,7 @@ function anProjection() {
   var alerts = AN.fig.flagged, rows = INSIGHTS.projectCost(AN.sessions, { flows: alerts });
   $("an-proj").innerHTML = !rows.length ? '<p class="muted small" id="an-proj-none">No finished benchmark to project from yet. Once a model has been benchmarked on a GPU, ' +
       'this shows what triaging these ' + fmtNum(alerts) + ' alerts would cost with it.</p>' :
-    '<p class="small muted" style="margin-top:0">For the ' + fmtNum(alerts) + ' alerts at this threshold, from each model\'s latest benchmark on that GPU (time and cost per flow as measured there). It is a projection that assumes the same GPU, the same settings and similar flows.</p>' +
+    '<p class="small muted" style="margin-top:0">For the ' + fmtNum(alerts) + ' alerts at this threshold, from each model\'s latest standard run on that GPU (4-bit, 4 agents; time and cost per flow as measured there). It is a projection that assumes the same GPU, the same settings and similar flows.</p>' +
     '<div class="table-wrap"><table id="an-proj-table"><thead><tr><th>Model</th><th>GPU</th><th class="num">GPU time</th><th class="num">Cost</th><th class="num">Energy</th><th>Measured in</th></tr></thead><tbody>' +
     rows.map(function (x) {
       return '<tr><td>' + esc(short(x.model)) + '</td><td class="small">' + esc(x.gpu) + '</td><td class="num">' + anHours(x.gpu_hours) + '</td><td class="num">' +

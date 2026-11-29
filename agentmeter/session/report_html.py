@@ -214,7 +214,7 @@ class Report:
         date = (self.job.get("finished_at") or self.job.get("created_at") or "")[:10]
         if first:
             meta = (f'<b>Session report</b>{" · " + e(date) if date else ""}<br>{e(gpu or "GPU unknown")} · '
-                    f'{e("4-bit NF4" if self.real else "no quantisation (demo)")} · {fint(s.get("n_flows"))} flows<br>'
+                    f'{e(self.setup_text() if self.real else "no quantisation (demo)")} · {fint(s.get("n_flows"))} flows<br>'
                     f'{e(self.job.get("job_id") or s.get("run_id") or "")}')
         else:
             meta = (f'<b>Session report</b> · {e(" vs ".join(self.nick(m) for m in self.models[:4]))}<br>'
@@ -511,7 +511,7 @@ class Report:
         env, s = self.env, self.s
         sid = self.res.get("session_identity") or {}
         sha = (sid.get("prepared_set_sha256") or "")[:12]
-        gpu = (f"{env.get('gpu_name')}, driver {env.get('driver_version') or 'unknown'}, CUDA {env.get('cuda_runtime_version') or 'unknown'}, 4-bit NF4"
+        gpu = (f"{env.get('gpu_name')}, driver {env.get('driver_version') or 'unknown'}, CUDA {env.get('cuda_runtime_version') or 'unknown'}, {self.setup_text()}"
                if self.real else "Demo machine, no GPU, no quantisation")
         caps = {}
         for m in (self.res.get("agents") or {}).get("per_model") or []:
@@ -525,6 +525,10 @@ class Report:
                 + e(f"{gpu}. {fint(s.get('n_flows'))} flows from {src}" + (f", prepared set {sha}" if sha else "")
                     + f"{cap_t}. Every model answered the same flows with the same settings and agent pipeline, one model at a time.")
                 + "</p>")
+
+    def setup_text(self) -> str:
+        from .experiment import setup_text
+        return setup_text((self.res.get("session") or {}).get("variant"))
 
     def tie_pct(self) -> str:
         t = _num(((self.rel or {}).get("thresholds") or {}).get("efficiency_tie_rel"))
@@ -770,10 +774,11 @@ class Report:
             i, lab = ids.get("ids") or {}, bool(ids.get("labelled"))
             rows = [[self.mname(r["model"]), fint(r.get("alerts"))] + ([f'{fint(r.get("false_alarms_dismissed"))} of {fint(r.get("false_alarms"))}',
                     f'{fint(r.get("attacks_dismissed_by_llm"))} ({fpct(r.get("attacks_dismissed_by_llm_rate"))})',
-                    f'{fint(r.get("missed_total"))} ({fpct(r.get("missed_total_rate"))})'] if lab else []) +
+                    (fpct(r.get("missed_total_rate")) if r.get("missed_total") is None else f'{fint(r.get("missed_total"))} ({fpct(r.get("missed_total_rate"))})')] if lab else []) +
                     [ftime((r.get("per_1k_incoming") or {}).get("time_s")), fusd((r.get("per_1k_incoming") or {}).get("cost_usd"))] for r in ids.get("per_model") or []]
             cards.append(self.card("What did the IDS pass on to the agents?", self.table(["Model", "Alerts"] + (["False alarms dismissed", "Attacks it dismissed", "Missed end to end"] if lab else []) + ["Time / 1,000 incoming", "Cost / 1,000 incoming"], rows, num=tuple(range(1, 8))),
-                                   answer="", intro=f"The IDS flagged {fint(ids.get('n_alerts'))} of {fint(ids.get('n_flows_in'))} flows, so {fpct(ids.get('llm_calls_saved_share'))} of LLM calls were saved."
+                                   answer="", intro=(f"The IDS flagged {fint(ids.get('n_alerts'))} of the upload's {fint(ids.get('n_flows_in'))} flows, so {fpct(ids.get('llm_calls_saved_share'))} of LLM calls were saved. This run triaged {fint(ids.get('n_triaged'))} of the alerts."
+                                          if ids.get("sampled") else f"The IDS flagged {fint(ids.get('n_alerts'))} of {fint(ids.get('n_flows_in'))} flows, so {fpct(ids.get('llm_calls_saved_share'))} of LLM calls were saved.")
                                    + (f" IDS recall {fpct(i.get('recall'))}, precision {fpct(i.get('precision'))}." if lab else "")))
         if orl.get("per_model"):
             rows = [[self.mname(r["model"]), fpct(r.get("valid_rate")), fint(r.get("unparseable")), fint(r.get("empty")), fint(r.get("truncated")),

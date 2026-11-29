@@ -201,7 +201,7 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     log(/no earlier session of .* in demo mode yet/.test(await p.textContent('#wiz-settings')), 'estimate: a model never run before gets no estimate, and says so');
     await p.locator('#svc-models input').nth(1).uncheck();
     for (const i of [0, 3]) await p.locator('#svc-models input').nth(i).check();
-    log(/Estimate\s*about \d+ s of model time \(from earlier sessions in demo mode, plus model loading/.test(await p.textContent('#wiz-settings')),
+    log(/Estimate\s*about \d+ s of model time \(from earlier standard runs in demo mode, plus model loading/.test(await p.textContent('#wiz-settings')),
         'estimate: time before Run from the earlier session of the same models');
     await p.click('#svc-run');
     await p.waitForFunction(() => /^#\/session\//.test(location.hash), null, { timeout: 180000 });

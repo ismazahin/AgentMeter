@@ -816,10 +816,10 @@ function reproPackage(res, job, btn) {
     var run = { session_id: id, created_at: job.created_at || null, finished_at: job.finished_at || null, owner: job.owner || (job.user || {}).uname || null,
                 models: job.models || (res.session || {}).models || [], prepared_set: job.run_name || null, n_flows: (res.session || {}).n_flows,
                 pipeline: job.pipeline || null, provider: env.provider || null,
-                quantization: "4-bit NF4", settings: ident.settings || null };
+                quantization: variantText(res), settings: ident.settings || null };
     var again = location.origin + location.pathname + "#/new";
     var readme = "# AgentMeter reproducibility package\n\nSession: " + id + "\nCreated: " + new Date().toISOString() + "\n\n" +
-      "AgentMeter measures how efficiently open-source LLMs (4-bit NF4) run a fixed multi-agent analysis of network flows. It measures latency, GPU memory, tokens, cost and energy.\n\n" +
+      "AgentMeter measures how efficiently open-source LLMs run a multi-agent triage of network flows (this session: " + variantText(res) + "). It measures latency, GPU memory, tokens, cost and energy.\n\n" +
       "## What is in this package\n\n" +
       "- `session_results.json` holds every stored result of the session (scores, per-model metrics, statistics, analyses).\n" +
       "- `run.json` records what was run, meaning the models, prepared set, pipeline, options and the settings that make up the setup.\n" +

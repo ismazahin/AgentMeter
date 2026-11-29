@@ -453,7 +453,7 @@ function renderSession(res, job) {
     '<span class="chip">' + (s.accuracy_available ? "labelled" : "no reference labels") + '</span>' +
     (job.title && vs ? '<span class="chip">' + esc(vs) + '</span>' : "") +
     (s.variant && !s.variant.standard ? '<span class="chip" title="Model size and number of agents of this run">' + esc(s.variant.label) + '</span>' : "") +
-    (s.experiment ? '<a class="chip" href="#/session/' + enc(job.job_id) + '/variants" title="This run is part of an experiment">Run ' + s.experiment.index + ' of ' + s.experiment.total + '</a>' : "") +
+    (s.experiment ? '<a class="chip" href="#/session/' + enc(job.job_id) + '/variants" title="One of the runs compared in Size &amp; agents">Run ' + s.experiment.index + ' of ' + s.experiment.total + '</a>' : "") +
     '<button type="button" class="chip mono copy-id" data-copy="' + esc(job.job_id) + '" title="Copy the session id ' + esc(job.job_id) + '">ID ' +
       esc((/_([0-9a-f]{32})$/.exec(job.job_id) || [0, job.job_id])[1].slice(0, 8)) + '</button>' +
     (job.owner ? '<span class="chip" title="Started by">' + esc(job.owner) + '</span>' : "");
@@ -495,7 +495,7 @@ function explPath(job) {
   if (CP && job.stored) return (job.files || []).indexOf("explanation.json") >= 0 ? "/api/sessions/" + enc(job.job_id) + "/files/explanation.json" : null;
   return "/api/jobs/" + enc(job.job_id) + "/explanation";
 }
-function loadExplanation(job, tries) {
+function loadExplanation(job) {
   SESSION.expl = null;
   var path = explPath(job), id = job.job_id;
   var got = function (r) {
@@ -503,25 +503,20 @@ function loadExplanation(job, tries) {
     if (r && r.ok && r.data && r.data.sections && Object.keys(r.data.sections).length) {
       SESSION.expl = r.data; $("svc-expl-wait") && $("svc-expl-wait").remove(); applyExplanation(); return;
     }
-    explWaiting(job, tries || 0);
+    explWaiting(job);
   };
   if (!path) { got(null); return; }
   api(path).then(got);
 }
-// The results show as soon as the flows are measured; the explanation is written afterwards on the
-// GPU. While the GPU server says it is still writing, say so and look again.
-function explWaiting(job, tries) {
+// No written explanation: say why when the GPU server knows (a restart cut it short). A session
+// opens only after its explanation step, so there is nothing to wait for.
+function explWaiting(job) {
   var id = job.job_id;
-  if (!ONLINE || tries > 90) return;
+  if (!ONLINE) return;
   api("/api/jobs/" + enc(id)).then(function (r) {
-    if (SESSION.id !== id || !r.ok || r.data.explanation !== "writing") { $("svc-expl-wait") && $("svc-expl-wait").remove(); return; }
-    if (!$("svc-expl-wait")) $("spanel-overview").insertAdjacentHTML("afterbegin",
-      '<p class="notice small" id="svc-expl-wait" role="status">The results are ready. The written explanation is still being written on the GPU (up to 20 minutes) and appears here by itself.</p>');
-    setTimeout(function () {
-      if (SESSION.id !== id) return;
-      if (CP && job.stored) api("/api/sessions/" + enc(id)).then(function (s) { if (s.ok) job.files = s.data.files || job.files; loadExplanation(job, tries + 1); });
-      else loadExplanation(job, tries + 1);
-    }, 20000);
+    if (SESSION.id !== id || !r.ok || r.data.explanation !== "interrupted" || $("svc-expl-wait")) return;
+    $("spanel-overview").insertAdjacentHTML("afterbegin",
+      '<p class="notice small" id="svc-expl-wait" role="status">The written explanation was not finished because the GPU server restarted. The standard text is shown, and every measured number is kept.</p>');
   });
 }
 // the admin-only mark: which model wrote a piece and which checked statements it was built from
@@ -642,7 +637,8 @@ function tiles(res) {
   t.push('<div class="tile" data-metric="valid"><div class="k">Valid answers</div><div class="v">' + (low ? fmtPct(low.valid_rate) : "—") + '</div><div class="w">' +
     esc(!low ? "not recorded" : orl.every(function (m) { return m.valid_rate === 1; }) ? "every model, every flow" : "lowest for " + nick(low.model)) + '</div></div>');
   if (res.ids) t.push('<div class="tile" data-metric="ids"><div class="k">IDS gate</div><div class="v">' + fmtPct(res.ids.llm_calls_saved_share) + ' saved</div><div class="w">' +
-    esc(fmtNum(res.ids.n_alerts) + " of " + fmtNum(res.ids.n_flows_in) + " flows sent to the LLM") + '</div></div>');
+    esc(res.ids.sampled ? fmtNum(res.ids.n_alerts) + " of " + fmtNum(res.ids.n_flows_in) + " flows flagged, " + fmtNum(res.ids.n_triaged) + " triaged"
+      : fmtNum(res.ids.n_alerts) + " of " + fmtNum(res.ids.n_flows_in) + " flows sent to the LLM") + '</div></div>');
   var tg = ((res.triage || {}).per_model || []).filter(function (m) { return m.gate; });
   if (tg.length) {
     var pass = tg.filter(function (m) { return effGate(m).passed === true; }), fail = tg.filter(function (m) { return effGate(m).passed === false; });
@@ -699,7 +695,7 @@ function overviewTab(res) {
     '<details class="info" id="svc-full-verdict"><summary>Show full verdict</summary><p class="verdict" id="svc-verdict">' +
       esc(rel ? rel.verdict : "Single-model run, so there is no head-to-head comparison.") + '</p></details>' +
     '<details class="info" id="svc-measured"><summary>ⓘ How this was measured</summary><p class="small muted">' +
-      (real ? 'GPU ' + esc(env.gpu_name || "unknown") + ', NVIDIA driver ' + esc(env.driver_version || "—") + ', CUDA ' + esc(env.cuda_runtime_version || "—") + ', 4-bit NF4' + (env.engine === "vllm" ? ', vLLM engine (continuous batching, so per-agent working VRAM and time-to-first-token are not measured with it)' : env.engine ? ", " + esc(env.engine) + " engine" : "") + ', one model at a time.'
+      (real ? 'GPU ' + esc(env.gpu_name || "unknown") + ', NVIDIA driver ' + esc(env.driver_version || "—") + ', CUDA ' + esc(env.cuda_runtime_version || "—") + ', ' + esc(variantText(res)) + (env.engine === "vllm" ? ', vLLM engine (continuous batching, so per-agent working VRAM and time-to-first-token are not measured with it)' : env.engine ? ", " + esc(env.engine) + " engine" : "") + ', one model at a time.'
         : 'MOCK provider. It is a fixed heuristic, not a language model. It shows the flow, and the numbers are not model measurements.') + '</p>' +
       (rel && cmp ? '<p class="small muted" id="svc-absolute"><b>Absolute SAW</b> against the fixed score targets. ' + esc(cmp.statement) + '</p>' : "") + '</details></div>');
   h.push(gpuHealthCard(res), findingsCard(res), scorecardCard(res), '<div id="svc-changed-host"></div>', profileCard(res));
@@ -1176,16 +1172,20 @@ function idsCard(res) {
   var per1k = function (p) { return (p.time_s == null ? "—" : fmtTime(p.time_s)) + (p.cost_usd != null ? ', ' + fmtUsd(p.cost_usd) : "") + (p.energy_wh != null ? ', ' + fmtWh(p.energy_wh) : ""); };
   var head = '<p class="muted small" style="margin-top:0">' + esc(d.notes.roles) + '</p>' +
     '<p class="small">' + (m.demo ? '<span class="chip warn">Demo IDS</span> ' : "") + 'IDS <span class="mono">' + esc(m.version || m.name || "—") + '</span>, threshold <b>' + fmtNum(d.threshold, 3) + '</b> <span class="muted">(' + esc(d.threshold_source || "") + ')</span>. ' +
-      '<b>' + fmtNum(d.n_alerts) + '</b> of ' + fmtNum(d.n_flows_in) + ' flows flagged, so <b>' + fmtPct(d.llm_calls_saved_share) + '</b> of LLM calls were saved. Scoring takes ' + fmtTime(d.scoring_s_per_flow) + ' per flow</p>' +
+      (d.sampled ? 'It scored all <b>' + fmtNum(d.n_flows_in) + '</b> flows of the upload and flagged <b>' + fmtNum(d.n_alerts) + '</b> as alerts. It cleared ' + fmtNum(d.n_flows_in - d.n_alerts) +
+        ' without an LLM call, so <b>' + fmtPct(d.llm_calls_saved_share) + '</b> of LLM calls were saved. Of the alerts, ' + fmtNum(d.n_prepared) + ' were prepared and this run triaged <b>' + fmtNum(d.n_triaged) + '</b>. '
+        : '<b>' + fmtNum(d.n_alerts) + '</b> of ' + fmtNum(d.n_flows_in) + ' flows flagged, so <b>' + fmtPct(d.llm_calls_saved_share) + '</b> of LLM calls were saved. ') +
+      'Scoring takes ' + fmtTime(d.scoring_s_per_flow) + ' per flow</p>' +
+    (d.sampled ? '<p class="small muted">Detection is measured on every flow of the upload. Triage is measured on the alerts this run triaged, so rates over incoming flows combine the two.</p>' : "") +
     (d.training_overlap ? '<p class="notice warn small">' + fmtNum(d.training_overlap) + ' selected flow(s) equal flows the IDS was trained on, so its detection numbers are optimistic. ' + esc(d.notes.overlap) + '</p>' : "");
   var det = lab ? '<div class="table-wrap"><table id="ids-detect-table"><thead><tr><th>IDS</th><th class="num">Recall</th><th class="num">Precision</th><th class="num">False-positive rate</th><th class="num">Attacks missed</th><th class="num">False alarms</th></tr></thead><tbody>' +
-      '<tr><td>Detection</td><td class="num">' + fmtPct(i.recall) + '</td><td class="num">' + fmtPct(i.precision) + '</td><td class="num">' + fmtPct(i.false_positive_rate) + '</td><td class="num">' + fmtNum(i.fn) + ' of ' + fmtNum(i.attacks) + '</td><td class="num">' + fmtNum(i.fp) + ' of ' + fmtNum(i.benign) + '</td></tr></tbody></table></div>' +
+      '<tr><td>' + (d.sampled ? "On the upload" : "Detection") + '</td><td class="num">' + fmtPct(i.recall) + '</td><td class="num">' + fmtPct(i.precision) + '</td><td class="num">' + fmtPct(i.false_positive_rate) + '</td><td class="num">' + fmtNum(i.fn) + ' of ' + fmtNum(i.attacks) + '</td><td class="num">' + fmtNum(i.fp) + ' of ' + fmtNum(i.benign) + '</td></tr></tbody></table></div>' +
       '<p class="small muted">Recall by attack class is ' + Object.keys(i.recall_by_class || {}).map(function (c) { return esc(c) + ' ' + fmtPct(i.recall_by_class[c].recall); }).join(", ") + '</p>'
     : '<p class="small muted">There are no labels, so the IDS\'s recall and false alarms cannot be measured, only how many flows it flagged.</p>';
   var rows = d.per_model.map(function (r) {
     return '<tr><td class="mono">' + esc(short(r.model)) + '</td><td class="num">' + fmtNum(r.alerts) + '</td>' +
       (lab ? '<td class="num">' + frac(r.false_alarms_dismissed, r.false_alarms_dismissed_rate) + ' <span class="muted small">of ' + fmtNum(r.false_alarms) + '</span></td><td class="num">' + frac(r.attacks_dismissed_by_llm, r.attacks_dismissed_by_llm_rate) +
-        '</td><td class="num">' + fmtNum(r.missed_total) + ' <span class="muted small">(' + fmtPct(r.missed_total_rate) + ')</span></td><td class="num">' + fmtNum(r.analyst_queue) + '</td>' : "") +
+        '</td><td class="num">' + (r.missed_total == null ? fmtPct(r.missed_total_rate) : fmtNum(r.missed_total) + ' <span class="muted small">(' + fmtPct(r.missed_total_rate) + ')</span>') + '</td><td class="num">' + fmtNum(r.analyst_queue) + '</td>' : "") +
       '<td class="num">' + per1k(r.per_1k_incoming) + '</td></tr>';
   }).join("");
   var tab = '<div class="table-wrap"><table id="ids-models-table"><thead><tr><th>Model</th><th class="num">Alerts triaged</th>' +

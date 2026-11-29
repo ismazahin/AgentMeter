@@ -48,7 +48,7 @@ export async function notifyFinal(env: Env, id: string, status: string, stoppedB
   const demo = status === "Demo" ? "\nDEMO (mock provider) — not a measurement." : "";
   const stop = status === "Stopped" ? `\nStopped${stoppedBy ? " by " + stoppedBy.slice(0, 32) : ""} before it finished — not scored.` : "";
   const drift = moved.length ? `\n\nAgainst earlier runs on the same setup:\n${movedLines(moved).join("\n")}` : "";
-  const what = exp ? `experiment ${exp.id} (${exp.total} runs), last run ${id}` : `session ${id}`;
+  const what = exp ? `${exp.total} runs (model size and number of agents), last run ${id}` : `session ${id}`;
   return sendTelegram(env, s.telegram_chat_id,
     `${alert ? "AgentMeter ALERT: a result moved beyond its usual range" : "AgentMeter"}: ${what} — ${status}\n${models}${more}${demo}${stop}${drift}` +
     `\nAgentMeter measures LLM efficiency; it is not a threat detector.`);

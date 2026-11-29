@@ -995,6 +995,12 @@ class ExplainerStopped(Exception):
     """A user stopped the explanation: no other model is tried."""
 
 
+def clear_stop() -> None:
+    """A new explanation starts: forget an earlier Stop (called when the job enters this step,
+    so a Stop pressed while the plan is still being built is kept)."""
+    _CHILD["stopped"] = False
+
+
 def stop_running() -> bool:
     """Stop the explanation being written (from the job's Stop): its process is killed and what it
     saved so far is kept. True when a process was running."""
@@ -1243,7 +1249,6 @@ def _try_models(plan: dict, cands: list[dict], cfg: dict, runner: Optional[Calla
     timeout_s is the limit for all of them together, not for each one."""
     attempts: list[dict] = []
     deadline = time.time() + int(cfg["timeout_s"])
-    _CHILD["stopped"] = False
     for i, mspec in enumerate(cands):
         if _CHILD["stopped"]:
             break

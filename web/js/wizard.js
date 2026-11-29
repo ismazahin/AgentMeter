@@ -462,7 +462,7 @@ function cmpRender() {
   if (cmpIsStandard()) { line.textContent = "A standard benchmark: 4-bit, 4 agents."; line.className = "small"; return; }
   line.className = "small" + (runs > CMP_MAX ? " warn-text" : "");
   line.textContent = runs + " run" + (runs === 1 ? "" : "s") + ": " + n + " model" + (n === 1 ? "" : "s") + " × " + c.precisions.length + " size" + (c.precisions.length === 1 ? "" : "s") +
-    " × " + c.agents.length + " number" + (c.agents.length === 1 ? "" : "s") + " of agents" + (runs > CMP_MAX ? ". At most " + CMP_MAX + " runs per experiment, so untick a model, a size or a number of agents." : ". They run one after another, never at the same time.");
+    " × " + c.agents.length + " number" + (c.agents.length === 1 ? "" : "s") + " of agents" + (runs > CMP_MAX ? ". At most " + CMP_MAX + " runs at once, so untick a model, a size or a number of agents." : ". They run one after another, never at the same time.");
 }
 document.querySelectorAll("#cmp-prec input, #cmp-agents input").forEach(function (i) { i.addEventListener("change", function () { syncRun(); }); });
 function syncRun() {
@@ -504,10 +504,10 @@ function estimateLine() {
   if (!cmpIsStandard()) {                       // every combination: scaled by its number of agents (rough)
     var c = cmpSel(), k = c.agents.reduce(function (s, a) { return s + a / 4; }, 0) * c.precisions.length;
     return [["Estimate", "roughly " + fmtDur(e.seconds * k) + " of model time for all " + cmpRuns() + " runs" + (e.cost_usd != null ? ", about $" + fmtNum(e.cost_usd * k, 2) : "") +
-      " (scaled from earlier 4-agent sessions " + where + " by the number of agents; 8-bit and 16-bit can differ, plus model loading)"]];
+      " (scaled from earlier standard runs " + where + " by the number of agents; 8-bit and 16-bit can differ, plus model loading)"]];
   }
   var out = [["Estimate", "about " + fmtDur(e.seconds) + " of model time" + (e.cost_usd != null ? ", about $" + fmtNum(e.cost_usd, 2) : "") +
-    " (from earlier sessions " + where + ", plus model loading and first-use downloads)" + (src < 2 ? ", from one earlier session only" : "")]];
+    " (from earlier standard runs " + where + ", plus model loading and first-use downloads)" + (src < 2 ? ", from one earlier session only" : "")]];
   var fg = models.length > 1 && INSIGHTS.flowGuidance ? INSIGHTS.flowGuidance(WIZ.history, { models: models, n_flows: n, demo: !real, gpu: real && HEALTH.gpu ? HEALTH.gpu.name : null }) : null;
   if (fg) out.push(["Precision", "with " + fmtNum(n) + " flows, a latency difference of about " + fmtNum(100 * fg.detectable, 0) + "% or more between these models can be told apart" +
     (fg.detectable > 0.10 ? ". For 10% use about " + fmtNum(fg.flows_for_10) + " flows" : "") + (fg.detectable > 0.05 ? (fg.detectable > 0.10 ? ", for 5% about " : ". For 5% use about ") + fmtNum(fg.flows_for_5) : "") +

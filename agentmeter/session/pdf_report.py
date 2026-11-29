@@ -158,8 +158,10 @@ def recommendation_lines(res: dict[str, Any]) -> dict[str, Any]:
                        "that work costs and does not evaluate threat detection.")
     ids = res.get("ids")
     if ids:
-        lines.append(f"IDS gate: {ids['n_alerts']} of {ids['n_flows_in']} flows flagged and triaged by the LLM "
-                     f"({fmt_pct(ids.get('llm_calls_saved_share'))} of LLM calls saved)"
+        lines.append((f"IDS gate: {ids['n_alerts']} of the upload's {ids['n_flows_in']} flows flagged, {ids.get('n_triaged')} of them "
+                      f"triaged by the LLM ({fmt_pct(ids.get('llm_calls_saved_share'))} of LLM calls saved)" if ids.get("sampled") else
+                      f"IDS gate: {ids['n_alerts']} of {ids['n_flows_in']} flows flagged and triaged by the LLM "
+                      f"({fmt_pct(ids.get('llm_calls_saved_share'))} of LLM calls saved)")
                      + (f"; IDS recall {fmt_pct((ids.get('ids') or {}).get('recall'))}" if ids.get("labelled") else "")
                      + ". The efficiency results above are per alert triaged.")
     gl = gate_line(res)
@@ -190,6 +192,11 @@ def efficiency_view(res: dict[str, Any]) -> dict[str, Any]:
     out["phase8"] = {**(res.get("phase8") or {}), "weights": e["weights"],
                      "saw_table": e.get("saw_table") or (res.get("phase8") or {}).get("saw_table")}
     return out
+
+
+def _setup_text(res: dict[str, Any]) -> str:
+    from .experiment import setup_text
+    return setup_text((res.get("session") or {}).get("variant"))
 
 
 def weights_used_text(res: dict[str, Any]) -> str:
@@ -272,7 +279,7 @@ def build_report_pdf(res: dict[str, Any], *, job: Optional[dict] = None,
             story.append(P(f"Measured on: REAL GPU {env.get('gpu_name') or 'unknown'}{mem}; NVIDIA driver "
                            f"{env.get('driver_version') or '-'}, CUDA {env.get('cuda_runtime_version') or '-'}; "
                            f"torch {env.get('torch') or '-'}, transformers {env.get('transformers') or '-'}, "
-                           f"bitsandbytes {env.get('bitsandbytes') or '-'}; provider real (4-bit NF4); "
+                           f"bitsandbytes {env.get('bitsandbytes') or '-'}; provider real ({_setup_text(res)}); "
                            f"host {env.get('host') or '-'}.", "sub"))
         else:
             story.append(P("Measured on: no GPU — provider mock (demo).", "sub"))
@@ -545,7 +552,9 @@ def build_report_pdf(res: dict[str, Any], *, job: Optional[dict] = None,
         story.append(P("IDS -> LLM triage", "h"))
         story.append(P(f"{'DEMO IDS (300 bundled flows). ' if m.get('demo') else ''}The IDS ({m.get('version') or m.get('name')}, "
                        f"Random Forest) scored every flow; {ids['n_alerts']} of {ids['n_flows_in']} were flagged at threshold "
-                       f"{ids['threshold']:.3f} and triaged by the LLM agents, so {fmt_pct(ids.get('llm_calls_saved_share'))} "
+                       f"{ids['threshold']:.3f}" + (f" ({ids.get('n_prepared')} prepared, {ids.get('n_triaged')} triaged by the LLM agents in this run)"
+                                                    if ids.get("sampled") else " and triaged by the LLM agents")
+                       + f", so {fmt_pct(ids.get('llm_calls_saved_share'))} "
                        f"of LLM calls were saved. Scoring took {fmt_time(ids.get('scoring_s_per_flow'))} per flow."
                        + (f" IDS detection: recall {fmt_pct(i.get('recall'))}, precision {fmt_pct(i.get('precision'))}, "
                           f"false-positive rate {fmt_pct(i.get('false_positive_rate'))} ({i.get('fn')} of {i.get('attacks')} "
@@ -559,7 +568,8 @@ def build_report_pdf(res: dict[str, Any], *, job: Optional[dict] = None,
             rows.append([r["model"], fmt_int(r.get("alerts"))]
                         + ([f"{fmt_int(r.get('false_alarms_dismissed'))} of {fmt_int(r.get('false_alarms'))}",
                             f"{fmt_int(r.get('attacks_dismissed_by_llm'))} ({fmt_pct(r.get('attacks_dismissed_by_llm_rate'))})",
-                            f"{fmt_int(r.get('missed_total'))} ({fmt_pct(r.get('missed_total_rate'))})"] if lab else [])
+                            (fmt_pct(r.get('missed_total_rate')) if r.get('missed_total') is None
+                             else f"{fmt_int(r.get('missed_total'))} ({fmt_pct(r.get('missed_total_rate'))})")] if lab else [])
                         + [fmt_time(p1.get("time_s")), "-" if p1.get("cost_usd") is None else f"${p1['cost_usd']:.4f}"])
         n = len(rows[0]) - 1
         story.append(table(rows, [W - n * 24 * mm] + [24 * mm] * n))

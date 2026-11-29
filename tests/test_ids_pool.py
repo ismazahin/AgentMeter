@@ -173,4 +173,10 @@ def test_a_whole_session_runs_on_the_stored_scores(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTMETER_IDS_MODEL", str(DEMO))
     d = _fresh_set(tmp_path)
     p = run_session(d, ["mock-a"], provider="mock", ids=True)
-    assert p["ids"]["n_flows_in"] == len(pd.read_csv(d / "features.csv")) and p["session"]["n_flows"] == p["ids"]["n_alerts"]
+    # detection over every flow of the upload's pool (ids_scores.csv), triage over the alerts the LLM ran
+    pool = pd.read_csv(d / "ids_scores.csv")
+    assert p["ids"]["sampled"] and p["ids"]["n_flows_in"] == len(pool)
+    assert p["ids"]["n_alerts"] == int((pool["score"] >= p["ids"]["threshold"]).sum())
+    assert p["ids"]["n_prepared"] == len(pd.read_csv(d / "features.csv")) and p["session"]["n_flows"] == p["ids"]["n_triaged"]
+    m = p["ids"]["per_model"][0]
+    assert m["alerts"] == p["ids"]["n_triaged"] and m["missed_total"] is None and m["missed_total_rate"] is not None

@@ -330,6 +330,27 @@ def test_run_estimate_uses_the_same_models_on_the_same_gpu():
     assert demo["seconds"] == pytest.approx(0.1) and demo["cost_usd"] is None
 
 
+
+def test_the_planner_and_estimates_read_standard_runs_only():
+    """A run at another model size or number of agents never sets a model's time per alert in
+    the planner, the projected cost or the New benchmark estimate; measuredCells keeps them all."""
+    G = "NVIDIA GeForce RTX 3090"
+    std = dict(_s("Done", G, False, {A: {"mean_latency_s": 4.4, "n_flows": 10, "cost_per_1k_flows_usd": 0.3}}),
+               finished_at="2026-11-29T09:15:00Z", session_id="s-std")
+    big = dict(_s("Done", G, False, {A: {"mean_latency_s": 14.1, "n_flows": 5, "cost_per_1k_flows_usd": 0.95}}),
+               finished_at="2026-11-29T09:50:00Z", session_id="s-16", variant={"precision": "16bit", "agents": 10})
+    old = dict(_s("Done", G, False, {A: {"mean_latency_s": 5.0, "n_flows": 10}}), finished_at="2026-11-01T00:00:00Z",
+               session_id="s-old")                                          # stored before variants: standard
+    hist = [std, big, old]
+    rows = call("projectCost", hist, {"flows": 1000})
+    assert [(r["model"], r["source_session"], r["latency_s_per_flow"]) for r in rows] == [(A, "s-std", 4.4)]
+    e = call("runEstimate", hist, {"models": [A], "n_flows": 10, "gpu": G, "demo": False})
+    assert e["models"][0]["sessions"] == 2 and e["models"][0]["mean_latency_s"] == pytest.approx(4.7)
+    cells = call("measuredCells", hist, {})
+    assert sorted((c["precision"], c["agents"], c["standard"]) for c in cells) == \
+        [("16bit", 10, False), ("4bit", 4, True), ("4bit", 4, True)]
+
+
 Z = 1.959964 + 0.841621
 
 

@@ -47,7 +47,13 @@ function modelVar(m) {
   return "var(--m-extra)";
 }
 function mdot(m) { return '<span class="mdot" style="--mc:' + modelVar(m) + '" aria-hidden="true"></span>'; }
-function extraTag(m) { return isStudy(m) ? "" : ' <span class="chip warn extra-tag" title="Extra model, not in the validated baseline. Quantized to 4-bit NF4 like the study models.">extra</span>'; }
+// how a session's model ran (its results' session.variant; older sessions are the standard 4-bit, 4 agents)
+var QUANT_TEXT = { "4bit": "4-bit NF4", "8bit": "8-bit (LLM.int8)", "16bit": "16-bit (fp16)" };
+function variantText(res) {
+  var v = ((res || {}).session || {}).variant || {}, n = v.agents || 4;
+  return (QUANT_TEXT[v.precision] || QUANT_TEXT["4bit"]) + ", " + n + " agent" + (n === 1 ? "" : "s");
+}
+function extraTag(m) { return isStudy(m) ? "" : ' <span class="chip warn extra-tag" title="Extra model, not in the validated baseline. Loaded at the same model size as the study models.">extra</span>'; }
 // 128-bit job ids are long: show the date part + the first random hex digits (full id on hover)
 function shortId(id) { id = String(id || ""); var m = /^(job_\d{8}_\d{6}_)([0-9a-f]{32})$/.exec(id); return m ? m[1] + m[2].slice(0, 8) + "…" : id; }
 var METRIC_FMT = { s: fmtTime, MB: fmtMB, tokens: function (v) { return fmtNum(v); }, share: fmtPct,
@@ -591,7 +597,7 @@ function sessionsTable(rows, id, actions) {
       var sid = esc(s.session_id), canDel = actions && s.can_edit && CP && s.status !== "Running" && !s._seen;   // one run of an experiment row: open it to delete
       return '<tr><td>' + (s.title ? '<span class="row-name">' + esc(s.title) + '</span><span class="row-sub mono small muted" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>'
           : '<span class="mono" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>') + '<span class="muted small' + (s.title ? "" : " row-sub") + '">' + esc((s.models || []).map(short).join(" vs ")) +
-        '</span>' + (s._seen ? '<span class="chip xp-chip small">Experiment: ' + fmtNum(s.experiment.total) + ' runs' + (s._seen < s.experiment.total ? ", " + fmtNum(s._seen) + " finished" : "") + '</span>' : "") +
+        '</span>' + (s._seen ? '<span class="chip xp-chip small">Size &amp; agents: ' + fmtNum(s.experiment.total) + ' runs' + (s._seen < s.experiment.total ? ", " + fmtNum(s._seen) + " finished" : "") + '</span>' : "") +
         (tags ? '<div class="tag-row">' + tags + '</div>' : "") + (s.notes ? '<div class="small note-snip" title="' + esc(s.notes) + '">' + esc(s.notes.length > 90 ? s.notes.slice(0, 88) + "…" : s.notes) + '</div>' : "") +
         '</td>' + (own ? '<td data-l="Owner">' + whoTag(s.owner) + '</td>' : "") + '<td data-l="Input">' + esc(s.input_type || "—") + '</td><td class="num" data-l="Flows">' + fmtNum(s.n_flows) + '</td><td data-l="GPU">' + esc(s.gpu || "—") +
         '</td><td data-l="More efficient">' + esc(s.more_efficient ? (s.more_efficient.indexOf("/") > 0 ? short(s.more_efficient) : s.more_efficient) : "—") +

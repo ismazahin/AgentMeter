@@ -63,7 +63,7 @@ function renderGpu(r) {
       cell("Temperature", g.temp_c == null ? "—" : fmtNum(g.temp_c) + " °C") + '</div>'
       : '<p class="muted" id="gq-nogpu">' + (d.gpu_reason === "demo mode: no GPU" ? "Demo mode. This server has no GPU, so there are no live readings, and nothing is simulated." : "No GPU reading on this server (no NVIDIA driver found).") + '</p>') +
     '<p class="small muted" style="margin-bottom:0">' + [dev.vram_total_mb ? fmtNum(dev.vram_total_mb / 1024, 1) + " GB VRAM" : null, dev.driver_version ? "driver " + dev.driver_version : null,
-      dev.cuda ? "CUDA " + dev.cuda : null, d.engine ? "engine " + d.engine : null, "4-bit NF4 models"].filter(Boolean).map(esc).join(", ") +
+      dev.cuda ? "CUDA " + dev.cuda : null, d.engine ? "engine " + d.engine : null].filter(Boolean).map(esc).join(", ") +
     '. These are live readings only. A session\'s own GPU record is on its Cost &amp; Energy tab.</p></div>';
   renderPrepWhere(d);
   $("gq-running").innerHTML = '<div class="card" id="gq-running-card"><h2>Running now</h2>' + (d.running.length ? d.running.map(function (j) {
@@ -109,7 +109,7 @@ var LB_MEASURES = [["efficiency", "SAW score"], ["latency", "Latency"], ["vram",
 var LB = { tab: "setup", data: null, info: {} };
 var LB_TABS = ["setup", "overall"];
 var LBF = (function () {
-  var d = { owner: "", gpu: "", set: "", input: "", demo: false, sort: "efficiency", setup: "", model: "" };
+  var d = { owner: "", gpu: "", set: "", input: "", demo: false, sort: "efficiency", setup: "", model: "", size: "4bit", agents: "4" };
   try { var k = JSON.parse(localStorage.getItem("agentmeter.lbf") || "{}"); Object.keys(d).forEach(function (x) { if (k[x] != null) d[x] = k[x]; }); } catch (e) { /* defaults */ }
   return d;
 })();
@@ -142,6 +142,18 @@ function gName(g) {
 }
 function gRun(g) { for (var i = 0; i < (g.sessions || []).length; i++) { var rn = gInfo(g.sessions[i]).run_name; if (rn) return rn; } return ""; }
 function gPeople(sids) { var out = []; (sids || []).forEach(function (sid) { var o = gInfo(sid).owner; if (o && out.indexOf(o) < 0) out.push(o); }); return out; }
+// the model size and number of agents of a setup (its sessions share them: both are in the settings
+// fingerprint); sessions stored before these choices existed are the standard 4-bit, 4 agents
+var LB_SIZE = { "4bit": "4-bit", "8bit": "8-bit", "16bit": "16-bit" };
+function gVariant(g) {
+  for (var i = 0; i < (g.sessions || []).length; i++) { var v = gInfo(g.sessions[i]).variant; if (v && v.precision) return { precision: v.precision, agents: +v.agents || 4 }; }
+  return { precision: "4bit", agents: 4 };
+}
+function gStandard(g) { var v = gVariant(g); return v.precision === "4bit" && v.agents === 4; }
+function gVariantChip(g) {
+  var v = gVariant(g);
+  return '<span class="chip ' + (gStandard(g) ? "lb-std" : "lb-var") + '">' + esc(LB_SIZE[v.precision] + ", " + v.agents + " agent" + (v.agents === 1 ? "" : "s")) + '</span>';
+}
 function ranked(g) { return (g.rows || []).filter(function (r) { return r.rank != null; }); }
 function colOf(key) { return LB_COLS.filter(function (c) { return c[0] === key; })[0] || LB_COLS[0]; }
 function showOwners() { return seesAll() && LB.scope !== "mine" && LBF.owner !== "me"; }
@@ -161,8 +173,16 @@ function lbDemoShown() { var all = LB.data.groups || []; return all.length > 0 &
 function lbGroups() {
   var demo = lbDemoShown();
   return (LB.data.groups || []).filter(function (g) {
-    return (demo || !g.demo) && (!LBF.gpu || g.gpu === LBF.gpu) && (!LBF.input || g.input_type === LBF.input) && (!LBF.set || gName(g) === LBF.set);
+    var v = gVariant(g);
+    return (demo || !g.demo) && (!LBF.gpu || g.gpu === LBF.gpu) && (!LBF.input || g.input_type === LBF.input) && (!LBF.set || gName(g) === LBF.set) &&
+      (!LBF.size || v.precision === LBF.size) && (!LBF.agents || String(v.agents) === String(LBF.agents));
   });
+}
+// how many setups the size and agents filters hide (said under the list, never silently)
+function lbHidden() {
+  var size = LBF.size, agents = LBF.agents; LBF.size = LBF.agents = "";
+  var all = lbGroups().length; LBF.size = size; LBF.agents = agents;
+  return all - lbGroups().length;
 }
 // the filter bar, shared by By setup and Overall
 function lbBar(owners) {
@@ -178,15 +198,17 @@ function lbBar(owners) {
     (uniq(function (g) { return g.gpu; }).length > 1 || LBF.gpu ? fpill("lb-gpu", "GPU", opts(uniq(function (g) { return g.gpu; })), LBF.gpu, "") : "") +
     fpill("lb-set", "Data set", opts(uniq(gName)), LBF.set, "") +
     fpill("lb-input", "Input", opts(uniq(function (g) { return g.input_type; })), LBF.input, "") +
+    fpill("lb-size", "Model size", [["", "All"], ["4bit", "Standard (4-bit)"], ["8bit", "8-bit"], ["16bit", "16-bit"]], LBF.size, "4bit") +
+    fpill("lb-agents", "Agents", [["", "All"]].concat([1, 2, 3, 4, 6, 8, 10].map(function (n) { return [String(n), String(n)]; })), LBF.agents, "4") +
     (any ? '<button type="button" class="fclear" id="lb-clear">Clear filters</button>' : "") +
     '<span class="fcount" id="lb-count">' + esc(count) + '</span>';
-  [["lb-owner", "owner", true], ["lb-gpu", "gpu"], ["lb-set", "set"], ["lb-input", "input"]].forEach(function (k) {
+  [["lb-owner", "owner", true], ["lb-gpu", "gpu"], ["lb-set", "set"], ["lb-input", "input"], ["lb-size", "size"], ["lb-agents", "agents"]].forEach(function (k) {
     var el = $(k[0]); if (!el) return;
     el.addEventListener("change", function () { LBF[k[1]] = this.value; if (k[2]) loadLeaderboard(); else lbRender(); });
   });
   if ($("lb-clear")) $("lb-clear").addEventListener("click", function () {
     var reload = !!LBF.owner;
-    LBF.owner = LBF.gpu = LBF.set = LBF.input = "";
+    LBF.owner = LBF.gpu = LBF.set = LBF.input = ""; LBF.size = "4bit"; LBF.agents = "4";
     if (reload) loadLeaderboard(); else lbRender();
   });
 }
@@ -233,7 +255,7 @@ function renderBySetup() {
     gs.map(function (x) {
       var rk = ranked(x), n = (x.rows || []).length, lead = rk[0];
       return '<button type="button" class="sitem" data-setup="' + esc(gKey(x)) + '" aria-current="' + String(x === g) + '">' +
-        '<span class="t"><span>' + esc(gName(x)) + '</span>' + (rk.length < 2 ? '<span class="badge-ne">Not enough</span>'
+        '<span class="t"><span>' + esc(gName(x)) + ' ' + gVariantChip(x) + '</span>' + (rk.length < 2 ? '<span class="badge-ne">Not enough</span>'
           : '<span class="small muted"><span class="mini" aria-hidden="true">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < n ? "f" : "") + '"></i>'; }).join("") + '</span>' + n + ' models</span>') + '</span>' +
         '<span class="m">' + esc((x.gpu || "GPU") + ", " + (x.input_type || "") + ", " + fmtNum(x.n_flows_per_session) + " flows, " + x.n_sessions + " session" + (x.n_sessions === 1 ? "" : "s")) + (x.demo ? ", demo" : "") + '</span>' +
         '<span class="lead">' + (rk.length < 2 ? '<span class="muted">Only ' + esc(nick((x.rows[0] || {}).model || "")) + ' so far</span>'
@@ -241,7 +263,7 @@ function renderBySetup() {
              ? '<span class="trophy tie" aria-hidden="true">=</span><b>Tie</b> ' + esc(colOf(LB.data.sort_metric)[2](lead[LB.data.sort_metric]))
              : '<span class="trophy" aria-hidden="true">1</span><b>' + esc(nick(lead.model)) + '</b> ' + esc(colOf(LB.data.sort_metric)[2](lead[LB.data.sort_metric])))) +
         (showOwners() ? avatars(gPeople(x.sessions)) : "") + '</span></button>';
-    }).join("") + '</div><div class="lpanel card" id="lb-panel">' + setupPanel(g) + '</div></div>';
+    }).join("") + lbHiddenNote() + '</div><div class="lpanel card" id="lb-panel">' + setupPanel(g) + '</div></div>';
   host.querySelectorAll("[data-setup]").forEach(function (b) {
     b.addEventListener("click", function () {
       LBF.setup = b.getAttribute("data-setup"); renderBySetup(); lbUrl();
@@ -250,6 +272,10 @@ function renderBySetup() {
     });
   });
   wirePanel(g);
+}
+function lbHiddenNote() {
+  var n = lbHidden();
+  return n ? '<p class="small muted lb-hidden" id="lb-hidden">' + n + ' setup' + (n === 1 ? " is" : "s are") + ' at another model size or number of agents. Choose them under Model size and Agents.</p>' : "";
 }
 function setupPanel(g) {
   var key = LB.data.sort_metric, col = colOf(key), hi = LB.data.higher_is_better, rk = ranked(g), people = gPeople(g.sessions);
@@ -422,7 +448,10 @@ function placeStrip(s, gs) {
 }
 function ordinal(n) { return n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"); }
 function renderOverall() {
-  var host = $("lb-overall"), gs = lbGroups();
+  // places are counted on standard setups only (4-bit, 4 agents), so runs of one upload at other
+  // sizes or numbers of agents never count as extra wins
+  var size = LBF.size, agents = LBF.agents; LBF.size = "4bit"; LBF.agents = "4";
+  var host = $("lb-overall"), gs = lbGroups(); LBF.size = size; LBF.agents = agents;
   if (!gs.length) { lbEmpty(host); return; }
   var o = overallStats(gs), rows = o.rows;
   if (!rows.length) {
@@ -453,6 +482,7 @@ function renderOverall() {
         '<span class="w">' + s.wins + '/' + s.setups + '<small>beat ' + pct(s.rb) + '</small></span></button>';
     }).join("") +
     '<div class="legend2" aria-hidden="true"><span><span class="strip"><i class="p1">1</i></span> won</span><span><span class="strip"><i>2</i></span> place</span><span><span class="strip"><i class="nr"></i></span> not run</span><span><span class="strip"><i class="ne">n</i></span> not enough</span></div>' +
+    '<p class="small muted lb-hidden" id="lb-overall-std">Places are counted on standard setups only (4-bit, 4 agents), so one upload never counts more than once.</p>' +
     '</div><div class="lpanel card" id="lb-mpanel">' + modelPanel(sel, gs) + '</div></div>';
   host.querySelectorAll("[data-model]").forEach(function (b) {
     if (b.tagName !== "BUTTON") return;

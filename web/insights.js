@@ -466,6 +466,7 @@
       (sessions || []).forEach(function (s) {
         if ((s.status !== "Done" && s.status !== "Demo") || !!s.demo !== demo) return;
         if (!demo && s.gpu !== gpu) return;
+        if (!isStandard(s)) return;          // standard runs only: the caller scales by agents itself
         var row = (s.metrics || {})[m];
         var k = row && num(row.n_flows) || num(s.n_flows) || 0;
         if (!row || num(row.mean_latency_s) == null || !k) return;
@@ -495,7 +496,7 @@
     (opts.models || []).forEach(function (m) {
       var mine = [];
       (sessions || []).forEach(function (s) {
-        if ((s.status !== "Done" && s.status !== "Demo") || !!s.demo !== demo || (!demo && s.gpu !== gpu)) return;
+        if ((s.status !== "Done" && s.status !== "Demo") || !!s.demo !== demo || (!demo && s.gpu !== gpu) || !isStandard(s)) return;
         var r = (s.metrics || {})[m];
         var mean = r && num(r.mean_latency_s), med = r && num(r.median_latency_s), p95 = r && num(r.p95_latency_s);
         if (mean && med != null && p95 != null && p95 >= med) mine.push((p95 - med) / 1.645 / mean);
@@ -925,8 +926,11 @@
       }
     }
     var ids = res.ids;
-    if (ids && num(ids.n_flows_in)) out["How did the IDS and the LLM split the work?"] = "The IDS cleared " + int(ids.n_flows_in - (ids.n_alerts || 0)) + " of " + int(ids.n_flows_in) +
-      " flows on its own and sent " + int(ids.n_alerts || 0) + " to the LLM, saving " + pct(ids.llm_calls_saved_share, 0) + " of LLM calls.";
+    if (ids && num(ids.n_flows_in)) out["How did the IDS and the LLM split the work?"] = ids.sampled
+      ? "The IDS flagged " + int(ids.n_alerts || 0) + " of the upload's " + int(ids.n_flows_in) + " flows and cleared the rest, saving " + pct(ids.llm_calls_saved_share, 0) +
+        " of LLM calls. This run triaged " + int(ids.n_triaged || 0) + " of the alerts."
+      : "The IDS cleared " + int(ids.n_flows_in - (ids.n_alerts || 0)) + " of " + int(ids.n_flows_in) +
+        " flows on its own and sent " + int(ids.n_alerts || 0) + " to the LLM, saving " + pct(ids.llm_calls_saved_share, 0) + " of LLM calls.";
     var as = res.accuracy_stats;
     if (as && as.labelled && (as.per_model || []).length) {
       var ba = maxBy(as.per_model, function (m) { return num(m.accuracy); }) || { model: as.per_model[0].model, accuracy: null }, real = (as.pairs || []).filter(function (p) { return p.differ; });
@@ -1441,17 +1445,44 @@
 
   // The latest finished, non-demo session of each model on a GPU (default pipeline only: another
   // pipeline costs differently): per-flow latency, cost and energy, the basis of a projection.
+  // ---- measured cells: every finished real run of a model, by its full identity ----
+  // A cell is one model measured on one GPU at one model size (4/8/16-bit) with one number of
+  // agents, on one prepared set. The planner and the estimates read the standard cells (4-bit,
+  // 4 agents); a cost model fitted on every cell (phase 2) and cell reuse read the others.
+  var STD = { precision: "4bit", agents: 4 };
+  function variantOf(s) {
+    var v = (s && s.variant) || {};
+    return { precision: v.precision || STD.precision, agents: num(v.agents) || STD.agents };
+  }
+  function isStandard(s) {
+    var v = variantOf(s);
+    return v.precision === STD.precision && v.agents === STD.agents && !(s.pipeline && s.pipeline.length);
+  }
+  function measuredCells(summaries, opts) {
+    opts = opts || {};
+    var out = [];
+    (summaries || []).forEach(function (s) {
+      if (s.status !== "Done" || s.demo || (opts.gpu && s.gpu !== opts.gpu) || (s.pipeline && s.pipeline.length)) return;
+      var v = variantOf(s), std = isStandard(s);
+      if (opts.standard && !std) return;
+      Object.keys(s.metrics || {}).forEach(function (m) {
+        var x = s.metrics[m] || {};
+        if (num(x.mean_latency_s) == null) return;
+        out.push({ model: m, gpu: s.gpu, precision: v.precision, agents: v.agents, standard: std,
+          prepared_set: (s.identity || {}).prepared_set_sha256 || s.prepared_set_sha256 || null,
+          at: s.finished_at || s.created_at || "", session_id: s.session_id, n_flows: x.n_flows,
+          latency_s: num(x.mean_latency_s), cost_per_1k_usd: num(x.cost_per_1k_flows_usd), wh_per_flow: num(x.wh_per_flow),
+          valid_rate: num(x.valid_rate), tokens_per_flow: num(x.mean_tokens_per_flow) });
+      });
+    });
+    return out;
+  }
+  // each model's latest STANDARD cell per GPU: what the planner and the projected cost use
   function measuredModels(summaries, gpu) {
     var by = {};
-    (summaries || []).forEach(function (s) {
-      if (s.status !== "Done" || s.demo || (gpu && s.gpu !== gpu) || (s.pipeline && s.pipeline.length)) return;
-      Object.keys(s.metrics || {}).forEach(function (m) {
-        var x = s.metrics[m] || {}, k = m + "||" + s.gpu, at = s.finished_at || s.created_at || "";
-        if (num(x.mean_latency_s) == null) return;
-        if (!by[k] || at > by[k].at) by[k] = { model: m, gpu: s.gpu, at: at, session_id: s.session_id, n_flows: x.n_flows,
-          latency_s: num(x.mean_latency_s), cost_per_1k_usd: num(x.cost_per_1k_flows_usd), wh_per_flow: num(x.wh_per_flow),
-          valid_rate: num(x.valid_rate) };
-      });
+    measuredCells(summaries, { gpu: gpu, standard: true }).forEach(function (c) {
+      var k = c.model + "||" + c.gpu;
+      if (!by[k] || c.at > by[k].at) by[k] = c;
     });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.latency_s - b.latency_s; });
   }
@@ -1499,7 +1530,7 @@
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,
               latencyTrend: latencyTrend, gpuTimeline: gpuTimeline, runningAt: runningAt, repeatability: repeatability,
-              trends: trends, trendSeries: trendSeries, setupKey: setupKey, compareSetups: compareSetups, excludedFrom: excludedFrom, repeatSummary: repeatSummary, STABLE_WITHIN: STABLE_WITHIN, STABLE_BY: STABLE_BY, envChanges: envChanges, changeText: changeText, runStats: runStats, welch: welch, compareRuns: compareRuns, tTwoSided: tTwoSided, runEstimate: runEstimate, flowGuidance: flowGuidance, sampleSize: sampleSize, tabSummaries: tabSummaries, verdictVsScore: verdictVsScore, nick: nick, plainText: plainText, sectionAnswers: sectionAnswers };
+              trends: trends, trendSeries: trendSeries, setupKey: setupKey, compareSetups: compareSetups, excludedFrom: excludedFrom, repeatSummary: repeatSummary, STABLE_WITHIN: STABLE_WITHIN, STABLE_BY: STABLE_BY, envChanges: envChanges, changeText: changeText, runStats: runStats, welch: welch, compareRuns: compareRuns, tTwoSided: tTwoSided, runEstimate: runEstimate, flowGuidance: flowGuidance, measuredCells: measuredCells, isStandard: isStandard, variantOf: variantOf, sampleSize: sampleSize, tabSummaries: tabSummaries, verdictVsScore: verdictVsScore, nick: nick, plainText: plainText, sectionAnswers: sectionAnswers };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.INSIGHTS = api;
 })(typeof window !== "undefined" ? window : globalThis);

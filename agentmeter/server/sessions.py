@@ -657,7 +657,7 @@ def register_sessions(app, get_manager) -> None:
             u = j.get("user") if isinstance(j.get("user"), dict) else {}
             out[x["session_id"]] = {"owner": u.get("uname"), "title": j.get("title") or "", "run_name": x.get("run_name"),
                                     "finished_at": x.get("finished_at") or x.get("created_at"), "gpu": x.get("gpu"),
-                                    "metrics": x.get("metrics") or {}}
+                                    "metrics": x.get("metrics") or {}, "variant": x.get("variant")}
         return out
 
     def _summaries(mgr) -> list[dict]:

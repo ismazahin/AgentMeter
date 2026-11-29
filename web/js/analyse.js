@@ -58,35 +58,46 @@ function anWaitShort(w) {
 }
 
 // ---------- step 1 -> 2: the wizard's upload goes to the preparation service ----------
+// The file is compressed in the browser (gzip) before it is uploaded; preparation opens it. The
+// upload limit (one Storage file) applies to the compressed size, so a CSV several times larger fits.
+function gzipFile(file) {
+  if (!window.CompressionStream || !file.stream) return Promise.resolve(file);
+  return new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+}
 function startAnalysis(src) {
   var err = $("svc-upload-error"), btn = $("svc-upload-btn"), busy = $("svc-upload-busy");
   err.hidden = true;
   if (!anCloud()) { showError(err, { error: AN_OFF, code: "cloud_prep_unavailable" }); return; }
   var maxB = ((BACKEND && BACKEND.cloud_prep_max_mb) || 50) * 1024 * 1024;
-  if (src.file && src.file.size > maxB) {
-    showError(err, { error: "This file is " + fmtSize(src.file.size) + "; uploads are limited to " + fmtSize(maxB) + ". Use Import from a link for larger files.", code: "too_large" });
-    return;
-  }
-  var body = { max_flows: Math.max(1, Math.min(500, parseInt($("svc-max-flows").value || "50", 10) || 50)),
-               other_attack: false, limits: (CONFIG && CONFIG.limits) || {} };
-  if (src.file) { body.filename = src.file.name; body.size = src.file.size; } else body.url = src.url;
-  btn.disabled = true; busy.hidden = false; busy.textContent = "Saving your upload…";
   var fail = function (d) { btn.disabled = false; busy.hidden = true; showError(err, d); };
-  cpFetch("/api/prep/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
-    if (!r.ok) { fail(r.data); return; }
-    var id = r.data.job_id;
-    if (!src.file) { busy.hidden = true; btn.disabled = false; location.hash = "#/new/prep/" + enc(id); return; }
-    busy.textContent = "Uploading " + fmtSize(src.file.size) + "…";
-    fetch(r.data.upload_url, { method: "PUT", body: src.file, headers: { "content-type": src.file.type || "application/octet-stream" } }).then(function (u) {
-      if (!u.ok) throw new Error("storage answered HTTP " + u.status);
-      busy.textContent = "Uploaded.";
-      return cpFetch("/api/prep/jobs/" + enc(id) + "/start", { method: "POST" });
-    }).then(function (st) {
-      if (!st.ok) { fail(st.data); return; }
-      btn.disabled = false; busy.hidden = true;
-      location.hash = "#/new/prep/" + enc(id);
-    }, function (e) { fail({ error: "The upload failed (" + e.message + "). Try again.", code: "upload_failed" }); });
-  });
+  btn.disabled = true; busy.hidden = false;
+  busy.textContent = src.file ? "Compressing " + fmtSize(src.file.size) + "…" : "Saving your link…";
+  (src.file ? gzipFile(src.file) : Promise.resolve(null)).then(function (blob) {
+    if (blob && blob.size > maxB) {
+      fail({ error: "This file is " + fmtSize(src.file.size) + " (" + fmtSize(blob.size) + " compressed); uploads are limited to " + fmtSize(maxB) +
+        " compressed. Use Import from a link under More options for larger files.", code: "too_large" });
+      return;
+    }
+    var body = { max_flows: Math.max(1, Math.min(500, parseInt($("svc-max-flows").value || "50", 10) || 50)),
+                 other_attack: false, limits: (CONFIG && CONFIG.limits) || {} };
+    if (src.file) { body.filename = src.file.name; body.size = blob.size; } else body.url = src.url;
+    busy.textContent = "Saving your upload…";
+    cpFetch("/api/prep/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      if (!r.ok) { fail(r.data); return; }
+      var id = r.data.job_id;
+      if (!src.file) { busy.hidden = true; btn.disabled = false; location.hash = "#/new/prep/" + enc(id); return; }
+      busy.textContent = "Uploading " + fmtSize(blob.size) + (blob !== src.file ? " (compressed from " + fmtSize(src.file.size) + ")" : "") + "…";
+      fetch(r.data.upload_url, { method: "PUT", body: blob, headers: { "content-type": blob !== src.file ? "application/gzip" : (src.file.type || "application/octet-stream") } }).then(function (u) {
+        if (!u.ok) throw new Error("storage answered HTTP " + u.status);
+        busy.textContent = "Uploaded.";
+        return cpFetch("/api/prep/jobs/" + enc(id) + "/start", { method: "POST" });
+      }).then(function (st) {
+        if (!st.ok) { fail(st.data); return; }
+        btn.disabled = false; busy.hidden = true;
+        location.hash = "#/new/prep/" + enc(id);
+      }, function (e) { fail({ error: "The upload failed (" + e.message + "). Try again.", code: "upload_failed" }); });
+    });
+  }, function (e) { fail({ error: "Could not compress the file in this browser (" + e.message + ").", code: "compress_failed" }); });
 }
 
 // ---------- one analysis ----------

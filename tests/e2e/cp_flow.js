@@ -363,7 +363,7 @@ async function noHScroll(p) { return p.evaluate(() => document.documentElement.s
     await p.goto(APP + '/app.html#/new'); await p.waitForSelector('#wiz-offline:not([hidden])');
     log(await p.isDisabled('#svc-upload-btn'), 'GPU off: New benchmark says GPU offline; Prepare is disabled');
     // the link tab must stay open while the GPU is off (it used to snap back to "Upload a file")
-    await p.click('#tab-src-url'); await sleep(1500);
+    if (await p.isVisible('#src-more') && await p.isHidden('#src-tabs')) await p.click('#src-more'); await p.click('#tab-src-url'); await sleep(1500);
     log(await p.isVisible('#src-url') && /src=url/.test(await p.evaluate(() => location.hash)), 'GPU off: Import from a link opens and stays open');
     // notes and tags live in the control plane: editable and searchable with the GPU off
     await p.goto(APP + `/app.html#/session/${job1}/overview`); await p.waitForSelector('form#svc-notes', { timeout: 30000 });

@@ -68,7 +68,8 @@ function goOnline(h) {
     if (L) {
       // with a control plane an upload waits in its Storage (one file: CLOUD_PREP_MAX_MB, 50 on the free plan)
       var upLabel = CP && BACKEND && BACKEND.cloud_prep_max_mb ? fmtNum(BACKEND.cloud_prep_max_mb) + " MB" : L.max_upload_label;
-      $("svc-limits").innerHTML = "Maximum upload " + esc(upLabel) + ". Use Import from a link for bigger files." +
+      $("svc-limits").innerHTML = "Maximum upload " + esc(upLabel) + (CP ? " after compression (the file is compressed before it is sent, so a CSV several times larger fits)" : "") +
+        ". For bigger files, use Import from a link under More options." +
         infoI("For larger files use Import from a link (up to " + L.max_url_download_label + "). Large inputs are sampled across the whole file.");
       $("svc-url-limits").textContent = "A direct download link, up to " + L.max_url_download_label + ".";
     }

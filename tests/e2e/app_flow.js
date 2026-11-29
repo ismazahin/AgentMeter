@@ -134,7 +134,7 @@ async function frameOf(p) {
   // 4. optional: Import from a link
   if (URL_BASE) {
     await p.goto(BASE + '/app.html#/new'); await p.waitForSelector('#svc-upload-form:not([hidden])');
-    await p.click('#tab-src-url');
+    if (await p.isVisible('#src-more') && await p.isHidden('#src-tabs')) await p.click('#src-more'); await p.click('#tab-src-url');
     log(await p.isVisible('#svc-url') && !(await p.isVisible('#svc-file')), 'link tab shows the URL field');
     await p.fill('#svc-url', URL_BASE.replace(/\/$/, '') + '/big.csv');
     await p.fill('#svc-max-flows', '6');
@@ -144,7 +144,7 @@ async function frameOf(p) {
     log(/6 flows ready/.test(await p.textContent('#wiz-data-status')), 'link import prepared: ' + await p.textContent('#wiz-data-status'));
   } else {
     await p.goto(BASE + '/app.html#/new'); await p.waitForSelector('#svc-upload-form:not([hidden])');
-    await p.click('#tab-src-url');
+    if (await p.isVisible('#src-more') && await p.isHidden('#src-tabs')) await p.click('#src-more'); await p.click('#tab-src-url');
     log(await p.isVisible('#svc-url') && !(await p.isVisible('#svc-file')), 'link tab shows the URL field (download not walked: E2E_URL_BASE unset)');
   }
 

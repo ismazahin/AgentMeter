@@ -136,6 +136,7 @@ def prepare_file(src: Path, *, source: dict[str, Any], results_root: Path, name:
     src = Path(src)
     if not src.is_file() or src.stat().st_size == 0:
         raise PrepareError("the input file is empty", "invalid_file", 400)
+    src = gunzip_if_needed(src)                # the browser compresses uploads (gzip) before sending them
     kind = ingest_run.detect_input_type(src)
     out_root = Path(results_root) / ("pcap_runs" if kind == "pcap" else "csv_runs")
     label = source.get("filename") or src.name
@@ -168,6 +169,37 @@ def prepare_file(src: Path, *, source: dict[str, Any], results_root: Path, name:
         write_ids_analysis(run_dir, res.get("flows"), res.get("pool_labels"),
                            None if ids is True else Path(ids), report)
     return f"{out_root.name}/{name}"
+
+
+GZIP_MAGIC = b"\x1f\x8b"
+MAX_GUNZIP_BYTES = 4 * 1024 ** 3               # a decompression bomb stops here
+MAX_GUNZIP_RATIO = 60                          # CICFlowMeter CSVs compress about 5 to 15 times
+
+
+def gunzip_if_needed(src: Path) -> Path:
+    """A gzip file (the browser's compressed upload) is opened beside it; anything else is returned
+    as it is. Refuses output beyond MAX_GUNZIP_RATIO times the compressed size (or 4 GB)."""
+    import gzip
+    import shutil
+    with open(src, "rb") as fh:
+        if fh.read(2) != GZIP_MAGIC:
+            return src
+    cap = min(MAX_GUNZIP_BYTES, src.stat().st_size * MAX_GUNZIP_RATIO)
+    out = src.with_name(src.name[:-3] if src.name.endswith(".gz") else src.name + ".raw")
+    n = 0
+    try:
+        with gzip.open(src, "rb") as fin, open(out, "wb") as fout:
+            while True:
+                chunk = fin.read(1024 * 1024)
+                if not chunk:
+                    break
+                n += len(chunk)
+                if n > cap:
+                    raise PrepareError("the compressed file opens to more than this server accepts", "too_large", 413)
+                fout.write(chunk)
+    except (OSError, EOFError) as e:
+        raise PrepareError(f"the compressed upload could not be opened: {e}", "invalid_file", 400) from e
+    return out
 
 
 def alerts_filter(model_path: Optional[Path] = None):

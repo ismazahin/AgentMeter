@@ -40,8 +40,20 @@ function setSrc(name) {
   selectTab(srcTabs, $("tab-src-" + name));
   $("src-file").hidden = name !== "file";
   $("src-url").hidden = name !== "url";
+  if (name !== "file") srcMore(true);
   $("svc-upload-error").hidden = true;
 }
+// "Import from a link" sits under More options: most files fit once compressed
+function srcMore(open) {
+  $("src-tabs").hidden = !open;
+  $("src-more").setAttribute("aria-expanded", String(open));
+  $("src-more").textContent = open ? "Fewer options" : "More options: import from a link";
+}
+$("src-more").addEventListener("click", function () {
+  var open = $("src-tabs").hidden;
+  srcMore(open);
+  if (!open) { try { history.replaceState(null, "", "#/new"); } catch (e) { /* URL unchanged */ } setSrc("file"); }
+});
 // the chosen source lives in the URL (#/new?src=…): a re-render (e.g. the GPU going offline)
 // keeps it instead of falling back to "Upload a file"; replaceState fires no hashchange
 tablist(document.querySelector("#wiz-step-data .tabs"), function (t) {

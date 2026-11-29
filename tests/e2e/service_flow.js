@@ -129,7 +129,7 @@ async function run(p, idx) {
   // 8. Import from a link -> run
   if (URL_BASE) {
     await p.goto(ORIGIN + '/app.html#/new'); await p.waitForSelector('#svc-file');
-    await p.click('#tab-src-url');
+    if (await p.isVisible('#src-more') && await p.isHidden('#src-tabs')) await p.click('#src-more'); await p.click('#tab-src-url');
     log(await p.isVisible('#svc-url') && !(await p.isVisible('#svc-drop')), 'link tab shows the URL field');
     await p.fill('#svc-url', URL_BASE + '/big.csv'); await p.fill('#svc-max-flows', '20');
     await p.evaluate(() => { localStorage.setItem('agentmeter.prepWhere', 'server'); }); await p.click('#svc-upload-btn');   // forced to the GPU server (prep_flow.js covers the browser, cloudprep_flow.js the cloud)

@@ -40,3 +40,28 @@ def test_no_alert_is_a_clear_error(tmp_path, monkeypatch):
     with pytest.raises(PrepareError) as e:
         _prep(tmp_path, 10)
     assert e.value.code == "no_alerts" and "flagged none" in str(e.value)
+
+
+def test_a_gzip_upload_is_opened_and_prepared(tmp_path):
+    """The browser compresses uploads; preparation opens them, whatever the file is called."""
+    import gzip
+    import shutil
+    gz = tmp_path / "upload" / "cicids2017_sample.csv"
+    gz.parent.mkdir()
+    with open(SAMPLE, "rb") as f, gzip.open(gz, "wb") as o:
+        shutil.copyfileobj(f, o)
+    sid = prepare_file(gz, source={"kind": "upload", "filename": SAMPLE.name}, results_root=tmp_path / "res",
+                       name="gz_test", max_flows=5, other_attack=False, limits=resolve_limits())
+    assert len(pd.read_csv(tmp_path / "res" / sid / "selected_flows.csv")) == 5
+
+
+def test_a_decompression_bomb_is_refused(tmp_path, monkeypatch):
+    import gzip
+    import agentmeter.server.prepare as P
+    monkeypatch.setattr(P, "MAX_GUNZIP_RATIO", 2)
+    bomb = tmp_path / "bomb.csv.gz"
+    with gzip.open(bomb, "wb") as o:
+        o.write(b"0" * 5_000_000)
+    with pytest.raises(PrepareError) as e:
+        P.gunzip_if_needed(bomb)
+    assert e.value.code == "too_large"

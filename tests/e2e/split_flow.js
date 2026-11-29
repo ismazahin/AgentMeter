@@ -88,7 +88,7 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     // 5. Prepare by URL (cross-origin), optional
     if (URL_BASE) {
       await p.goto(FRONT_APP + '#/new'); await p.waitForSelector('#svc-upload-form:not([hidden])');
-      await p.click('#tab-src-url'); await p.fill('#svc-url', URL_BASE + '/big.csv'); await p.fill('#svc-max-flows', '10');
+      if (await p.isVisible('#src-more') && await p.isHidden('#src-tabs')) await p.click('#src-more'); await p.click('#tab-src-url'); await p.fill('#svc-url', URL_BASE + '/big.csv'); await p.fill('#svc-max-flows', '10');
       await p.evaluate(() => { localStorage.setItem('agentmeter.prepWhere', 'server'); }); await p.click('#svc-upload-btn');   // forced to the GPU server (prep_flow.js covers the browser, cloudprep_flow.js the cloud)
       await p.waitForSelector('#svc-summary-card', { timeout: 180000 });
       await p.click('#svc-summary-card summary');

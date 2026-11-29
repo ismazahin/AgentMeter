@@ -150,7 +150,8 @@ def test_pcap_prepared_set_has_no_labels(env):
     sid = prepare(c, mgr, SAMPLE_PCAP, max_flows="8")["prepared"]
     s = c.get(f"/api/prepared/{sid}").get_json()
     assert sid.startswith("pcap_runs/") and s["downloads"] == ["features.csv", "manifest.json"]
-    assert s["accuracy_available"] is False and s["rows_selected"] == 8
+    # alerts to triage: only the flows the (demo) IDS flags are candidates, here fewer than 8
+    assert s["accuracy_available"] is False and 1 <= s["rows_selected"] <= 8
     m = json.loads(c.get(f"/api/prepared/{sid}/manifest.json").data)["prepared_set"]
     assert m["class_counts"] == {"available": False, "reason": "no ground-truth labels in this input"}
     assert m["sampling"]["method"] == "full_capture" and m["sampling"]["packets_in_capture"] == 325

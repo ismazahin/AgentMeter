@@ -140,18 +140,21 @@ def prepare_file(src: Path, *, source: dict[str, Any], results_root: Path, name:
     out_root = Path(results_root) / ("pcap_runs" if kind == "pcap" else "csv_runs")
     label = source.get("filename") or src.name
     report(phase="validating", message=f"validating {label} ({kind.upper()})")
+    alerts = alerts_filter(None if ids in (None, False, True) else Path(ids))
     try:
         if kind == "pcap":
             res = ingest_run.process_pcap(src, name=name, out_root=out_root, max_flows=max_flows,
                                     max_packets=limits["max_pcap_packets"],
                                     max_pool_flows=limits["max_pcap_flows"],
-                                    windows=limits.get("pcap_windows"), progress=report)
+                                    windows=limits.get("pcap_windows"), progress=report, alerts=alerts)
         else:
             res = ingest_run.process_csv(src, name=name, out_root=out_root, max_flows=max_flows,
                                    other_attack=other_attack, max_rows=limits["max_csv_rows"],
-                                   progress=report, max_bytes=src.stat().st_size)
+                                   progress=report, max_bytes=src.stat().st_size, alerts=alerts)
     except (CsvValidationError, PcapValidationError) as e:
         raise PrepareError(str(e).replace(src.name, label), "invalid_file", 400) from e
+    except ingest_run.AlertsError as e:
+        raise PrepareError(str(e), "no_alerts", 400) from e
     except RuleConfigError as e:
         raise PrepareError(f"rule-base error: {e}", "server_config", 500) from e
     except ImportError as e:            # scapy / cicflowmeter not installed on this server
@@ -165,6 +168,18 @@ def prepare_file(src: Path, *, source: dict[str, Any], results_root: Path, name:
         write_ids_analysis(run_dir, res.get("flows"), res.get("pool_labels"),
                            None if ids is True else Path(ids), report)
     return f"{out_root.name}/{name}"
+
+
+def alerts_filter(model_path: Optional[Path] = None):
+    """flows -> bool array: the flows the IDS flags at its own threshold. The benchmark sample is
+    drawn from these, so the number the user asks for is the number of alerts the LLM agents
+    triage. None when no IDS model is available (every flow is a candidate, as before)."""
+    try:
+        from ..ids.model import load_model
+        model = load_model(model_path)
+    except Exception:  # noqa: BLE001 - no model: no filter
+        return None
+    return lambda df: model.score(df)[0] >= model.threshold
 
 
 def write_ids_analysis(run_dir: Path, pool, pool_labels, model_path: Optional[Path] = None,

@@ -14,6 +14,8 @@ Nothing is written to the study DB; the 4-agent pipeline and SAW are not used.
 """
 from __future__ import annotations
 
+import numpy as np
+
 import json
 import re
 from pathlib import Path
@@ -104,7 +106,8 @@ def process_pcap(pcap_path: str | Path, *, name: Optional[str] = None,
                  out_root: str | Path | None = None, rules_path: str | Path | None = None,
                  max_flows: Optional[int] = None, max_packets: Optional[int] = None,
                  max_pool_flows: Optional[int] = None, windows: Optional[int] = None,
-                 seed: int = DEFAULT_SEED, progress=None, write: bool = True) -> dict[str, Any]:
+                 seed: int = DEFAULT_SEED, progress=None, write: bool = True,
+                 alerts=None) -> dict[str, Any]:
     """Run the input layer on one capture. Raises PcapValidationError for a file
     that is not a usable capture and RuleConfigError for a bad rule-base.
 
@@ -136,7 +139,8 @@ def process_pcap(pcap_path: str | Path, *, name: Optional[str] = None,
     if progress:
         progress(phase="selecting", message="applying the flow-selection rules")
     fmap = feature_map.mapping_report(ext.extracted_keys if len(ext.flows) else None)
-    sel = rules.select_flows(pool, rb, max_flows=max_flows)
+    cand, alert_info = _alerts_only(pool, alerts, progress)
+    sel = rules.select_flows(cand.reset_index(drop=True) if alert_info else cand, rb, max_flows=max_flows)
     audit = sel.audit()
 
     c = fmap["counts"]
@@ -158,6 +162,7 @@ def process_pcap(pcap_path: str | Path, *, name: Optional[str] = None,
         "source_file": src.name,
         "input": {k: metadata[k] for k in ("source_type", "input_role", "evaluation_mode")},
         "capture": stats.to_dict(),
+        **({"alerts": alert_info} if alert_info else {}),
         "extraction": {
             "backend": ext.backend, "flows": int(len(ext.flows)),
             "packets_seen": ext.packets_seen, "packets_used": ext.packets_used,
@@ -226,7 +231,7 @@ def process_csv(csv_path: str | Path, *, name: Optional[str] = None,
                 max_flows: Optional[int] = None, max_rows: Optional[int] = None,
                 allow_partial: bool = False, other_attack: bool = False, label_blind: bool = False,
                 config_path: Optional[str] = None, seed: int = DEFAULT_SEED, progress=None,
-                max_bytes: Optional[int] = None, write: bool = True) -> dict[str, Any]:
+                max_bytes: Optional[int] = None, write: bool = True, alerts=None) -> dict[str, Any]:
     """Run the input layer on a CIC-IDS2017-format CSV. Raises CsvValidationError
     for a CSV that does not match the schema and RuleConfigError for a bad rule-base.
 
@@ -245,8 +250,11 @@ def process_csv(csv_path: str | Path, *, name: Optional[str] = None,
     # Operators see features + META only. Labels go to the engine as a SEPARATE
     # array, read only by the class_balance constraint, and never reach the
     # selected table (the model's input).
-    sel_labels = None if (label_blind or not data.labelled) else data.labels["label"].to_numpy()
-    sel = rules.select_flows(data.features, rb, max_flows=max_flows, labels=sel_labels)
+    cand, alert_info = _alerts_only(data.features, alerts, progress)
+    keep = cand.index if alert_info else None
+    sel_labels = None if (label_blind or not data.labelled) else \
+        (data.labels["label"] if keep is None else data.labels["label"].loc[keep]).to_numpy()
+    sel = rules.select_flows(cand.reset_index(drop=True) if keep is not None else cand, rb, max_flows=max_flows, labels=sel_labels)
     audit = sel.audit()
     selected = _selected_frame(sel)
 
@@ -274,6 +282,7 @@ def process_csv(csv_path: str | Path, *, name: Optional[str] = None,
                 "validation": rep,
                 "selection": {"rulebase": rb.source, "max_flows": sel.max_flows,
                               "selected": len(selected), "rules_fired": audit["rules_fired"]},
+                **({"alerts": alert_info} if alert_info else {}),
                 "output_dir": str(out_dir) if write else None}
     run = InputRun(metadata=metadata, selected=selected, labels=labels)
     if write:
@@ -285,6 +294,26 @@ def process_csv(csv_path: str | Path, *, name: Optional[str] = None,
     # analysis scores every pool flow with the IDS (agentmeter/ids/stage.py: score_pool)
     return {"manifest": manifest, "selection": sel, "audit": audit, "input": run, "report": rep,
             "flows": data.features, "pool_labels": data.labels if data.labelled else None}
+
+
+def _alerts_only(pool, alerts, progress=None):
+    """The candidates the benchmark sample is drawn from: with `alerts` (flows -> bool array, the
+    IDS at its threshold), only the flows the IDS flags, so the user's number is the number of
+    alerts the LLM agents triage. Returns (candidates, info or None)."""
+    if alerts is None or not len(pool):
+        return pool, None
+    if progress:
+        progress(phase="ids", message=f"finding the alerts among {len(pool):,} flows (IDS)")
+    mask = np.asarray(alerts(pool), dtype=bool)
+    n = int(mask.sum())
+    if n == 0:
+        raise AlertsError(f"the IDS flagged none of the {len(pool):,} flows in this file, so there is "
+                          "nothing for the LLM agents to triage")
+    return pool[mask], {"flows_in_file": int(len(pool)), "alerts_in_file": n}
+
+
+class AlertsError(ValueError):
+    """The IDS flagged no flow of the file."""
 
 
 def _csv_feature_match(rep: dict[str, Any], n_present: int) -> dict[str, Any]:

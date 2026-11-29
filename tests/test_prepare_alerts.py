@@ -1,0 +1,42 @@
+"""Alerts to triage: the benchmark sample is drawn from the flows the IDS flags, so the number the
+user asks for is the number of alerts the LLM agents triage."""
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from agentmeter.config import PROJECT_ROOT
+from agentmeter.ids.model import load_model, model_available
+from agentmeter.server.prepare import PrepareError, alerts_filter, prepare_file
+from agentmeter.server.service_api import service_limits as resolve_limits
+
+SAMPLE = PROJECT_ROOT / "data" / "sample_csv" / "cicids2017_sample.csv"
+pytestmark = pytest.mark.skipif(not model_available(), reason="no IDS model (the bundled demo IDS is missing)")
+
+
+def _prep(tmp_path, n, **kw):
+    sid = prepare_file(SAMPLE, source={"kind": "upload", "filename": SAMPLE.name}, results_root=tmp_path,
+                       name="alerts_test", max_flows=n, other_attack=False, limits=resolve_limits(), **kw)
+    sel = pd.read_csv(tmp_path / sid / "selected_flows.csv", dtype={"flow_id": str})
+    return sid, sel
+
+
+def test_every_selected_flow_is_an_alert(tmp_path):
+    _, sel = _prep(tmp_path, 10)
+    model = load_model()
+    scores, _ = model.score(sel)
+    assert len(sel) == 10 and (scores >= model.threshold).all()
+
+
+def test_a_file_with_fewer_alerts_gives_all_of_them(tmp_path):
+    flagged = int(alerts_filter()(pd.read_csv(SAMPLE).rename(columns=lambda c: c.strip())).sum())
+    _, sel = _prep(tmp_path, 500)
+    assert 10 < len(sel) <= flagged < 43           # every usable alert (a few rows of the file are not usable flows)
+
+
+def test_no_alert_is_a_clear_error(tmp_path, monkeypatch):
+    import agentmeter.server.prepare as P
+    monkeypatch.setattr(P, "alerts_filter", lambda path=None: (lambda df: [False] * len(df)))
+    with pytest.raises(PrepareError) as e:
+        _prep(tmp_path, 10)
+    assert e.value.code == "no_alerts" and "flagged none" in str(e.value)

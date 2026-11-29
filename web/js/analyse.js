@@ -250,7 +250,7 @@ function anContents() {
   return '<div class="card" id="an-contents"><h2>What is in it</h2><div class="grid2"><div><ul class="lk-list small">' +
     '<li>File: <b>' + esc(src.filename || anName(AN.job)) + '</b>' + (src.size_bytes ? " (" + fmtSize(src.size_bytes) + ")" : "") + '</li>' +
     '<li>Type: <b>' + esc(String(ps.input_type || "—").toUpperCase()) + '</b></li>' +
-    '<li>Flows read: <b>' + fmtNum(sel.pool_size) + '</b>, benchmark sample <b>' + fmtNum(sel.selected) + '</b> flows</li>' +
+    '<li>Flows read: <b>' + fmtNum(sel.pool_size) + '</b>, alerts to triage <b>' + fmtNum(sel.selected) + '</b></li>' +
     '<li>Labels: <b>' + (cc.available ? "yes, so accuracy can be checked" : "no, so efficiency only") + '</b></li>' +
     (ps.content_sha256 ? '<li>Fingerprint: <span class="mono">' + esc(ps.content_sha256.slice(0, 16)) + '…</span></li>' : "") + '</ul></div>' +
     '<div>' + (keys.length ? '<h3 style="margin-top:0">Benchmark sample by class</h3><div class="hbars">' + keys.map(function (k) {
@@ -260,7 +260,7 @@ function anContents() {
 // step 3 -> 4: needs the GPU server (the set goes to it; then models and settings)
 function anContinue(ids) {
   return '<div class="card" id="an-bench"><h2>Next, choose models and settings</h2><p class="muted small">' +
-    (ids ? 'The LLM agents triage the alerts among the ' + fmtNum((AN.pool || {}).n_selected) + '-flow benchmark sample, using these same IDS scores at your threshold.'
+    (ids ? 'The LLM agents triage the ' + fmtNum((AN.pool || {}).n_selected) + ' alerts picked from the flows the IDS flagged, using these same IDS scores at your threshold.'
          : 'The LLM agents analyse the flows of the benchmark sample.') + '</p>' +
     '<div class="actions"><button type="button" class="btn primary" id="an-bench-go"' + (ONLINE ? "" : " disabled") + '>Continue</button>' +
     (ONLINE ? "" : '<span class="small" id="an-gpu-off">To run a benchmark, the GPU server must be running first.</span>') +

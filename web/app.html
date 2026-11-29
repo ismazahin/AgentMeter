@@ -1700,8 +1700,9 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
         <p class="prep-where" id="svc-prep-where" hidden></p>
         <div class="row" id="wiz-options">
           <div class="field">
-            <label for="svc-max-flows">Flows to benchmark</label>
-            <input type="number" id="svc-max-flows" name="max_flows" min="1" max="500" value="50">
+            <label for="svc-max-flows">Alerts to triage</label>
+            <input type="number" id="svc-max-flows" name="max_flows" min="1" max="500" value="50" aria-describedby="svc-max-flows-hint">
+            <p class="small muted" id="svc-max-flows-hint" style="margin:4px 0 0">The IDS checks every flow in the file. This many of the flows it flags go to the LLM agents.</p>
           </div>
         </div>
         <div class="row">

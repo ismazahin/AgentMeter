@@ -185,7 +185,9 @@ function dataReady(set) {
   api("/api/prepared/" + setPath(set)).then(function (r) {
     if (!r.ok) { setDataState("failed", ""); showError($("wiz-data-error"), r.data); return; }
     WIZ.summary = r.data;
-    setDataState("ready", fmtNum(r.data.rows_selected) + " flows ready, prepared set " + r.data.prepared_set);
+    var asked = parseInt($("svc-max-flows").value || "0", 10), got = r.data.rows_selected;
+    setDataState("ready", fmtNum(got) + " alert" + (got === 1 ? "" : "s") + " ready to triage" +
+      (asked && got < asked ? " (the file has only " + fmtNum(got) + " that the IDS flags, so all of them are used)" : "") + ", prepared set " + r.data.prepared_set);
     renderSummary(r.data);
     renderSettings();
   });
@@ -217,7 +219,7 @@ function renderSummary(s) {
   if (src.url) counts.splice(1, 0, ["Imported from", src.final_url || src.url]);
   if (s.file_size_bytes != null) counts.splice(1, 0, ["File size", fmtSize(s.file_size_bytes)]);
   if (src.sha256) counts.push(["SHA-256", src.sha256.slice(0, 16) + "…"]);
-  counts.push(["Flows selected", fmtNum(s.rows_selected) + " of " + fmtNum(s.rows_total)]);
+  counts.push(["Alerts selected", fmtNum(s.rows_selected) + " of " + fmtNum(s.rows_total) + " flows"]);
   var rules = (s.rules || []).map(function (r) {
     return '<tr><td class="mono">' + esc(r.id) + '</td><td>' + esc(r.kind === "constraint" ? "constraint" : r.type) +
       '</td><td>' + (r.fired ? "fired" : '<span class="muted">' + (r.enabled ? "did not fire" : "disabled") + '</span>') +
@@ -440,7 +442,7 @@ function renderSettings() {
   var s = WIZ.summary;
   $("wiz-settings").innerHTML = [
     ["Provider", HEALTH && HEALTH.provider === "real" ? "Real GPU, " + cmpSel().precisions.map(function (p) { return CMP_LABEL[p]; }).join(", ") + (HEALTH.engine === "vllm" ? ", vLLM engine" : "") : "Demo (no GPU)"],
-    ["Flows", s ? fmtNum(s.rows_selected) : "from step 1 (" + ($("svc-max-flows").value || 50) + " max)"],
+    ["Alerts to triage", s ? fmtNum(s.rows_selected) : "from step 1 (" + ($("svc-max-flows").value || 50) + " max)"],
     ["Evaluation", s ? (s.accuracy_available ? "efficiency, with a reference-label validity check" : "efficiency (no reference labels)") : "known when the data is ready"],
     ["Agents", cmpSel().agents.length === 1 ? CMP_PIPES[cmpSel().agents[0]] : cmpSel().agents.join(", ") + " agents (one run each)"]
   ].concat(estimateLine()).concat(downloadLine()).map(function (kv) { return '<dt>' + esc(kv[0]) + '</dt><dd>' + esc(kv[1]) + '</dd>'; }).join("");

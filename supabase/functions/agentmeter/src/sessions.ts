@@ -23,6 +23,7 @@ interface Row {
   id: string; owner_id: string | null; owner_username: string | null; status: string; created_at: string;
   finished_at: string | null; input_type: string | null; n_flows: number | null; gpu: string | null; provider: string | null;
   models_json: string | null; more_efficient: string | null; prepared_set: string | null; summary_json: string | null;
+  variant_json?: string | null;
   results_json: string | null; results_key: string | null; results_bytes: number | null; files_json: string | null;
   weights_json: string | null; deleted_at: string | null; notes: string | null; tags_json: string | null; title?: string | null;
 }
@@ -43,7 +44,7 @@ const sees = (user: Viewer, r: { owner_id: string | null }) => user.role === "ad
 
 /** A session row; with `user`, one that user may read (otherwise 404, as if it did not exist). */
 async function getRow(env: Env, id: string, withResults = false, user?: Viewer): Promise<Row> {
-  const cols = withResults ? "*" : "id, owner_id, owner_username, status, created_at, finished_at, input_type, n_flows, gpu, provider, models_json, more_efficient, prepared_set, summary_json, results_key, results_bytes, files_json, weights_json, deleted_at, notes, tags_json, title";
+  const cols = withResults ? "*" : "id, owner_id, owner_username, status, created_at, finished_at, input_type, n_flows, gpu, provider, models_json, more_efficient, prepared_set, summary_json, results_key, results_bytes, files_json, weights_json, deleted_at, notes, tags_json, title, variant_json";
   const r = await env.DB.prepare(`SELECT ${cols} FROM sessions WHERE id=?`).bind(checkId(id)).first<Row>();
   if (!r || r.deleted_at || (user && !sees(user, r))) fail(404, "not_found", "no such session");
   return r!;
@@ -57,6 +58,12 @@ function view(r: Row): Summary {
     input_type: r.input_type, n_flows: r.n_flows, gpu: r.gpu, demo: r.provider === "mock", run_name: r.prepared_set,
   };
   delete s.facts;
+  // a run without a summary yet (running, stopped, failed) still shows its size, agents and group
+  if (r.variant_json && !r.summary_json) {
+    const v = JSON.parse(r.variant_json) as { variant?: unknown; group?: unknown };
+    if (v.variant) (s as Record<string, unknown>).variant = v.variant;
+    if (v.group) (s as Record<string, unknown>).experiment = v.group;
+  }
   return { ...s, status: r.status, owner: r.owner_username, has_results: !!(r.summary_json && (r.results_bytes || 0) > 0),
            files: r.files_json ? Object.keys(JSON.parse(r.files_json)) : [], finished_at: r.finished_at ?? s.finished_at ?? null,
            title: r.title ?? "", notes: r.notes ?? "", tags: r.tags_json ? JSON.parse(r.tags_json) : [] };
@@ -128,7 +135,7 @@ export async function listSessions(req: Request, env: Env): Promise<Response> {
   const tag = (q.get("tag") || "").trim().toLowerCase();
   if (tag) { where.push("LOWER(COALESCE(tags_json,'')) LIKE ? ESCAPE '\\'"); args.push(like(JSON.stringify(tag))); }
   const r = await env.DB.prepare(
-    `SELECT id, owner_id, owner_username, status, created_at, finished_at, input_type, n_flows, gpu, provider, models_json, prepared_set, summary_json, results_bytes, files_json, notes, tags_json, title
+    `SELECT id, owner_id, owner_username, status, created_at, finished_at, input_type, n_flows, gpu, provider, models_json, prepared_set, summary_json, results_bytes, files_json, notes, tags_json, title, variant_json
      FROM sessions WHERE ${where.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).bind(...args, limit + 1, offset).all<Row>();
   const more = r.results.length > limit;
   if (more) r.results = r.results.slice(0, limit);
@@ -330,13 +337,24 @@ export async function jobCreated(req: Request, env: Env): Promise<Response> {
   if ((b.kind || "benchmark") !== "benchmark") return json({ ok: true, session: false });
   const owner = await ownerFor(env, b.jti, b.owner_username);
   await env.DB.prepare(
-    `INSERT INTO sessions (id, owner_id, owner_username, status, created_at, input_type, n_flows, gpu, provider, models_json, prepared_set, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    `INSERT INTO sessions (id, owner_id, owner_username, status, created_at, input_type, n_flows, gpu, provider, models_json, prepared_set, updated_at, variant_json)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
   ).bind(id, owner.id, owner.name, STATUS_FROM_JOB(String(b.status || "queued")), String(b.created_at || nowIso()),
          b.input_type ? String(b.input_type).toUpperCase() : null, Number.isInteger(b.n_flows) ? b.n_flows : null,
          b.gpu ? String(b.gpu) : null, b.provider ? String(b.provider) : null, JSON.stringify(b.models || []),
-         b.run_name ? String(b.run_name) : null, nowIso()).run();
+         b.run_name ? String(b.run_name) : null, nowIso(), variantJson(b)).run();
   return json({ ok: true, session: true });
+}
+
+/** The size, agents and group of a new job, checked and kept small (null when absent). */
+function variantJson(b: Record<string, unknown>): string | null {
+  const v = (b.variant || {}) as Record<string, unknown>, g = (b.experiment || null) as Record<string, unknown> | null;
+  const p = ["4bit", "8bit", "16bit"].includes(String(v.precision)) ? String(v.precision) : "4bit";
+  const n = Number.isInteger(v.agents) && (v.agents as number) >= 1 && (v.agents as number) <= 10 ? v.agents as number : 4;
+  const group = g && typeof g.id === "string" && /^exp_[0-9a-f]{1,32}$/.test(g.id) && Number.isInteger(g.index) && Number.isInteger(g.total)
+    ? { id: g.id, index: g.index, total: g.total } : null;
+  if (!b.variant && !group) return null;
+  return JSON.stringify({ variant: { precision: p, agents: n, standard: p === "4bit" && n === 4 }, ...(group ? { group } : {}) });
 }
 
 export async function jobStatus(req: Request, env: Env, id: string): Promise<Response> {

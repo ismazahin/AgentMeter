@@ -158,3 +158,23 @@ def test_reports_name_the_model_size_and_agents_of_the_run():
     assert setup_text(None) == "4-bit NF4, 4 agents"                 # sessions stored before variants
     src = (Path(__file__).resolve().parents[1] / "agentmeter" / "session" / "report_html.py").read_text()
     assert '"4-bit NF4" if self.real' not in src and "4-bit NF4\"\n" not in src
+
+
+def test_the_control_plane_learns_a_runs_size_agents_and_group_when_it_is_created():
+    from agentmeter.server.control_plane import job_created_payload
+    p = job_created_payload({"job_id": "j", "precision": "16bit", "agents": 10,
+                             "experiment": {"id": "exp_ab", "index": 2, "total": 2, "models": ["x"]}})
+    assert p["variant"] == {"precision": "16bit", "agents": 10}
+    assert p["experiment"] == {"id": "exp_ab", "index": 2, "total": 2}
+    assert job_created_payload({"job_id": "k"})["variant"] == {"precision": "4bit", "agents": 4}
+
+
+def test_a_run_at_another_size_or_number_of_agents_is_not_graded():
+    """The score stays; the tier against the 4-bit, 4-agent targets does not."""
+    from agentmeter.session.experiment import NOT_GRADED, ungrade
+    p = {"per_model": [{"model": "m", "saw_efficiency_only": {"composite_100": 71.7, "tier": "Degraded", "rank": 1},
+                        "saw": {"composite_100": 70.0, "tier": "Fair"}}],
+         "ranking": [{"model": "m", "saw_100": 71.7, "tier": "Degraded"}], "other": {"tier": "kept (not a score)"}}
+    assert ungrade(p) == 3
+    assert p["per_model"][0]["saw_efficiency_only"] == {"composite_100": 71.7, "tier": NOT_GRADED, "rank": 1, "graded": False}
+    assert p["ranking"][0]["tier"] == NOT_GRADED and p["other"]["tier"] == "kept (not a score)"

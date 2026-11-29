@@ -124,7 +124,8 @@ def setup_text(variant: Optional[dict]) -> str:
 
 
 def label(precision: Optional[str], agents: Optional[int]) -> str:
-    return f"{PRECISION_LABEL.get(precision or STANDARD_PRECISION, precision)}, {agents or STANDARD_AGENTS} agents"
+    n = agents or STANDARD_AGENTS
+    return f"{PRECISION_LABEL.get(precision or STANDARD_PRECISION, precision)}, {n} agent{'' if n == 1 else 's'}"
 
 
 def variant_block(precision: Optional[str], agents: Optional[int]) -> dict[str, Any]:
@@ -133,3 +134,28 @@ def variant_block(precision: Optional[str], agents: Optional[int]) -> dict[str, 
     n = normalize_agents(agents or STANDARD_AGENTS)[0]
     return {"precision": p, "agents": n, "pipeline": ladder(n), "label": label(p, n),
             "standard": p == STANDARD_PRECISION and n == STANDARD_AGENTS}
+
+
+NOT_GRADED = "not graded"
+
+
+def ungrade(payload: dict[str, Any]) -> int:
+    """A run at another model size or number of agents is not graded against the score targets,
+    which are set for the standard pipeline (4-bit, 4 agents): every SAW tier becomes "not
+    graded" (the score itself stays). Returns how many tiers were replaced."""
+    n = 0
+
+    def walk(x: Any) -> None:
+        nonlocal n
+        if isinstance(x, dict):
+            if "tier" in x and ("composite_100" in x or "saw_100" in x) and x.get("tier") != NOT_GRADED:
+                x["tier"], x["graded"] = NOT_GRADED, False
+                n += 1
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(payload)
+    return n
+

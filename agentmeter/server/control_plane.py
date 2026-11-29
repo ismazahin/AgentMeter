@@ -186,7 +186,10 @@ def job_created_payload(job: dict) -> dict:
             "jti": job.get("grant_jti"), "owner_username": user.get("uname"),
             "models": job.get("models") or [], "input_type": src, "n_flows": job.get("n_flows"),
             "provider": job.get("effective_provider") or env.get("provider"),
-            "gpu": env.get("gpu_name"), "run_name": run, "created_at": job.get("created_at")}
+            "gpu": env.get("gpu_name"), "run_name": run, "created_at": job.get("created_at"),
+            # model size, number of agents and the group of runs (Size & agents), known from the start
+            "variant": {"precision": job.get("precision") or "4bit", "agents": job.get("agents") or 4},
+            **({"experiment": {k: job["experiment"].get(k) for k in ("id", "index", "total")}} if job.get("experiment") else {})}
 
 
 def session_upload(mgr, job: dict, *, keep_identification: bool = False,

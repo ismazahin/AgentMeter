@@ -551,7 +551,10 @@ function agentsTab(res) {
   return h.join("");
 }
 // hand-off diagram: which step's output each later prompt re-sends, and how many tokens
+function oneAgent(res) { var o = ((res.agents || {}).agent_order || []); return o.length === 1; }
 function handoffCard(res) {
+  if (oneAgent(res)) return '<div class="card" id="agents-handoffs"><h2>Hand-offs between agents</h2><p class="small" style="margin-bottom:0">Nothing. This run has one agent, so no answer is sent again. ' +
+    ((res.session || {}).experiment ? 'The runs with more agents in <a href="#/session/' + enc(SESSION.id) + '/variants">Size &amp; agents</a> show what passing answers on costs.' : "") + '</p></div>';
   var g = window.INSIGHTS && INSIGHTS.handoffGraph(res);
   if (!g || !g.per_model.length) return "";
   var X = function (i) { return 10 + i * 200; }, W = 130, Y = 92, H = 58;
@@ -816,7 +819,7 @@ function reproPackage(res, job, btn) {
     var run = { session_id: id, created_at: job.created_at || null, finished_at: job.finished_at || null, owner: job.owner || (job.user || {}).uname || null,
                 models: job.models || (res.session || {}).models || [], prepared_set: job.run_name || null, n_flows: (res.session || {}).n_flows,
                 pipeline: job.pipeline || null, provider: env.provider || null,
-                quantization: variantText(res), settings: ident.settings || null };
+                quantization: quantText(res), agents: agentsOf(res), settings: ident.settings || null };
     var again = location.origin + location.pathname + "#/new";
     var readme = "# AgentMeter reproducibility package\n\nSession: " + id + "\nCreated: " + new Date().toISOString() + "\n\n" +
       "AgentMeter measures how efficiently open-source LLMs run a multi-agent triage of network flows (this session: " + variantText(res) + "). It measures latency, GPU memory, tokens, cost and energy.\n\n" +

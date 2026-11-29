@@ -274,8 +274,10 @@ def run_session(run_dir: str | Path, models: list[str], *, base_config: Optional
     # recommendation_stage3). Runs after scoring on a copy; never fails the session.
     from .stage3 import add_stage3
     add_stage3(payload)
-    from .experiment import variant_block
+    from .experiment import ungrade, variant_block
     payload.setdefault("session", {})["variant"] = variant_block(precision, agents)
+    if not payload["session"]["variant"]["standard"]:
+        ungrade(payload)                           # the score targets are set for 4-bit, 4 agents
     if experiment:
         payload["session"]["experiment"] = experiment
     write_results(Path(plan["run_dir"]) / RESULTS_JSON, payload)

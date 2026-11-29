@@ -52,6 +52,7 @@
   // ---- Overview: key findings ------------------------------------------------------
   // Short sentences, each tied to one stored number. Order: the measured difference,
   // the tail, where the time goes, the agentic overhead, cost, accuracy (context).
+  function agTitle(a) { a = String(a || ""); return a.charAt(0).toUpperCase() + a.slice(1); }
   function keyFindings(res) {
     var out = [], rel = res.relative_comparison, pm = res.per_model || [];
     if (rel && rel.metrics) {
@@ -75,7 +76,15 @@
       out.push({ key: "tail", text: "On its slowest 5% of flows, " + short(t.model) + " takes " + t.ratio.toFixed(1) + "× its median time (p95 " + time(t.p95) + ")." });
     }
     var ag = (res.agents || {}).per_model || [];
-    var tops = ag.map(function (m) {
+    // one agent: where the time goes and what is passed on say nothing; one plain line instead
+    var one = ag.length && ag.every(function (m) { return (m.agents || []).length === 1; });
+    if (one) ag.forEach(function (m) {
+      var a = m.agents[0], tok = num(a.mean_input_tokens) != null && num(a.mean_output_tokens) != null ? num(a.mean_input_tokens) + num(a.mean_output_tokens) : null;
+      out.push({ key: "agent", text: "One agent. " + agTitle(a.agent) + " reads the flow and answers in one call for " + short(m.model) +
+        (num(a.mean_latency_s) != null ? ", " + (+a.mean_latency_s).toFixed(2) + " s" : "") + (tok != null ? " and " + Math.round(tok).toLocaleString("en-US") + " tokens per flow" : "") +
+        ", with nothing passed between agents." });
+    });
+    var tops = one ? [] : ag.map(function (m) {
       var top = (m.agents || []).slice().sort(function (a, b) { return (b.latency_share || 0) - (a.latency_share || 0); })[0];
       return top && top.latency_share != null ? { model: m.model, agent: top.agent, share: top.latency_share } : null;
     }).filter(Boolean);
@@ -87,7 +96,7 @@
     }
     var ov = ag.map(function (m) { return { model: m.model, share: num((m.overhead || {}).handoff_share_of_total) }; })
       .filter(function (o) { return o.share != null; }).sort(function (a, b) { return b.share - a.share; });
-    if (ov.length) {
+    if (ov.length && !one) {
       out.push({ key: "overhead", text: "Agentic overhead. Hand-off text sent again makes up " + pct(ov[0].share, 0) + " of all tokens for " + short(ov[0].model) + " (estimate)." });
     }
     var ce = ((res.cost_energy || {}).per_model || []).filter(function (r) { return r.cost_per_1k_flows_usd != null; })
@@ -847,8 +856,11 @@
           (wins[0].n === dims.length ? "all " + dims.length : wins[0].n + " of " + dims.length) + " measured criteria" +
           (next ? ", and " + nick(next.model) + " on " + next.n : "") + ".";
     }
-    var cp = criteriaProfile(res);
-    if (cp.rows.length) {
+    var cp = criteriaProfile(res), vv = (res.session || {}).variant;
+    if (cp.rows.length && vv && vv.standard === false) {
+      out["How does each model score on each criterion?"] = "Not graded. The score targets are set for the standard pipeline (4-bit, 4 agents), and this run is " +
+        String(vv.label || "another size") + ".";
+    } else if (cp.rows.length) {
       var crit = cp.criteria.filter(function (k) { return !cp.missing[k]; }), nm = cp.rows.length;
       var met = function (k) { return cp.rows.filter(function (r) { return r.scores[k] != null && r.scores[k] >= 0.999; }).length; };
       if (crit.length && nm === 1) {
@@ -1135,7 +1147,11 @@
       var top = (m.agents || []).slice().sort(function (a, b) { return (b.latency_share || 0) - (a.latency_share || 0); })[0];
       return top ? { model: m.model, agent: top.agent, share: top.latency_share } : null;
     }).filter(Boolean);
-    if (tops.length) {
+    var oneAg = ((res.agents || {}).agent_order || []).length === 1;
+    if (tops.length && oneAg) {
+      out.agents = { h: "One agent does the whole triage.", s: "It reads the flow and answers in one call, so nothing is passed between agents.",
+                     chips: tops.map(function (t) { return chip(t.model, agTitle(t.agent) + ": the whole flow", false, 1); }) };
+    } else if (tops.length) {
       var same = tops.every(function (t) { return t.agent === tops[0].agent; }), cap = function (a) { return String(a).charAt(0).toUpperCase() + String(a).slice(1); };
       out.agents = { h: same ? cap(tops[0].agent) + " is the slowest step" + (tops.length > 1 ? " for every model." : ".") : "The slowest step differs from model to model.",
                      s: "Later agents re-read earlier answers, so their prompts grow along the pipeline.",

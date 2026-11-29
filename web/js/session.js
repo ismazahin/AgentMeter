@@ -45,13 +45,18 @@ function loadSessions() {
   });
 }
 // the runs of one experiment (model size x number of agents) are one row: it opens the comparison
+// (only when two or more of its runs are in the list; _runs counts them by status for the chip)
 function groupExperiments(rows) {
-  var seen = {};
+  var by = {};
+  rows.forEach(function (s) { var x = s.experiment; if (x && x.id && (x.total || 1) > 1) (by[x.id] = by[x.id] || []).push(s); });
   return rows.filter(function (s) {
-    var x = s.experiment;
-    if (!x || !x.id || (x.total || 1) < 2) return true;
-    if (seen[x.id]) { seen[x.id]._seen++; return false; }
-    seen[x.id] = s; s._seen = 1; return true;
+    var x = s.experiment, g = x && by[x.id];
+    delete s._seen; delete s._runs;
+    if (!g || g.length < 2) return true;
+    if (g[0] !== s) return false;
+    var c = {}; g.forEach(function (r) { var k = r.status === "Demo" ? "Done" : r.status || "Queued"; c[k] = (c[k] || 0) + 1; });
+    s._seen = g.length; s._runs = c;
+    return true;
   });
 }
 ["flt-status", "flt-input"].forEach(function (id) { $(id).addEventListener("change", loadSessions); });
@@ -481,7 +486,7 @@ function renderSession(res, job) {
   ["overview", "ranking", "reliability", "performance", "agents", "cost", "recommendations", "data"].forEach(function (t) { reportify(t, res); });
   resetEmbed();
   wireAgents(res); wireDecision(res); wireDownloads(res, job); wirePresets(res); wireOverview(res); wireProjection(res); wireLineCharts(); SAME_SETUP = {};       // fresh per render: a later session on these flows must show up
-  wireRepeat(res, job); wireRepLine(job); wireNotes(job); wireChanged(job); wireFrontier(res); wireCapacity(res); wirePrices(res); wirePicker(res);
+  wireRepeat(res, job); wireRepLine(job); wireNotes(job); wireChanged(job, res); wireFrontier(res); wireCapacity(res); wirePrices(res); wirePicker(res);
   addExports($("session-body")); paintLimits($("session-body"));
   loadExplanation(job);
 }
@@ -612,7 +617,11 @@ function wirePresets(res) {
 }
 
 // Overview: headline, number tiles, per-model table, "Good to know" labels
-function sawE(m) { return m.saw_efficiency_only || m.saw || {}; }
+function sawE(m) {
+  var e = m.saw_efficiency_only || m.saw || {}, v = ((SESSION.res || {}).session || {}).variant;
+  // a run at another model size or number of agents is not graded (stored before this rule: shown so)
+  return v && v.standard === false && e.tier !== "not graded" ? Object.assign({}, e, { tier: "not graded", graded: false }) : e;
+}
 function gpuShort(n) { return String(n || "").replace(/^NVIDIA\s+/, "").replace(/^GeForce\s+/, ""); }
 function headline(rel, pm) {
   if (!rel) return short((pm[0] || {}).model) + ": single-model run";
@@ -816,9 +825,59 @@ function sameSetup(id) {
   });
   return SAME_SETUP[id];
 }
-function wireChanged(job) {
+// A run compared in Size & agents: where it sits in its group and how it differs from the standard
+// run (4-bit, 4 agents) of the same group, which measured the same alerts on the same GPU. Earlier
+// sessions on the same flows would be other groups, so they are not the reference here.
+var XP_ROWS = [["mean_latency_s", "Latency per flow", "s", true], ["total_peak_mb", "Total GPU memory", "mb", true],
+               ["mean_tokens_per_flow", "Tokens per flow", "n", true], ["cost_per_1k_flows_usd", "Cost per 1,000 flows", "usd", true],
+               ["valid_rate", "Valid answers", "pct", false]];
+function groupChange(now, std, lowerBetter) {
+  if (now == null || std == null || !std) return '<span class="muted">—</span>';
+  var r = now / std;
+  if (Math.abs(r - 1) < 0.05) return '<span class="muted">about the same</span>';
+  var word = r > 1 ? (lowerBetter ? "more" : "higher") : (lowerBetter ? "less" : "lower");
+  return esc((r >= 1 ? fmtNum(r, 1) + "× " : fmtPct(1 - r) + " ") + word);
+}
+function groupVal(kind, v) {
+  if (v == null) return "—";
+  return kind === "s" ? fmtTime(v) : kind === "mb" ? fmtMB(v) : kind === "usd" ? fmtUsd(v) : kind === "pct" ? fmtPct(v) : fmtNum(v);
+}
+function wireGroup(job, res) {
+  var host = $("svc-changed-host"), id = job.job_id, exp = (res.session || {}).experiment;
+  xpLoad(exp).then(function (runs) {
+    if (SESSION.id !== id) return;
+    var me = runs.filter(function (r) { return r.session_id === id; })[0] || {}, v = (res.session || {}).variant || {};
+    var isStd = function (x) { return !x || !x.precision || (x.precision === "4bit" && +x.agents === 4); };
+    var std = runs.filter(function (r) { return r.session_id !== id && isStd(r.variant) && r.metrics && Object.keys(r.metrics).length; })[0];
+    var label = v.label || "4-bit, 4 agents", total = exp.total || runs.length;
+    var head = '<h2>Run ' + exp.index + ' of ' + total + ' in Size &amp; agents: ' + esc(label) + '</h2>';
+    var body;
+    if (isStd(v)) {
+      body = '<p class="small" style="margin-top:0">This is the standard run (4-bit, 4 agents). The other ' + (total - 1) + ' runs measured the same alerts on the same GPU at other model sizes or numbers of agents.</p>';
+    } else if (!std) {
+      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total - 1) + ' run' + (total === 2 ? "" : "s") + '. None of them is the standard 4-bit, 4-agent run, so the differences are shown side by side in Size &amp; agents.</p>';
+    } else {
+      var models = Object.keys(me.metrics || {});
+      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total - 1) + ' run' + (total === 2 ? "" : "s") + '. Against the standard run (4-bit, 4 agents):</p>' +
+        '<div class="table-wrap"><table id="svc-group-table"><thead><tr>' + (models.length > 1 ? '<th>Model</th>' : "") + '<th>Measure</th><th class="num">This run</th><th class="num">Standard</th><th class="num">Change</th></tr></thead><tbody>' +
+        models.map(function (m) {
+          var a = me.metrics[m] || {}, b = (std.metrics || {})[m] || {};
+          return XP_ROWS.map(function (row, i) {
+            return '<tr>' + (models.length > 1 ? '<td class="mono">' + (i ? "" : esc(short(m))) + '</td>' : "") + '<td>' + row[1] + '</td><td class="num">' + groupVal(row[2], a[row[0]]) +
+              '</td><td class="num">' + groupVal(row[2], b[row[0]]) + '</td><td class="num">' + groupChange(a[row[0]], b[row[0]], row[3]) + '</td></tr>';
+          }).join("");
+        }).join("") + '</tbody></table></div>';
+    }
+    host.innerHTML = '<div class="card" id="svc-group">' + head + body +
+      '<div class="actions"><a class="btn primary" href="#/session/' + enc(id) + '/variants">Compare all ' + total + ' runs</a>' +
+      '<span class="small muted" id="svc-group-pred" hidden></span></div></div>';     // predicted values: phase 2
+    addExports(host);
+  });
+}
+function wireChanged(job, res) {
   var host = $("svc-changed-host"), id = job.job_id;
   if (!host || !window.INSIGHTS) return;
+  if (res && (res.session || {}).experiment) { wireGroup(job, res); return; }
   sameSetup(id).then(function (d) {
     if (SESSION.id !== id) return;
     var wc = d.merged ? INSIGHTS.whatChanged(d.merged, id) : { models: [] };
@@ -996,7 +1055,7 @@ function scalingCard(res) {
 }
 // ---------- Analysis expansion, phase 4: agents ----------
 function removeAgentCard(res) {
-  if (!window.INSIGHTS || !res.agents) return "";
+  if (!window.INSIGHTS || !res.agents || oneAgent(res)) return "";      // removing the only agent leaves no answer
   var ra = INSIGHTS.removeAgent(res);
   return '<div class="card" id="agents-remove"><h2>What if one agent were removed?</h2><p class="muted small" style="margin-top:0">This is an estimate from this session\'s measurements. Removing an agent saves its own call and the hand-off tokens later agents read again. It says nothing about whether the answers would stay as useful.</p>' +
     ra.per_model.map(function (m) {
@@ -1131,6 +1190,22 @@ function wirePicker(res) {
   $("rec-picker").addEventListener("submit", function (ev) { ev.preventDefault(); });
   draw();
 }
+// A pipeline longer than the standard four whose label agent missed the allowed labels: say how much
+// of what it read was earlier agents' answers (measured), so the cause is the pipeline length.
+function longPipelineNote(res, r) {
+  var order = (res.agents || {}).agent_order || [], la = r.label_agent;
+  if (order.length <= 4 || !la) return "";
+  return (res.agents.per_model || []).map(function (pm) {
+    var a = (pm.agents || []).filter(function (x) { return x.agent === la; })[0], f = (a || {}).failures || {};
+    var bad = f.unparseable_label, n = (r.per_model.filter(function (x) { return x.model === pm.model; })[0] || {}).n_flows;
+    if (!a || !bad) return "";
+    var hand = ((pm.overhead || {}).handoff_input_share_by_agent || {})[la];
+    return '<div class="notice small long-pipe" id="rel-long-pipe"><b>A longer pipeline.</b> ' + esc(agName(la)) + ' read ' + fmtNum(a.mean_input_tokens) + ' tokens' +
+      (hand != null ? ", " + fmtPct(hand) + " of them earlier agents' answers," : ", much of it earlier agents' answers,") + ' and replied without an allowed label on ' + fmtNum(bad) +
+      ' of ' + fmtNum(n) + ' flows for ' + esc(short(pm.model)) + '. This is a measured result of the ' + order.length + '-agent pipeline, not of the model alone.' +
+      ((res.session || {}).experiment ? ' Compare the runs with fewer agents in <a href="#/session/' + enc(SESSION.id) + '/variants">Size &amp; agents</a>.' : "") + '</div>';
+  }).join("");
+}
 // Output Reliability: is the pipeline's output usable? A validity check of the output, not a
 // detection score — nothing here enters a score, rank or verdict.
 function reliabilityCard(res) {
@@ -1149,7 +1224,7 @@ function reliabilityCard(res) {
   };
   return '<div class="card" id="rel-card"><h2>Valid answers</h2><p class="muted small" style="margin-top:0">Each flow should end with one usable answer, which is a label from the allowed list from the <b>' + esc(agName(r.label_agent)) +
     '</b> agent, and no agent returning nothing. This checks that the output can be used downstream. It is not a detection score and enters no score or ranking.</p>' +
-    '<div class="hbars" id="rel-bars">' + bars + '</div>' +
+    '<div class="hbars" id="rel-bars">' + bars + '</div>' + longPipelineNote(res, r) +
     '<div class="table-wrap" style="margin-top:12px"><table id="rel-table"><thead><tr><th>Model</th><th class="num">Valid answers</th><th class="num">Not a label</th><th class="num">Empty answer</th><th class="num">Hit token budget</th><th>' +
       (r.verdict_agent ? esc(agName(r.verdict_agent)) + ' agrees with ' + esc(agName(r.label_agent)) : "Verdict consistency") + '</th>' + (r.labelled ? '<th class="num">Reference-label check</th>' : "") + '</tr></thead><tbody>' +
     pm.map(function (m) {

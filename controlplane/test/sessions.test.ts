@@ -288,3 +288,31 @@ describe("rankings and comparisons use only the sessions the viewer may read", (
     expect((await api(`/api/compare/merged?sessions=${s1.session_id},${s2.session_id}`, { token: alice.token })).status).toBe(400);
   });
 });
+
+describe("a run's model size, agents and group are known before it finishes", () => {
+  it("a stopped run with no summary still lists its size, agents and group", async () => {
+    const u = await user();
+    await register();
+    const g = await benchAuth(u, "csv_runs/x_1");
+    const id = "job_20261130_090000_" + "e".repeat(32);
+    await backendCall("POST", "/api/backend/jobs", { job_id: id, kind: "benchmark", status: "queued", jti: g.data.jti, models: ["m/a"],
+      variant: { precision: "8bit", agents: 10 }, experiment: { id: "exp_0123abcd", index: 2, total: 3 } });
+    await backendCall("POST", `/api/backend/jobs/${id}/status`, { status: "stopped", experiment: { id: "exp_0123abcd", index: 2, total: 3 } });
+    const s = (await api("/api/sessions", { token: u.token })).data.sessions.find((x: any) => x.session_id === id);
+    expect(s.status).toBe("Stopped");
+    expect(s.variant).toMatchObject({ precision: "8bit", agents: 10, standard: false });
+    expect(s.experiment).toEqual({ id: "exp_0123abcd", index: 2, total: 3 });
+  });
+
+  it("odd values are not stored as they came", async () => {
+    const u = await user();
+    await register();
+    const g = await benchAuth(u, "csv_runs/x_1");
+    const id = "job_20261130_090001_" + "f".repeat(32);
+    await backendCall("POST", "/api/backend/jobs", { job_id: id, kind: "benchmark", status: "queued", jti: g.data.jti, models: ["m/a"],
+      variant: { precision: "2bit", agents: 99 }, experiment: { id: "<script>", index: 1, total: 2 } });
+    const s = (await api("/api/sessions", { token: u.token })).data.sessions.find((x: any) => x.session_id === id);
+    expect(s.variant).toMatchObject({ precision: "4bit", agents: 4, standard: true });
+    expect(s.experiment ?? null).toBeNull();
+  });
+});

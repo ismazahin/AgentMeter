@@ -173,6 +173,15 @@ function xpChanged(cells, models, sizes, agents) {
       });
     });
     if (out.length) out.push("Every extra agent re-reads the outputs of all earlier agents, so the re-sent context grows with each one.");
+    // valid answers that fall as the pipeline grows: the label agent reads more and more earlier answers
+    models.forEach(function (md) {
+      sizes.forEach(function (p) {
+        var c0 = at(md, p, a0), c1 = at(md, p, a1);
+        if (!c0 || !c1 || c0.m.valid_rate == null || c1.m.valid_rate == null || c1.m.valid_rate >= c0.m.valid_rate - 0.05) return;
+        out.push("A longer pipeline gave fewer usable answers: " + nick(md) + " (" + XP_SIZE_LABEL[p] + ") answered " + fmtPct(c0.m.valid_rate) + " of flows at " + a0 + " agent" + (a0 === 1 ? "" : "s") +
+          " and " + fmtPct(c1.m.valid_rate) + " at " + a1 + ". The step that gives the label reads every earlier answer, and at " + a1 + " agents it more often replied without an allowed label.");
+      });
+    });
   }
   if (sizes.length > 1) {
     models.forEach(function (md) {

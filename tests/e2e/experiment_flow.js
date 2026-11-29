@@ -64,6 +64,18 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.click('#xp-cells tbody tr:first-child a');
     await p.waitForSelector('#session-chips .chip');
     log(/Run \d of 6/.test(await p.textContent('#session-chips')), 'a run links back to its experiment');
+    // Overview: where this run sits and how it differs from the standard run of the same alerts
+    await p.waitForSelector('#svc-group', { timeout: 30000 });
+    const grp = await p.textContent('#svc-group');
+    log(/Run \d of 6 in Size & agents: 4-bit, 1 agent/.test(grp) && /Against the standard run \(4-bit, 4 agents\)/.test(grp) &&
+        (await p.$$('#svc-group-table tbody tr')).length === 5 && !/No earlier session ran/.test(await p.textContent('#spanel-overview')),
+        'Overview: the run against the standard run of its group: ' + grp.trim().slice(0, 90));
+    log(/not graded/.test(await p.textContent('#spanel-overview')), 'Overview: a non-standard run is not graded against the 4-bit, 4-agent targets');
+    const sid = (await p.evaluate(() => location.hash)).split('/')[2];
+    await p.goto(BASE + '/app.html#/session/' + sid + '/agents');
+    await p.waitForSelector('#agents-handoffs', { timeout: 30000 });
+    log(/Nothing\. This run has one agent/.test(await p.textContent('#agents-handoffs')) && !(await p.$('#agents-remove')),
+        'Agent Analysis (1 agent): nothing passed on, no removal card');
     await p.goto(BASE + '/app.html#/sessions');
     await p.waitForSelector('#sessions-table');
     log((await p.$$('#sessions-table .xp-chip')).length === 1 && /Size & agents: 6 runs/.test(await p.textContent('#sessions-table')),

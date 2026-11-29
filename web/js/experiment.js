@@ -211,3 +211,144 @@ function xpCsv(cells, id) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
 }
+
+// ---------- Across the runs: each tab of a run compares every run of its group ----------
+// Agent Analysis (time per agent, stacked), Performance (latency, p95), Output Reliability (valid
+// answers, the label agent's misses) and Cost & Energy, for every run on the same alerts. The run
+// being read is marked; the others link to the same tab of their own session. Results of the other
+// runs are read once per group (at most 12) and kept for the visit.
+var ACROSS = { id: null, cache: {} };
+// one colour per built-in role, the same in every run (the 10-agent order; 1 to 3 agents borrow)
+var ACROSS_COLOR = { perceive: 1, enrich: 2, hypothesise: 3, reason: 4, compare: 5, verify: 6, critique: 7, decide: 8, justify: 9, act: 10,
+                     triage: 1, analyse: 4, conclude: 8 };
+function acrossColor(a) { return "var(--ag-" + (ACROSS_COLOR[a] || 1) + ")"; }
+function acrossTitle(a) { a = String(a || ""); return a.charAt(0).toUpperCase() + a.slice(1); }
+function acrossResults(id) {
+  if (ACROSS.cache[id]) return Promise.resolve(ACROSS.cache[id]);
+  return api(CP ? "/api/sessions/" + enc(id) + "/results" : "/api/jobs/" + enc(id) + "/result").then(function (r) {
+    if (r.ok) ACROSS.cache[id] = r.data;
+    return r.ok ? r.data : null;
+  });
+}
+function acrossLoad(res, job) {
+  var exp = res.session.experiment;
+  if (ACROSS.id !== exp.id) ACROSS = { id: exp.id, cache: {} };
+  ACROSS.cache[job.job_id] = res;
+  return xpLoad(exp).then(function (runs) {
+    return Promise.all(runs.map(function (s) {
+      var done = (s.status === "Done" || s.status === "Demo") && s.metrics && Object.keys(s.metrics).length;
+      return (done ? acrossResults(s.session_id) : Promise.resolve(null)).then(function (r) { return { s: s, res: r }; });
+    }));
+  }).then(function (rows) {
+    var v = function (x) { var w = x.s.variant || {}; return { p: w.precision || "4bit", n: +w.agents || 4 }; };
+    rows.sort(function (a, b) { return XP_SIZES.indexOf(v(a).p) - XP_SIZES.indexOf(v(b).p) || v(a).n - v(b).n; });
+    var many = rows.some(function (r) { return r.res && (r.res.per_model || []).length > 1; });
+    var out = [];
+    rows.forEach(function (r) {
+      var w = v(r), label = XP_SIZE_LABEL[w.p] + ", " + w.n + " agent" + (w.n === 1 ? "" : "s");
+      var models = r.res ? (r.res.per_model || []).map(function (m) { return m.model; }) : [null];
+      models.forEach(function (m) {
+        out.push({ id: r.s.session_id, me: r.s.session_id === job.job_id, status: r.s.status, res: r.res, model: m, n: w.n, p: w.p,
+                   label: label + (many && m ? " · " + nick(m) : "") });
+      });
+    });
+    return out;
+  });
+}
+function acrossPick(list, model, key) { return (list || []).filter(function (x) { return x[key || "model"] === model; })[0] || {}; }
+function acrossRowHead(r, tab) {
+  return '<b>' + esc(r.label) + '</b><span class="small muted" style="display:block">' + (r.me ? "this run" : r.res ? '<a href="#/session/' + enc(r.id) + '/' + tab + '">open</a>' : esc(String(r.status || "not finished").toLowerCase())) + '</span>';
+}
+function acrossBar(w, me, txt) {
+  return '<span class="ac-track" aria-hidden="true"><i style="width:' + Math.max(0, Math.min(100, w)).toFixed(1) + '%' + (me ? ";background:var(--accent)" : "") + '"></i></span><span class="num small">' + txt + '</span>';
+}
+function acrossCard(title, lede, body) {
+  return '<div class="card across" id="across-card"><h2>' + title + '</h2>' + (lede ? '<p class="small" style="margin-top:0">' + esc(lede) + '</p>' : "") + body + '</div>';
+}
+function acrossX(a, b) { return a && b ? fmtNum(a / b, 1) + " times" : null; }
+function acrossAgents(rows) {
+  var data = rows.map(function (r) {
+    var pm = r.res ? acrossPick((r.res.agents || {}).per_model, r.model) : {}, e = r.res ? (acrossPick(r.res.per_model, r.model).efficiency || {}).end_to_end || {} : {};
+    var ags = (pm.agents || []).map(function (a) { return { agent: a.agent, s: a.mean_latency_s, share: a.latency_share }; });
+    var top = ags.slice().sort(function (a, b) { return (b.s || 0) - (a.s || 0); })[0];
+    return { r: r, ags: ags, total: e.mean_latency_s != null ? e.mean_latency_s : ags.reduce(function (t, a) { return t + (a.s || 0); }, 0),
+             top: top, tokens: e.mean_tokens_per_flow, resent: (pm.overhead || {}).handoff_share_of_total };
+  });
+  var done = data.filter(function (d) { return d.r.res; }), max = Math.max.apply(null, done.map(function (d) { return d.total || 0; }).concat([0.001]));
+  var lo = done.slice().sort(function (a, b) { return a.r.n - b.r.n; })[0], hi = done.slice().sort(function (a, b) { return b.r.n - a.r.n; })[0];
+  var lede = lo && hi && lo !== hi && lo.r.n !== hi.r.n
+    ? "From " + lo.r.n + " to " + hi.r.n + " agents the time per flow grows " + acrossX(hi.total, lo.total) + ", from " + fmtTime(lo.total) + " to " + fmtTime(hi.total) + "." +
+      (hi.top ? " " + acrossTitle(hi.top.agent) + " is the slowest of the " + hi.r.n + " steps (" + fmtTime(hi.top.s) + ")." : "") +
+      (hi.resent != null ? " " + fmtPct(hi.resent) + " of the " + hi.r.n + "-agent run's tokens are earlier answers sent again." : "") : "";
+  var bars = data.map(function (d) {
+    var seg = d.ags.map(function (a) {
+      return '<i style="width:' + (100 * (a.s || 0) / max).toFixed(2) + '%;background:' + acrossColor(a.agent) + '" title="' + esc(acrossTitle(a.agent) + " " + fmtTime(a.s)) + '"></i>';
+    }).join("");
+    return '<div class="ac-row' + (d.r.me ? " me" : "") + '"><span>' + acrossRowHead(d.r, "agents") + '</span><span class="ac-stack">' + seg + '</span><span class="num small">' + (d.r.res ? fmtTime(d.total) : "—") + '</span></div>';
+  }).join("");
+  var seen = []; done.forEach(function (d) { d.ags.forEach(function (a) { if (seen.indexOf(a.agent) < 0) seen.push(a.agent); }); });
+  seen.sort(function (a, b) { return (ACROSS_COLOR[a] || 0) - (ACROSS_COLOR[b] || 0); });
+  var legend = '<div class="legend">' + seen.map(function (a) { return '<span style="--c:' + acrossColor(a) + '">' + esc(acrossTitle(a)) + '</span>'; }).join("") + '</div>';
+  var table = '<div class="table-wrap"><table id="across-agents-table"><thead><tr><th>Run</th><th class="num">Agents</th><th class="num">Time per flow</th><th>Slowest step</th><th class="num">Tokens per flow</th><th class="num">Re-sent context</th></tr></thead><tbody>' +
+    data.map(function (d) {
+      return '<tr' + (d.r.me ? ' class="me"' : "") + '><td>' + esc(d.r.label) + (d.r.me ? ' <span class="muted small">(this run)</span>' : "") + '</td><td class="num">' + d.r.n + '</td><td class="num">' + (d.r.res ? fmtTime(d.total) : "—") +
+        '</td><td>' + (d.top ? esc(acrossTitle(d.top.agent)) + ', ' + fmtPct(d.top.share) : "—") + '</td><td class="num">' + (d.tokens != null ? fmtNum(d.tokens) : "—") + '</td><td class="num">' + (d.resent != null ? fmtPct(d.resent) : "—") + '</td></tr>';
+    }).join("") + '</tbody></table></div>';
+  return acrossCard("Across the " + rows.length + " runs: where does the time go?", lede, '<div class="ac-rows">' + bars + '</div>' + legend + table);
+}
+function acrossMetric(rows, tab, title, get, fmt, ledeOf) {
+  var vals = rows.map(function (r) { return r.res ? get(r) : null; });
+  var max = Math.max.apply(null, vals.map(function (v) { return v && v.bar != null ? v.bar : 0; }).concat([1e-9]));
+  return acrossCard(title, ledeOf(rows, vals), '<div class="ac-rows">' + rows.map(function (r, i) {
+    var v = vals[i];
+    return '<div class="ac-row' + (r.me ? " me" : "") + '"><span>' + acrossRowHead(r, tab) + '</span>' + (v ? acrossBar(100 * (v.bar || 0) / max, r.me, fmt(v)) : '<span></span><span class="num small muted">—</span>') + '</div>';
+  }).join("") + '</div>');
+}
+function acrossPair(rows, vals) {        // the run with the fewest agents (smallest size) against the one with the most
+  var ok = rows.map(function (r, i) { return { r: r, v: vals[i] }; }).filter(function (x) { return x.v; });
+  return ok.length > 1 ? [ok[0], ok[ok.length - 1]] : null;
+}
+function acrossPerformance(rows) {
+  return acrossMetric(rows, "performance", "Across the " + rows.length + " runs: how fast is each?", function (r) {
+    var e = (acrossPick(r.res.per_model, r.model).efficiency || {}).end_to_end || {};
+    return e.mean_latency_s == null ? null : { bar: e.mean_latency_s, mean: e.mean_latency_s, p95: e.p95_latency_s };
+  }, function (v) { return fmtTime(v.mean) + (v.p95 != null ? " · p95 " + fmtTime(v.p95) : ""); }, function (rows, vals) {
+    var pr = acrossPair(rows, vals); if (!pr) return "";
+    var f = pr[0].v.mean <= pr[1].v.mean ? pr[0] : pr[1], s = f === pr[0] ? pr[1] : pr[0];
+    return "The " + f.r.label + " run is " + acrossX(s.v.mean, f.v.mean) + " faster per flow than " + s.r.label + "." +
+      (f.v.p95 != null && s.v.p95 != null ? " Its slowest 5% of flows take " + fmtTime(f.v.p95) + ", against " + fmtTime(s.v.p95) + "." : "");
+  });
+}
+function acrossReliability(rows) {
+  return acrossMetric(rows, "reliability", "Across the " + rows.length + " runs: did every flow get a usable answer?", function (r) {
+    var o = r.res.output_reliability || {}, m = acrossPick(o.per_model, r.model);
+    return m.valid_rate == null ? null : { bar: m.valid_rate, rate: m.valid_rate, valid: m.valid, n: m.n_flows, bad: m.unparseable, agent: o.label_agent, ref: (m.reference_agreement || {}).rate };
+  }, function (v) { return fmtPct(v.rate) + " · " + fmtNum(v.valid) + " of " + fmtNum(v.n) + (v.ref != null ? " · label match " + fmtPct(v.ref) : ""); }, function (rows, vals) {
+    var ok = rows.map(function (r, i) { return { r: r, v: vals[i] }; }).filter(function (x) { return x.v; });
+    var all = ok.filter(function (x) { return x.v.rate >= 0.999; }), miss = ok.filter(function (x) { return x.v.rate < 0.999; });
+    if (!miss.length) return ok.length ? "Every run gave a usable answer on every flow." : "";
+    return (all.length ? "With " + all.map(function (x) { return x.r.label; }).join(" and ") + " every flow got a usable answer. " : "") +
+      miss.map(function (x) { return "With " + x.r.label + ", " + acrossTitle(x.v.agent) + " replied without an allowed label on " + fmtNum(x.v.bad || (x.v.n - x.v.valid)) + " of " + fmtNum(x.v.n) + " flows."; }).join(" ");
+  });
+}
+function acrossCost(rows) {
+  return acrossMetric(rows, "cost", "Across the " + rows.length + " runs: what does each cost?", function (r) {
+    var c = acrossPick((r.res.cost_energy || {}).per_model, r.model);
+    return c.cost_per_1k_flows_usd == null && c.wh_per_flow == null ? null :
+      { bar: c.cost_per_1k_flows_usd != null ? c.cost_per_1k_flows_usd : c.wh_per_flow, usd: c.cost_per_1k_flows_usd, wh: c.wh_per_flow != null ? c.wh_per_flow * 1000 : null };
+  }, function (v) { return (v.usd != null ? fmtUsd(v.usd) + " / 1,000" : "") + (v.wh != null ? (v.usd != null ? " · " : "") + fmtNum(v.wh, 0) + " Wh / 1,000" : ""); }, function (rows, vals) {
+    var pr = acrossPair(rows, vals); if (!pr || pr[0].v.usd == null || pr[1].v.usd == null) return "";
+    var c = pr[0].v.usd <= pr[1].v.usd ? pr[0] : pr[1], d = c === pr[0] ? pr[1] : pr[0];
+    return d.r.label + " costs " + acrossX(d.v.usd, c.v.usd) + " more per 1,000 flows than " + c.r.label + ", " + fmtUsd(d.v.usd) + " against " + fmtUsd(c.v.usd) + ", on the same GPU.";
+  });
+}
+function wireAcross(res, job) {
+  var id = job.job_id;
+  acrossLoad(res, job).then(function (rows) {
+    if (SESSION.id !== id || rows.length < 2) return;
+    [["agents", acrossAgents], ["performance", acrossPerformance], ["reliability", acrossReliability], ["cost", acrossCost]].forEach(function (k) {
+      var host = $("across-" + k[0]);
+      if (host) { host.innerHTML = k[1](rows); addExports(host); }
+    });
+  });
+}

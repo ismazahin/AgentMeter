@@ -37,6 +37,26 @@ def flows_path(job: dict, res: dict) -> Optional["Path"]:
     p = _Path(job.get("run_dir") or "") / f"flows_{run_id}.json"
     return p if run_id and p.is_file() else None
 
+
+def _group_rows(mgr, job: dict, res: dict) -> list:
+    """The report's Across the runs rows: every finished run of this job's Size & agents group
+    on this server (none for a run outside a group, or when the other runs are not here)."""
+    exp = (job.get("experiment") or {}).get("id")
+    if not exp:
+        return []
+    from ..session.experiment import across_rows
+    runs = []
+    for j in mgr.experiment(exp):
+        if j.get("job_id") == job.get("job_id"):
+            runs.append((j["job_id"], res))
+        elif j.get("status") == "done":
+            try:
+                runs.append((j["job_id"], mgr.result(j["job_id"])))
+            except Exception:  # noqa: BLE001 - a run whose results are gone is left out
+                continue
+    return across_rows(runs, job.get("job_id")) if len(runs) > 1 else []
+
+
 def report_pdf_bytes(mgr: JobManager, job_id: str, decision: Optional[dict] = None) -> bytes:
     """Phase 42: a PDF report built verbatim from the finished job's results (also uploaded to
     the control plane, Phase 47). Raises JobError (not_ready / not_found / pdf_unavailable)."""
@@ -65,7 +85,7 @@ def report_pdf_bytes(mgr: JobManager, job_id: str, decision: Optional[dict] = No
     if _os.environ.get("AGENTMETER_PDF_LAYOUT", "").strip().lower() != "plain":
         try:
             from ..session.report_html import build_report_pdf as build_full
-            return build_full(res, explanation=explanation, **kw)
+            return build_full(res, explanation=explanation, group=_group_rows(mgr, job, res), **kw)
         except Exception as e:                        # noqa: BLE001 - missing dependency or a bad block
             import logging
             logging.getLogger(__name__).warning("full PDF report failed for %s, using the plain report: %s", job_id, e)

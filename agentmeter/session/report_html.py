@@ -107,8 +107,9 @@ def e(s: Any) -> str:
 class Report:
     def __init__(self, res: dict[str, Any], *, job: Optional[dict] = None, input_meta: Optional[dict] = None,
                  audit: Optional[dict] = None, prepared: Optional[dict] = None, decision: Optional[dict] = None,
-                 explanation: Optional[dict] = None):
+                 explanation: Optional[dict] = None, group: Optional[list] = None):
         self.res, self.job = res, job or {}
+        self.group = group or []          # Across the runs: every run of this run's Size & agents group
         # the reading paragraphs the session's explainer wrote and checked (explanation.json "report")
         self.ex = ((explanation or {}).get("report")) or {}
         self.input_meta, self.audit, self.prepared = input_meta or {}, audit or {}, prepared or {}
@@ -1044,12 +1045,30 @@ class Report:
                                    answer="", intro="Context from the Hugging Face model pages. It never changes a score, a rank or the verdict.", keep=False))
         return self.part("Recommendations", "Which model to deploy for which need, and what is known about each model.", "recommendations", cards)
 
+    def across(self) -> str:
+        """Every run of this run's Size & agents group side by side (the web's Across the runs cards)."""
+        g = self.group
+        if len(g) < 2:
+            return ""
+        rows = [[e(r["label"]) + (" (this run)" if r.get("me") else ""), fint(r.get("agents")), ftime(r.get("latency_s")), ftime(r.get("p95_s")),
+                 (e(_ag(r.get("slowest"))) + f' {fpct(r.get("slowest_share"))}') if r.get("slowest") else "–",
+                 fint(r.get("tokens")), fpct(r.get("resent")), fpct(r.get("valid")), fusd(r.get("cost_1k")),
+                 fint(r.get("wh_1k"))] for r in g]
+        lo = min(g, key=lambda r: (r.get("agents") or 0)); hi = max(g, key=lambda r: (r.get("agents") or 0))
+        intro = (f"The same alerts, GPU and threshold, at {len(g)} model sizes and numbers of agents."
+                 + (f" From {lo['agents']} to {hi['agents']} agents the time per flow goes from {ftime(lo.get('latency_s'))} to {ftime(hi.get('latency_s'))}."
+                    if lo is not hi and lo.get("agents") != hi.get("agents") and lo.get("latency_s") and hi.get("latency_s") else ""))
+        card = self.card("Across the runs", self.table(["Run", "Agents", "Time / flow", "p95", "Slowest step", "Tokens / flow", "Re-sent context",
+                                                         "Valid answers", "Cost / 1,000", "Wh / 1,000"], rows, num=(1, 2, 3, 5, 6, 7, 8, 9)),
+                         answer="", intro=intro)
+        return self.part("Across the runs", "Every run of this comparison of model size and number of agents.", None, [card])
+
     def html(self) -> str:
         css = (_DIR / "report.css").read_text(encoding="utf-8").replace("{FONTS}", (_DIR / "fonts").as_uri())
         gen = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         foot = f"AgentMeter session report · {self.job.get('job_id') or self.s.get('run_id') or ''} · generated {gen}"
         body = (self.page1() + self.page2() + self.page3() + self.why_part()
-                + '<section class="detail">' + self.overview() + self.ranking() + self.reliability() + self.performance()
+                + '<section class="detail">' + self.overview() + self.across() + self.ranking() + self.reliability() + self.performance()
                 + self.agents() + self.cost() + self.recommendations() + "</section>")
         title = f"AgentMeter session report {self.job.get('job_id') or ''}".strip()
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{e(title)}</title>'

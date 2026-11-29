@@ -76,6 +76,18 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForSelector('#agents-handoffs', { timeout: 30000 });
     log(/Nothing\. This run has one agent/.test(await p.textContent('#agents-handoffs')) && !(await p.$('#agents-remove')),
         'Agent Analysis (1 agent): nothing passed on, no removal card');
+    await p.waitForSelector('#across-agents #across-agents-table', { timeout: 30000 });
+    const acr = await p.$$eval('#across-agents-table tbody tr', trs => trs.map(t => t.cells[0].innerText));
+    log(acr.length === 6 && (await p.$$('#across-agents .ac-row.me')).length === 1 && (await p.$$('#across-agents .ac-stack i')).length === 2 * (1 + 4 + 10) &&
+        /From 1 to 10 agents the time per flow grows/.test(await p.textContent('#across-agents')),
+        'Agent Analysis: across the 6 runs, time per agent for each, this run marked: ' + acr.join(' | '));
+    for (const t of ['performance', 'reliability', 'cost']) {
+      await p.goto(BASE + '/app.html#/session/' + sid + '/' + t);
+      await p.waitForSelector('#across-' + t + ' .ac-row', { timeout: 30000 });
+      log((await p.$$('#across-' + t + ' .ac-row')).length === 6, t + ': across the 6 runs');
+    }
+    await p.goto(BASE + '/app.html#/session/' + sid + '/agents');
+    await p.waitForSelector('#agents-handoffs', { timeout: 30000 });
     // the 4-bit, 10-agent run: a hand-off matrix, ten named agents, advice from the 1-agent run
     await p.goto(BASE + '/app.html#/session/' + sid + '/variants');
     await p.waitForSelector('#xp-cells tbody tr', { timeout: 30000 });

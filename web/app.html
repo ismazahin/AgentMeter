@@ -727,6 +727,16 @@
   .rep-spread { margin: 0 6px 4px; }
   .finding-line { margin: 4px 0 10px; }
   .xp-chip { display: inline-block; margin-top: 4px; }
+  .across .ac-rows { display: grid; gap: 8px; margin: 10px 0; }
+  .across .ac-row { display: grid; grid-template-columns: minmax(120px, 190px) 1fr minmax(90px, auto); gap: 10px; align-items: center; padding: 4px 6px; border-radius: 6px; }
+  .across .ac-row.me { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .across .ac-stack { display: flex; height: 20px; border-radius: 5px; overflow: hidden; background: var(--surface-2); }
+  .across .ac-stack i { display: block; height: 100%; }
+  .across .ac-track { display: block; height: 12px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+  .across .ac-track i { display: block; height: 100%; background: var(--series-1, #2a78d6); }
+  .across tr.me td { font-weight: 600; }
+  .across td:first-child { white-space: nowrap; }
+  @media (max-width: 600px) { .across .ac-row { grid-template-columns: 1fr; gap: 4px; } }
   .ho-mx td, .ho-mx th { text-align: right; white-space: nowrap; }
   .ho-mx td:first-child, .ho-mx th:first-child { text-align: left; }
   .ho-mx td.z { color: var(--muted); }

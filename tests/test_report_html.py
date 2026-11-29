@@ -155,3 +155,17 @@ def test_route_serves_the_full_report_and_falls_back(monkeypatch, tmp_path):
     monkeypatch.setattr(rh, "build_report_pdf", lambda r, **kw: calls.append("full2"))
     monkeypatch.setenv("AGENTMETER_PDF_LAYOUT", "plain")
     assert jobs_api.report_pdf_bytes(Mgr(), "job_a")[:5] == b"%PDF-" and "full2" not in calls
+
+
+def test_a_run_of_a_size_and_agents_group_has_an_across_the_runs_part():
+    """Every run of the group side by side in the report; a run outside a group has no such part."""
+    import copy
+    from agentmeter.session.experiment import across_rows
+    a, b = load("mock-one"), copy.deepcopy(load("mock-one"))
+    a.setdefault("session", {})["variant"] = {"precision": "4bit", "agents": 1}
+    b["session"]["variant"] = {"precision": "4bit", "agents": 10}
+    rows = across_rows([("s10", b), ("s1", a)], "s1")
+    assert [r["label"] for r in rows] == ["4-bit, 1 agent", "4-bit, 10 agents"] and rows[0]["me"] and not rows[1]["me"]
+    t = text_of(build_report_html(a, job={"job_id": "s1"}, group=rows))
+    assert "Across the runs" in t and "4-bit, 1 agent (this run)" in t and "4-bit, 10 agents" in t
+    assert "Across the runs" not in text_of(build_report_html(load("mock-one"), job={"job_id": "x"}))

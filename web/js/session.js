@@ -476,14 +476,15 @@ function renderSession(res, job) {
   $("spanel-overview").innerHTML = pane("main", overviewTab(res) + '<div class="card" id="svc-rep-line" hidden></div>' + notesCard(job));
   $("spanel-ranking").innerHTML = lead("ranking") + pane("scores", '<div class="row" style="margin-top:0;justify-content:flex-end"><a class="btn primary" id="svc-evaluate" href="' + base +
       'recommendations/limits">Evaluate for my workload →</a></div>') + pane("weighting", weightsCard(res)) + pane("robustness", rankStabilityCard(res) + stabilityCard(res)) + pane("tradeoffs", frontierCard(res)) + pane("guide", "");
-  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", idsCard(res) + reliabilityCard(res) + accuracyStatsCard(res) + confusionCard(res) +
+  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", '<div class="across-host" id="across-reliability"></div>' + idsCard(res) + reliabilityCard(res) + accuracyStatsCard(res) + confusionCard(res) +
     triageCard(res) + socCard(res) + consistencyCard(res) + agreementCard(res) + failureCard(res));
-  $("spanel-performance").innerHTML = lead("performance") + pane("comparison", h2hCard(res)) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');
-  $("spanel-agents").innerHTML = lead("agents") + pane("main", agentsTab(res));
-  $("spanel-cost").innerHTML = lead("cost") + pane("main", costCard(res) + energyEffCard(res) + gpuTimelineCard(res) + idleCard(res) + projectionCard(res) + priceCard(res) + correctCard(res));
+  $("spanel-performance").innerHTML = lead("performance") + pane("comparison", '<div class="across-host" id="across-performance"></div>' + h2hCard(res)) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');
+  $("spanel-agents").innerHTML = lead("agents") + pane("main", '<div class="across-host" id="across-agents"></div>' + agentsTab(res));
+  $("spanel-cost").innerHTML = lead("cost") + pane("main", '<div class="across-host" id="across-cost"></div>' + costCard(res) + energyEffCard(res) + gpuTimelineCard(res) + idleCard(res) + projectionCard(res) + priceCard(res) + correctCard(res));
   $("spanel-recommendations").innerHTML = lead("recommendations") + pane("limits", recLimitsTab(res)) + pane("context", recContextTab(res)) + pane("guidance", "");
   $("spanel-data").innerHTML = pane("main", downloadsTab(res, job));
   ["overview", "ranking", "reliability", "performance", "agents", "cost", "recommendations", "data"].forEach(function (t) { reportify(t, res); });
+  if ((s || {}).experiment && typeof wireAcross === "function") wireAcross(res, job);
   resetEmbed();
   wireAgents(res); wireDecision(res); wireDownloads(res, job); wirePresets(res); wireOverview(res); wireProjection(res); wireLineCharts(); SAME_SETUP = {};       // fresh per render: a later session on these flows must show up
   wireRepeat(res, job); wireRepLine(job); wireNotes(job); wireChanged(job, res); wireFrontier(res); wireCapacity(res); wirePrices(res); wirePicker(res);

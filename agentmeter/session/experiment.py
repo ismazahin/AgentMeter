@@ -159,3 +159,35 @@ def ungrade(payload: dict[str, Any]) -> int:
     walk(payload)
     return n
 
+
+
+def across_rows(runs: list[tuple[str, dict[str, Any]]], me: str) -> list[dict[str, Any]]:
+    """One row per (run, model) of a Size & agents group, for the report's "Across the runs" part:
+    [(session id, results)] -> label, agents, time and the slowest step, tokens, re-sent share,
+    valid answers, cost and energy. The same reading as the web's Across the runs cards."""
+    def v(res):
+        x = (res.get("session") or {}).get("variant") or {}
+        return x.get("precision") or STANDARD_PRECISION, int(x.get("agents") or STANDARD_AGENTS)
+    runs = sorted(runs, key=lambda r: (list(PRECISIONS).index(v(r[1])[0]) if v(r[1])[0] in PRECISIONS else 9, v(r[1])[1]))
+    many = any(len(res.get("per_model") or []) > 1 for _, res in runs)
+    out = []
+    for sid, res in runs:
+        p, n = v(res)
+        ag = {m.get("model"): m for m in (res.get("agents") or {}).get("per_model") or []}
+        rel = {m.get("model"): m for m in (res.get("output_reliability") or {}).get("per_model") or []}
+        ce = {m.get("model"): m for m in (res.get("cost_energy") or {}).get("per_model") or []}
+        for pm in res.get("per_model") or []:
+            m = pm.get("model")
+            e2e = (pm.get("efficiency") or {}).get("end_to_end") or {}
+            agents = (ag.get(m) or {}).get("agents") or []
+            top = max(agents, key=lambda a: a.get("mean_latency_s") or 0, default=None)
+            c = ce.get(m) or {}
+            out.append({"session_id": sid, "me": sid == me, "label": label(p, n) + (f" · {m.split('/')[-1]}" if many else ""),
+                        "precision": p, "agents": n, "latency_s": e2e.get("mean_latency_s"), "p95_s": e2e.get("p95_latency_s"),
+                        "slowest": (top or {}).get("agent"), "slowest_share": (top or {}).get("latency_share"),
+                        "tokens": e2e.get("mean_tokens_per_flow"),
+                        "resent": ((ag.get(m) or {}).get("overhead") or {}).get("handoff_share_of_total"),
+                        "valid": (rel.get(m) or {}).get("valid_rate"),
+                        "cost_1k": c.get("cost_per_1k_flows_usd"),
+                        "wh_1k": c["wh_per_flow"] * 1000 if c.get("wh_per_flow") is not None else None})
+    return out

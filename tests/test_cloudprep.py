@@ -230,6 +230,9 @@ def test_a_job_prepares_like_the_server_and_reports_signed(service, tmp_path, sr
 
     files = {n: stub.outputs[n] for n in final["done"]["files"]}
     assert P.import_prepared(files, tmp_path / "gpu") == sid             # imported under its own name
+    audit = json.loads((tmp_path / "gpu" / sid / "selection_audit.json").read_text())
+    assert audit["selected"] == man["selection"]["selected"] and audit["total_flows"] == man["selection"]["pool_size"] \
+        and audit["max_flows"] == man["selection"]["max_flows"]          # the report's "N of M flows, budget B"
 
 
 def test_a_bad_file_is_reported_as_failed(service):

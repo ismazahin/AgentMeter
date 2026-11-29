@@ -496,8 +496,10 @@ def import_prepared(files: dict[str, bytes], results_root: Path) -> str:
                                                          "sha256": hashlib.sha256(files[FEATURES_CSV]).hexdigest()}
         ps["id"] = f"{kind}/{name}"
         _dump(out / MANIFEST, man)
-        audit = {"rules": ps.get("selection", {}).get("rules", []),
-                 "rules_fired": ps.get("selection", {}).get("rules_fired", [])}
+        sel = ps.get("selection") or {}
+        audit = {"rules": sel.get("rules", []), "rules_fired": sel.get("rules_fired", []),
+                 # the report's "N of M flows were selected, with a budget of B"
+                 "selected": sel.get("selected"), "total_flows": sel.get("pool_size"), "max_flows": sel.get("max_flows")}
         _dump(out / "selection_audit.json", audit)
     except (InputContractError, ValueError, KeyError) as e:
         shutil.rmtree(out, ignore_errors=True)

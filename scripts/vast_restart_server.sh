@@ -45,7 +45,9 @@ for _ in $(seq 1 60); do
 done
 curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null || { echo "ERROR: the server did not answer on port $PORT." >&2; exit 1; }
 echo "server restarted on code $(git log --oneline -1)"
-if pgrep -f "cloudflared tunnel" >/dev/null && [ -s "$AGENTMETER_PUBLIC_URL_FILE" ]; then
+# any cloudflared that serves a tunnel: ours ("cloudflared tunnel run --token") or the one Vast's
+# portal starts from CF_TUNNEL_TOKEN ("cloudflared --no-autoupdate tunnel ... run --token")
+if pgrep -f "cloudflared.*tunnel.*run --token|cloudflared tunnel .*--url http://127.0.0.1:$PORT" >/dev/null && [ -s "$AGENTMETER_PUBLIC_URL_FILE" ]; then
   echo "tunnel kept: $(cat "$AGENTMETER_PUBLIC_URL_FILE") (the website reconnects within about 10 s)"
 else
   echo "WARNING: no tunnel is running. Start one: see docs/DEPLOY.md, or run bash /root/am_start.sh"

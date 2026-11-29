@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restart ONLY the AgentMeter server on a running rental, e.g. after `git pull`, with the same
+# Restart the AgentMeter server (and its data preparation service) on a running rental, e.g. after `git pull`, with the same
 # settings scripts/vast_up.sh used. The Cloudflare tunnel and its address are left alone, so the
 # website reconnects within seconds and no new quick tunnel is requested (those are rate-limited).
 #
@@ -51,4 +51,15 @@ if pgrep -f "cloudflared.*tunnel.*run --token|cloudflared tunnel .*--url http://
   echo "tunnel kept: $(cat "$AGENTMETER_PUBLIC_URL_FILE") (the website reconnects within about 10 s)"
 else
   echo "WARNING: no tunnel is running. Start one: see docs/DEPLOY.md, or run bash /root/am_start.sh"
+fi
+
+# the data preparation service runs the same code: restart it too (it registers within a minute)
+if [ -n "${CLOUD_PREP_SECRET:-}" ]; then
+  pkill -f "scripts/prep_local.py" 2>/dev/null || true
+  for _ in $(seq 1 15); do pgrep -f "scripts/prep_local.py" >/dev/null || break; sleep 1; done
+  nohup nice -n 19 python3 scripts/prep_local.py run > "$LOGS/prep.log" 2>&1 &
+  echo $! > "$LOGS/prep.pid"
+  echo "data preparation service restarted (log $LOGS/prep.log); the website shows it on within about a minute"
+else
+  echo "data preparation service: not started (CLOUD_PREP_SECRET is not set)"
 fi

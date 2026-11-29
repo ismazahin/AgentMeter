@@ -121,7 +121,7 @@ def default_gpu_available() -> bool:
 # Default work + progress: thin wrappers over the existing session code
 # ---------------------------------------------------------------------------
 def explain_after_done(job: dict[str, Any]) -> str:
-    """The explainer for a finished session, after it is marked done (its results already show).
+    """The explainer for a scored session, before it is marked done (the results open with it).
     Runs on the job worker, so it still holds the machine: nothing is measured beside it."""
     from ..session.explain import explain_session
     res = json.loads(Path(job["result_path"]).read_text(encoding="utf-8"))
@@ -129,6 +129,7 @@ def explain_after_done(job: dict[str, Any]) -> str:
     telemetry.emit("explain", "Results are ready. Writing the explanation from this session's results.")
     ex = explain_session(res, job["run_dir"], real=real)
     telemetry.emit("explained", {"ok": "Explanation written.", "partial": "Explanation written; some parts use the standard text.",
+                                 "stopped": "Explanation stopped by a user; the standard text is shown where it is missing.",
                                  "skipped": "No explanation written (" + str(ex.get("reason") or "") + ").",
                                  "failed": "The explanation could not be written; the standard text is shown."}.get(ex.get("status"), "Explanation step finished."))
     return str(ex.get("status") or "skipped")
@@ -627,6 +628,11 @@ class JobManager:
                 self._update(job_id, status="stopped", finished_at=_now(), stopped_by=by,
                              message=f"stopped{who} before it started — not scored")
                 return self.get(job_id)
+            if job.get("explanation") == "writing":     # scored already: end only the explanation
+                from ..session.explain import stop_running
+                stop_running()
+                self._update(job_id, stop_requested=True, message=f"stopping the explanation{who}; the results are kept…")
+                return self.get(job_id)
             self._stopping.add(job_id)
             self._update(job_id, stop_requested=True, stopped_by=by, message=f"stopping{who}…")
         if job.get("kind") != "prepare":
@@ -788,31 +794,28 @@ class JobManager:
                          final_progress=self.progress_fn(self._load(job_id)),
                          message="failed — resume to retry from the last completed flow")
             return
+        self._stopping.discard(job_id)             # finished before the stop took effect: keep it
+        # the written explanation, before the session is done: the results open with it. A stop
+        # now ends only the explanation (the measured results are kept, with the standard text).
+        explain = self.explainer is not None and not self._load(job_id).get("experiment")
+        status = self._explain(job_id, str(result_path)) if explain else None
         telemetry.emit("done", "Done: results are ready.")
         telemetry.unbind()
-        self._stopping.discard(job_id)             # finished before the stop took effect: keep it
+        self._stopping.discard(job_id)
         done = self._load(job_id)
         done["status"] = "done"
-        explain = self.explainer is not None and not done.get("experiment")
         self._update(job_id, status="done", finished_at=_now(), result_path=str(result_path),
                      final_progress=self.progress_fn(done), message="done — results ready",
-                     **({"explanation": "writing"} if explain else {}))
-        if explain:
-            self._explain(job_id)
+                     stop_requested=False, **({"explanation": status} if explain else {}))
 
-    def _explain(self, job_id: str) -> None:
-        """The explanation of a done session, then the session is sent to the control plane again
-        (explanation.json and the PDF with its paragraphs). Never fails the session."""
-        telemetry.bind(self.events_path(job_id))
+    def _explain(self, job_id: str, result_path: str) -> str:
+        """The explanation of a scored session (the job is still running). Never fails the session."""
+        job = self._update(job_id, result_path=result_path, explanation="writing", message="writing the explanation")
         try:
-            status = self.explainer(self._load(job_id))
+            return str(self.explainer(job) or "skipped")
         except Exception as e:  # noqa: BLE001
             logging.getLogger("agentmeter.jobs").warning("explanation of %s failed: %s", job_id, e)
-            status = "failed"
-        finally:
-            telemetry.unbind()
-        job = self._update(job_id, explanation=status, cp_uploaded=False)
-        self._emit(job)                              # the control plane stores the session again
+            return "failed"
 
     def _prepare_models(self, job: dict[str, Any]) -> None:
         """Download-on-first-use for extra models (real GPU only). Progress goes to

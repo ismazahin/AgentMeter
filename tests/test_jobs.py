@@ -384,30 +384,46 @@ def test_progress_counts_the_flows_the_ids_flagged_per_model(tmp_path):
     assert p["completed"] == 0 and p["current_model"] == "a" and p["model_index"] == 1 and not p["all_flows_done"]
 
 
-def test_results_show_at_once_and_the_explanation_follows(tmp_path):
-    """A session is done when its results are scored; the explanation is written afterwards, then
-    the session is sent to the control plane again (one more event, cp_uploaded cleared)."""
-    events, seen = [], {}
-
-    def explainer(job):
-        seen["status_when_explaining"] = job["status"]
-        return "ok"
+def _explained_job(tmp_path, explainer):
     res = tmp_path / "res.json"
     res.write_text("{}")
     mgr = JobManager(jobs_dir=tmp_path / "jobs", results_root=tmp_path, runner=lambda job: str(res),
                      progress_fn=lambda job: {"completed": 0, "total": 0}, gpu_available=lambda: False,
                      explainer=explainer)
-    mgr.on_event = lambda job, created: events.append((job["status"], job.get("explanation"), created))
+    events = []
+    mgr.on_event = lambda job, created: events.append((job["status"], job.get("explanation")))
     run = tmp_path / "csv_runs" / "r"
     run.mkdir(parents=True)
     (run / "input.json").write_text("{}")
     job = mgr._created({"job_id": "job_20990101_000000_" + "a" * 32, "status": "queued", "models": ["m"],
                         "run_dir": str(run), "created_ns": 1})
-    mgr.wait(job["job_id"], timeout=30)
-    for _ in range(50):
-        if mgr.get(job["job_id"]).get("explanation") == "ok":
-            break
-        time.sleep(0.1)
-    j = mgr.get(job["job_id"])
-    assert seen["status_when_explaining"] == "done" and j["explanation"] == "ok" and j["cp_uploaded"] is False
-    assert ("done", "writing", False) in events and events[-1] == ("done", "ok", False)
+    return mgr, job["job_id"], events
+
+
+def test_the_session_is_done_only_after_its_explanation(tmp_path):
+    """The explanation is written while the job still runs; the results open with it."""
+    seen = {}
+
+    def explainer(job):
+        seen["status"], seen["explanation"] = job["status"], job.get("explanation")
+        return "ok"
+    mgr, jid, events = _explained_job(tmp_path, explainer)
+    j = mgr.wait(jid, timeout=30)
+    assert seen == {"status": "running", "explanation": "writing"}
+    assert j["status"] == "done" and j["explanation"] == "ok" and j["result_ready"]
+    assert ("done", "writing") not in events and events[-1] == ("done", "ok")
+
+
+def test_stop_while_the_explanation_is_written_keeps_the_results(tmp_path):
+    """Stop during the explanation ends only the explanation: the session is done, not stopped."""
+    import threading
+    gate = threading.Event()
+    mgr = None
+
+    def explainer(job):
+        mgr.stop(job["job_id"], by="ana")
+        gate.wait(5)
+        return "stopped"
+    mgr, jid, _ = _explained_job(tmp_path, explainer)
+    j = mgr.wait(jid, timeout=30)
+    assert j["status"] == "done" and j["explanation"] == "stopped" and j["result_ready"] and not j.get("stop_requested")

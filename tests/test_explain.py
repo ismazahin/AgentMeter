@@ -441,3 +441,19 @@ def test_one_time_limit_for_every_explainer_model(monkeypatch):
     out = E._try_models({"statements": {}, "groups": [], "digest": {}}, [{"id": "a"}, {"id": "b"}], cfg, None, False)
     assert tried == ["a"] and out["status"] == "failed"
     assert any(x["model"] == "b" and "time limit" in x["reason"] for x in out["attempts"])
+
+
+def test_a_stopped_explanation_tries_no_other_model(monkeypatch):
+    """Stop during the explanation: the next model is never tried, and the status says stopped."""
+    import agentmeter.session.explain as E
+    tried = []
+
+    def child(mspec, plan, cfg, deadline=None):
+        tried.append(mspec["id"])
+        E.stop_running()
+        raise E.ExplainerStopped("the explanation was stopped by a user")
+    monkeypatch.setattr(E, "_run_child", child)
+    monkeypatch.setattr(E, "_engine_problem", lambda engine: None)
+    out = E._try_models({"statements": {}, "groups": [], "digest": {}}, [{"id": "a"}, {"id": "b"}],
+                        {"timeout_s": 1200, "max_new_tokens": 100}, None, False)
+    assert tried == ["a"] and out["status"] == "stopped"

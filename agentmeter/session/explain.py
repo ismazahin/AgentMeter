@@ -915,6 +915,24 @@ class ExplainerError(RuntimeError):
 KILL_GRACE_S = 90
 
 
+_CHILD: dict[str, Any] = {"p": None, "stopped": False}
+
+
+class ExplainerStopped(Exception):
+    """A user stopped the explanation: no other model is tried."""
+
+
+def stop_running() -> bool:
+    """Stop the explanation being written (from the job's Stop): its process is killed and what it
+    saved so far is kept. True when a process was running."""
+    _CHILD["stopped"] = True
+    p = _CHILD["p"]
+    if p is not None and p.poll() is None:
+        p.kill()
+        return True
+    return False
+
+
 def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = None) -> dict:
     deadline = deadline or time.time() + int(cfg["timeout_s"])
     with tempfile.TemporaryDirectory(prefix="am-explain-") as td:
@@ -925,18 +943,29 @@ def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = N
         env = dict(os.environ, HF_HUB_OFFLINE=os.environ.get("HF_HUB_OFFLINE", "1"),
                    # reuse memory PyTorch reserved in pieces (a long prompt's attention needs one block)
                    PYTORCH_CUDA_ALLOC_CONF=os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"))
+        p = subprocess.Popen([sys.executable, "-m", "agentmeter.session.explain", "--worker", str(spec_p), str(out_p)],
+                             cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        _CHILD["p"] = p
         try:
-            p = subprocess.run([sys.executable, "-m", "agentmeter.session.explain", "--worker", str(spec_p), str(out_p)],
-                               cwd=str(ROOT), env=env, capture_output=True, text=True,
-                               timeout=max(30.0, deadline - time.time() + KILL_GRACE_S))
-        except subprocess.TimeoutExpired as e:
+            _out, err_s = p.communicate(timeout=max(30.0, deadline - time.time() + KILL_GRACE_S))
+        except subprocess.TimeoutExpired:
+            p.kill()
+            _out, err_s = p.communicate()
             got = _read_json(out_p)                 # the sections saved before it was killed
             if got and not got.get("error") and got.get("sections"):
                 got.update(out_of_time=True, status="partial")
                 return got
             err = ExplainerError(f"the explainer did not finish within the time limit ({int(cfg['timeout_s'])} s)")
-            err.trace = (e.stderr or b"")[-4000:].decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")[-4000:]
+            err.trace = (err_s or "")[-4000:]
             raise err from None
+        finally:
+            _CHILD["p"] = None
+        if _CHILD["stopped"]:
+            got = _read_json(out_p)                 # what was written before the stop
+            if got and not got.get("error") and got.get("sections"):
+                got.update(stopped=True, status="partial")
+                return got
+            raise ExplainerStopped("the explanation was stopped by a user")
         got = None
         if out_p.is_file():
             try:
@@ -944,7 +973,7 @@ def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = N
             except ValueError:
                 got = None
         if p.returncode != 0 or not got or got.get("error"):
-            trace = (got or {}).get("trace") or (p.stderr or "")[-4000:]
+            trace = (got or {}).get("trace") or (err_s or "")[-4000:]
             err = ExplainerError("explainer process failed: " + ((got or {}).get("error") or
                                  (trace.strip().splitlines() or ["no output"])[-1])[:300])
             err.trace = trace
@@ -1085,7 +1114,10 @@ def _try_models(plan: dict, cands: list[dict], cfg: dict, runner: Optional[Calla
     timeout_s is the limit for all of them together, not for each one."""
     attempts: list[dict] = []
     deadline = time.time() + int(cfg["timeout_s"])
+    _CHILD["stopped"] = False
     for i, mspec in enumerate(cands):
+        if _CHILD["stopped"]:
+            break
         if i and deadline - time.time() < MIN_FALLBACK_S:
             attempts.append({"model": mspec["id"], "reason": "not tried: too little of the time limit left", "skipped": True})
             continue
@@ -1106,6 +1138,9 @@ def _try_models(plan: dict, cands: list[dict], cfg: dict, runner: Optional[Calla
                                   deadline=deadline)
             else:
                 res = _run_child(mspec, plan, cfg, deadline)
+        except ExplainerStopped as e:
+            attempts.append({"model": mspec["id"], "reason": str(e)})
+            break
         except Exception as e:  # noqa: BLE001 — try the next model
             log.warning("explainer %s failed: %s", mspec["id"], e)
             a = {"model": mspec["id"], "reason": f"{type(e).__name__}: {e}"[:300]}
@@ -1121,7 +1156,7 @@ def _try_models(plan: dict, cands: list[dict], cfg: dict, runner: Optional[Calla
         attempts.append({"model": mspec["id"], "reason": res.get("reason") or "no section passed the checks",
                          "raw_reply": res.get("raw_reply")})
     last = attempts[-1] if attempts else {}
-    out = {"status": "skipped" if attempts and all(a.get("skipped") for a in attempts) else "failed",
+    out = {"status": "stopped" if _CHILD["stopped"] else "skipped" if attempts and all(a.get("skipped") for a in attempts) else "failed",
            "reason": "; ".join(f"{a['model']}: {a['reason']}" for a in attempts)[:600] or "no explainer model could run",
            "attempts": attempts}
     for k in ("trace", "raw_reply"):

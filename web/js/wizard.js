@@ -756,7 +756,7 @@ function startTelemetry(host, id) {
     if (r.gpu) st.gpu.push(r.gpu);
     renderSteps(); renderGpu(r); renderFlow(); renderLog(r.events);
     var p = r.progress || {};
-    q("tel-now").textContent = r.explanation === "writing" && r.status === "done" ? "Results are ready. Writing the explanation" : r.status === "running" && p.total ? (p.all_flows_done ? "Writing the explanation" :
+    q("tel-now").textContent = r.explanation === "writing" ? "Writing the explanation" : r.status === "running" && p.total ? (p.all_flows_done ? "Writing the explanation" :
       p.flows_per_model != null && p.current_model ? short(p.current_model) + ": " + fmtNum((p.per_model || {})[p.current_model] || 0) + " / " + fmtNum(p.flows_per_model) + " flows"
       : (p.completed || 0) + " / " + p.total + " flow answers") : (r.message || "");
   }
@@ -786,7 +786,10 @@ function wireStop(j, t) {
   if (b.getAttribute("data-wired") === t.id) return;
   b.setAttribute("data-wired", t.id);
   b.onclick = function () {
-    confirmAction({ title: "Stop this benchmark?", ok: "Stop benchmark", cancel: "Keep running", danger: true,
+    var expl = j.explanation === "writing";
+    confirmAction(expl ? { title: "Stop writing the explanation?", ok: "Stop explanation", cancel: "Keep writing", danger: true,
+        body: "Every flow is measured and scored, and those results are kept. What is written so far is kept too; the standard text is shown for the rest." }
+      : { title: "Stop this benchmark?", ok: "Stop benchmark", cancel: "Keep running", danger: true,
       body: "Flows finished so far will not be scored. To measure them again later, start a new benchmark with the same file." }).then(function (yes) {
     if (!yes) return;
     b.disabled = true;

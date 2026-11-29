@@ -78,11 +78,14 @@ def apply_variant(data: dict[str, Any], precision: Optional[str] = None, agents:
     return data
 
 
-def vram_need_gb(params_b: Optional[float], precision: str) -> Optional[float]:
-    """Rough GPU memory a model needs at this precision (weights + overhead + one flow)."""
+def vram_need_gb(params_b: Optional[float], precision: str, agents: int = STANDARD_AGENTS) -> Optional[float]:
+    """Rough GPU memory a model needs at this precision: weights + overhead + one flow's working
+    memory, which grows with the number of agents (each re-reads every earlier output, so the last
+    prompt is longer)."""
     if params_b is None:
         return None
-    return round(float(params_b) * GB_PER_B[precision] + OVERHEAD_GB + WORKING_GB, 1)
+    working = WORKING_GB * max(1.0, agents / STANDARD_AGENTS)
+    return round(float(params_b) * GB_PER_B[precision] + OVERHEAD_GB + working, 1)
 
 
 def plan(models: list[str], precisions: Any, agents: Any) -> dict[str, Any]:

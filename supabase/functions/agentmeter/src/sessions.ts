@@ -344,7 +344,8 @@ export async function jobStatus(req: Request, env: Env, id: string): Promise<Res
   const st = STATUS_FROM_JOB(String(b.status || ""));
   await env.DB.prepare("UPDATE sessions SET status=CASE WHEN status IN ('Done','Demo') THEN status ELSE ? END, updated_at=? WHERE id=?")
     .bind(st, nowIso(), id).run();
-  if (st === "Failed" || st === "Interrupted" || st === "Stopped") await notifyFinal(env, id, st, b.stopped_by ? String(b.stopped_by) : undefined);   // Done: after the summary arrives
+  if (st === "Failed" || st === "Interrupted" || st === "Stopped")                // Done: after the summary arrives
+    await notifyFinal(env, id, st, b.stopped_by ? String(b.stopped_by) : undefined, b.experiment ? JSON.stringify({ experiment: b.experiment }) : undefined);
   return json({ ok: true });
 }
 

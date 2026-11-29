@@ -79,6 +79,12 @@ function renderVariants(res) {
   host.innerHTML = h.join("");
   host.querySelectorAll("[data-xp-measure]").forEach(function (b) { b.addEventListener("click", function () { XP.measure = b.getAttribute("data-xp-measure"); renderVariants(res); }); });
   $("xp-csv").addEventListener("click", function () { xpCsv(cells, exp.id); });
+  // runs still waiting or running: look again, so the charts fill in as they finish
+  clearTimeout(XP.timer);
+  if (done < total) XP.timer = setTimeout(function () {
+    if (SESSION.res !== res || $("spanel-variants").hidden || XP.id !== exp.id) return;
+    XP.runs = null; renderVariants(res);
+  }, 20000);
 }
 
 function xpChart(cells, model, sizes, agents, k) {

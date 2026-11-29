@@ -292,6 +292,8 @@ class ControlPlane:
             self.client.call("POST", "/api/backend/jobs", job_created_payload(job))
         else:
             body = {"status": _job_summary_status(job)}
+            if job.get("experiment"):                # one Telegram message per experiment, even when stopped
+                body["experiment"] = {k: job["experiment"].get(k) for k in ("id", "index", "total")}
             if job.get("status") == "stopped" and job.get("stopped_by"):
                 body["stopped_by"] = job["stopped_by"]
             self.client.call("POST", f"/api/backend/jobs/{job['job_id']}/status", body)

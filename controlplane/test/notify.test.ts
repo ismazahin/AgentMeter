@@ -63,6 +63,20 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
     expect(sent[0].body.text).toMatch(/experiment exp_abc \(2 runs\)/);
   });
 
+  it("a stopped experiment sends one message, from its last run", async () => {
+    const sent = spyTelegram();
+    const u = await user();
+    await api("/api/settings", { method: "PUT", token: u.token, body: { telegram_chat_id: "12345", notify_on: "both" } });
+    await register();
+    const g = await benchAuth(u, "csv_runs/x_1");
+    const ids = [SID, "job_20261010_100001_" + "f".repeat(32), "job_20261010_100002_" + "d".repeat(32)];
+    for (const id of ids) await backendCall("POST", "/api/backend/jobs", { job_id: id, kind: "benchmark", status: "queued", jti: g.data.jti, models: ["m/a"] });
+    for (const [i, id] of ids.entries())
+      await backendCall("POST", `/api/backend/jobs/${id}/status`, { status: "stopped", stopped_by: "u", experiment: { id: "exp_s", index: i + 1, total: 3 } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.text).toMatch(/experiment exp_s \(3 runs\)/);
+  });
+
   it("respects notify_on: failed only / none", async () => {
     const sent = spyTelegram();
     const u = await user();

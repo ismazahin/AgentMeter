@@ -27,13 +27,13 @@ const WANTS: Record<string, string[]> = { done: ["Done", "Demo"], failed: ["Fail
                                           both: ["Done", "Demo", "Failed", "Interrupted", "Stopped"], none: [] };
 
 /** Call when a session reaches a final status; notifies its owner once, per their settings. */
-export async function notifyFinal(env: Env, id: string, status: string, stoppedBy?: string): Promise<boolean> {
+export async function notifyFinal(env: Env, id: string, status: string, stoppedBy?: string, expJson?: string): Promise<boolean> {
   if (!["Done", "Demo", "Failed", "Interrupted", "Stopped"].includes(status) || !env.TELEGRAM_BOT_TOKEN) return false;
   const row = await env.DB.prepare("SELECT owner_id, owner_username, more_efficient, models_json, summary_json FROM sessions WHERE id=? AND notified_status IS NULL")
     .bind(id).first<{ owner_id: string | null; owner_username: string | null; more_efficient: string | null; models_json: string | null; summary_json: string | null }>();
   if (!row?.owner_id) return false;
   // one message per experiment (model size x number of agents): only its last run sends it
-  const exp = experimentOf(row.summary_json);
+  const exp = experimentOf(row.summary_json) ?? experimentOf(expJson ?? null);   // a stopped run has no summary yet
   if (exp && exp.index < exp.total) return false;
   const s = await loadSettings(env, row.owner_id);
   if (!s.telegram_chat_id) return false;

@@ -120,7 +120,7 @@ def won_t_fit(exp: dict, real: bool) -> set:
         except Exception:  # noqa: BLE001
             pb = None
         for p in exp["precisions"]:
-            need = vram_need_gb(pb, p)
+            need = vram_need_gb(pb, p, max(exp["agents"]))
             if need is not None and need > total * 0.95:
                 out.add((m, p))
     return out

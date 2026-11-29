@@ -275,7 +275,7 @@ function anContents() {
   var mix = cc.available ? cc.selected || {} : {}, keys = Object.keys(mix).sort(function (a, b) { return mix[b] - mix[a]; });
   var tot = keys.reduce(function (a, k) { return a + mix[k]; }, 0);
   return '<div class="card" id="an-contents"><h2>What is in it</h2><div class="grid2"><div><ul class="lk-list small">' +
-    '<li>File: <b>' + esc(src.filename || anName(AN.job)) + '</b>' + (src.size_bytes ? " (" + fmtSize(src.size_bytes) + ")" : "") + '</li>' +
+    '<li>File: <b>' + esc(src.filename || anName(AN.job)) + '</b>' + (src.size_bytes ? " (" + fmtSize(src.size_bytes) + (src.uploaded_bytes ? ", sent as " + fmtSize(src.uploaded_bytes) : "") + ")" : "") + '</li>' +
     '<li>Type: <b>' + esc(String(ps.input_type || "—").toUpperCase()) + '</b></li>' +
     '<li>Flows read: <b>' + fmtNum(sel.pool_size) + '</b>, alerts to triage <b>' + fmtNum(sel.selected) + '</b></li>' +
     '<li>Labels: <b>' + (cc.available ? "yes, so accuracy can be checked" : "no, so efficiency only") + '</b></li>' +
@@ -356,6 +356,6 @@ function anBenchmark() {
   cloudImport(j).then(function (imp) {
     btn.disabled = false;
     if (!imp.ok) { msg.textContent = "The GPU server did not accept it: " + ((imp.data || {}).error || imp.status); return; }
-    location.hash = "#/new/models?set=" + enc(imp.data.prepared_set) + (AN.pool ? "&ids=" + enc(String(AN.tau)) : "");
+    location.hash = "#/new/models?set=" + enc(imp.data.prepared_set) + (AN.pool ? "&ids=" + enc(String(AN.tau)) : "") + "&from=" + enc(j.job_id);
   });
 }

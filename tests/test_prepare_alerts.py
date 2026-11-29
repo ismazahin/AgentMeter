@@ -53,6 +53,11 @@ def test_a_gzip_upload_is_opened_and_prepared(tmp_path):
     sid = prepare_file(gz, source={"kind": "upload", "filename": SAMPLE.name}, results_root=tmp_path / "res",
                        name="gz_test", max_flows=5, other_attack=False, limits=resolve_limits())
     assert len(pd.read_csv(tmp_path / "res" / sid / "selected_flows.csv")) == 5
+    import json
+    man = json.loads((tmp_path / "res" / sid / "manifest.json").read_text())
+    assert man["source_file"] == "cicids2017_sample.csv"          # not "....raw"
+    src = man["prepared_set"]["source"]
+    assert src["size_bytes"] == SAMPLE.stat().st_size and src["uploaded_bytes"] == gz.stat().st_size
 
 
 def test_a_decompression_bomb_is_refused(tmp_path, monkeypatch):

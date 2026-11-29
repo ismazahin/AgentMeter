@@ -181,7 +181,8 @@ function wizModels(q) {
   WIZ.want = q.models ? q.models.split(",").filter(Boolean) : null;          // a preset: these models
   fillPresets();
   $("wiz-again").hidden = true;
-  $("wiz-back").setAttribute("href", "#/new?src=" + enc(WIZ.src || "file"));
+  // back to "Your data" (step 3) when the data came from there, else to the upload
+  $("wiz-back").setAttribute("href", q.from ? "#/new/prep/" + enc(q.from) : "#/new?src=" + enc(WIZ.src || "file"));
   $("svc-summary").innerHTML = ""; $("wiz-data-error").hidden = true; $("svc-run-error").hidden = true;
   renderModels();
   renderSettings();
@@ -755,7 +756,7 @@ function startTelemetry(host, id) {
     if (r.gpu) st.gpu.push(r.gpu);
     renderSteps(); renderGpu(r); renderFlow(); renderLog(r.events);
     var p = r.progress || {};
-    q("tel-now").textContent = r.status === "running" && p.total ? (p.all_flows_done ? "Writing the explanation" :
+    q("tel-now").textContent = r.explanation === "writing" && r.status === "done" ? "Results are ready. Writing the explanation" : r.status === "running" && p.total ? (p.all_flows_done ? "Writing the explanation" :
       p.flows_per_model != null && p.current_model ? short(p.current_model) + ": " + fmtNum((p.per_model || {})[p.current_model] || 0) + " / " + fmtNum(p.flows_per_model) + " flows"
       : (p.completed || 0) + " / " + p.total + " flow answers") : (r.message || "");
   }
@@ -766,7 +767,8 @@ function startTelemetry(host, id) {
       if (!r.ok) { setTimeout(poll, 4000); return; }
       since = r.data.next;
       apply(r.data);
-      if (r.data.status === "queued" || r.data.status === "running") setTimeout(poll, 1500);
+      // keep polling after Done while the explanation is written: its events and the GPU still change
+      if (r.data.status === "queued" || r.data.status === "running" || r.data.explanation === "writing") setTimeout(poll, 1500);
     });
   })();
 }

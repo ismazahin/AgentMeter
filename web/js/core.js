@@ -446,6 +446,7 @@ function legacyJob(id) {
 function statusChip(s) { return '<span class="status ' + esc(s) + '">' + esc(s) + '</span>'; }
 function sessionLink(row) {
   var running = row.status === "Running";
+  if (row._seen) return '<a href="#/session/' + enc(row.session_id) + '/variants" data-open="' + esc(row.session_id) + '">Compare runs</a>';
   return '<a href="#/session/' + enc(row.session_id) + '" data-open="' + esc(row.session_id) + '">' + (running ? "Watch" : "Open") + '</a>';
 }
 // ---------- row actions: one visible action per row, the rest in a "More actions" menu ----------
@@ -587,10 +588,11 @@ function sessionsTable(rows, id, actions) {
   return '<table class="stable" id="' + id + '"><thead><tr><th>Session</th>' + (own ? "<th>Owner</th>" : "") + '<th>Input</th><th class="num">Flows</th><th>GPU</th><th>More efficient</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>' +
     rows.map(function (s) {
       var tags = (s.tags || []).map(function (t) { return '<button type="button" class="chip tag-chip" data-tag="' + esc(t) + '" title="Show sessions tagged ' + esc(t) + '">' + esc(t) + '</button>'; }).join("");
-      var sid = esc(s.session_id), canDel = actions && s.can_edit && CP && s.status !== "Running";
+      var sid = esc(s.session_id), canDel = actions && s.can_edit && CP && s.status !== "Running" && !s._seen;   // one run of an experiment row: open it to delete
       return '<tr><td>' + (s.title ? '<span class="row-name">' + esc(s.title) + '</span><span class="row-sub mono small muted" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>'
           : '<span class="mono" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>') + '<span class="muted small' + (s.title ? "" : " row-sub") + '">' + esc((s.models || []).map(short).join(" vs ")) +
-        '</span>' + (tags ? '<div class="tag-row">' + tags + '</div>' : "") + (s.notes ? '<div class="small note-snip" title="' + esc(s.notes) + '">' + esc(s.notes.length > 90 ? s.notes.slice(0, 88) + "…" : s.notes) + '</div>' : "") +
+        '</span>' + (s._seen ? '<span class="chip xp-chip small">Experiment: ' + fmtNum(s.experiment.total) + ' runs' + (s._seen < s.experiment.total ? ", " + fmtNum(s._seen) + " finished" : "") + '</span>' : "") +
+        (tags ? '<div class="tag-row">' + tags + '</div>' : "") + (s.notes ? '<div class="small note-snip" title="' + esc(s.notes) + '">' + esc(s.notes.length > 90 ? s.notes.slice(0, 88) + "…" : s.notes) + '</div>' : "") +
         '</td>' + (own ? '<td data-l="Owner">' + whoTag(s.owner) + '</td>' : "") + '<td data-l="Input">' + esc(s.input_type || "—") + '</td><td class="num" data-l="Flows">' + fmtNum(s.n_flows) + '</td><td data-l="GPU">' + esc(s.gpu || "—") +
         '</td><td data-l="More efficient">' + esc(s.more_efficient ? (s.more_efficient.indexOf("/") > 0 ? short(s.more_efficient) : s.more_efficient) : "—") +
         '</td><td class="row-status">' + statusChip(s.status) + '</td><td class="row-acts">' + sessionLink(s) +

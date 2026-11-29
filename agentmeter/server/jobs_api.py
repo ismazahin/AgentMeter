@@ -362,9 +362,11 @@ def register_jobs(app, get_manager: Callable[[], JobManager], provider: Optional
         except ValueError:
             since = 0
         events, nxt = telemetry.read(mgr.events_path(job_id), since)
-        live = job.get("status") in ("queued", "running")
+        # still live while the explanation is written after Done (the GPU is still at work)
+        live = job.get("status") in ("queued", "running") or job.get("explanation") == "writing"
         gpu = telemetry.gpu_sample() if live and job.get("effective_provider") != "mock" else None
         return jsonify({"job_id": job_id, "status": job.get("status"), "message": job.get("message"),
+                        "explanation": job.get("explanation"),
                         "events": events, "next": nxt, "progress": job.get("progress"),
                         "model_download": job.get("model_download"), "models": job.get("models"),
                         "gpu": gpu, "gpu_reason": None if gpu else ("demo mode: no GPU" if job.get("effective_provider") == "mock"

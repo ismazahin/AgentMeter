@@ -57,3 +57,15 @@ def test_emit_is_a_no_op_outside_a_job_and_never_raises(tmp_path):
     assert [e["msg"] for e in ev] == ["one"] and nxt == 1
     assert telemetry.read(tmp_path / "missing.jsonl", 5) == ([], 5)
     telemetry.emit("x", "unwritable", path=tmp_path / "no" / "dir" / "f.jsonl")   # swallowed
+
+
+def test_telemetry_stays_live_while_the_explanation_is_written(app):
+    """Results show at Done, then the explanation is written on the GPU: the panel keeps polling."""
+    c, mgr = app
+    job = mgr.create_job("csv_runs/cicids2017_sample", ["mock-a"], provider="mock")
+    mgr.wait(job["job_id"], timeout=180)
+    mgr._update(job["job_id"], explanation="writing")
+    r = c.get(f"/api/jobs/{job['job_id']}/telemetry").get_json()
+    assert r["status"] == "done" and r["explanation"] == "writing"
+    mgr._update(job["job_id"], explanation="ok")
+    assert c.get(f"/api/jobs/{job['job_id']}/telemetry").get_json()["explanation"] == "ok"

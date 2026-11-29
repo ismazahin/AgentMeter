@@ -35,13 +35,23 @@ function loadSessions() {
     var all = r.data.sessions || [];
     FLT_GPUS = []; all.forEach(function (s) { if (s.gpu && FLT_GPUS.indexOf(s.gpu) < 0) FLT_GPUS.push(s.gpu); }); FLT_GPUS.sort();
     gpuPill();
-    var rows = FLT_GPU ? all.filter(function (s) { return s.gpu === FLT_GPU; }) : all;
+    var rows = groupExperiments(FLT_GPU ? all.filter(function (s) { return s.gpu === FLT_GPU; }) : all);
     var any = st || it || qs || FLT_TAG || FLT_GPU || FLT_OWNER;
     box.innerHTML = rows.length ? sessionsTable(rows, "sessions-table", true)
       : '<div class="empty"><p>' + (any ? "No sessions match these filters." : "No sessions yet. Start one with New benchmark.") + '</p>' +
         (any ? "" : '<a class="btn primary" href="#/new">New benchmark</a>') + '</div>';
     box.querySelectorAll("[data-tag]").forEach(function (b) { b.addEventListener("click", function () { FLT_TAG = b.getAttribute("data-tag"); loadSessions(); }); });
     wireRowActions(box, rows);
+  });
+}
+// the runs of one experiment (model size x number of agents) are one row: it opens the comparison
+function groupExperiments(rows) {
+  var seen = {};
+  return rows.filter(function (s) {
+    var x = s.experiment;
+    if (!x || !x.id || (x.total || 1) < 2) return true;
+    if (seen[x.id]) { seen[x.id]._seen++; return false; }
+    seen[x.id] = s; s._seen = 1; return true;
   });
 }
 ["flt-status", "flt-input"].forEach(function (id) { $(id).addEventListener("change", loadSessions); });

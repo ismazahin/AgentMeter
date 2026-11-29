@@ -164,12 +164,13 @@ const txt = (p, sel) => p.$eval(sel, e => e.textContent).catch(() => '');
     await p.waitForSelector('#an-bench-go:not([disabled])', { timeout: 60000 });
     await p.fill('#an-tau-n', '0.3'); await p.dispatchEvent('#an-tau-n', 'change');
     await p.click('#an-bench-go');
-    await p.waitForFunction(() => /^#\/new\/models\?set=.*&ids=0\.3$/.test(location.hash), null, { timeout: 60000 });
+    await p.waitForFunction(() => /^#\/new\/models\?set=.*&ids=0\.3&from=/.test(location.hash), null, { timeout: 60000 });
     const set = decodeURIComponent((await p.evaluate(() => location.hash)).split('set=')[1].split('&')[0]);
     log(fs.existsSync(path.join(RESULTS, set, 'ids_scores.csv')) && !fs.existsSync(path.join(RESULTS, set, 'ids_flows_identity.csv')),
         `the set reached the GPU server with its IDS scores and without the addresses (${set})`);
     await p.waitForSelector('#svc-models input');
     log((await p.$eval('#svc-ids-tau', e => e.value)) === '0.3', 'model choice opens with the IDS gate at the page\'s threshold');
+    log((await p.getAttribute('#wiz-back', 'href')) === '#/new/prep/' + jobId, 'Back on models returns to Your data, not the upload');
     const box = (await p.$$('#svc-models input'))[0];
     if (!(await box.isChecked())) await box.check();
     await p.waitForFunction(() => !document.getElementById('svc-run').disabled, null, { timeout: 60000 });

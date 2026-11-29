@@ -64,6 +64,12 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.click('#xp-cells tbody tr:first-child a');
     await p.waitForSelector('#session-chips .chip');
     log(/Run \d of 6/.test(await p.textContent('#session-chips')), 'a run links back to its experiment');
+    await p.goto(BASE + '/app.html#/sessions');
+    await p.waitForSelector('#sessions-table');
+    log((await p.$$('#sessions-table .xp-chip')).length === 1 && /Experiment: 6 runs/.test(await p.textContent('#sessions-table')),
+        'the Sessions list shows the 6 runs as one experiment row');
+    log(/\/variants$/.test(await p.$eval('#sessions-table .xp-chip', e => e.closest('tr').querySelector('a[data-open]').getAttribute('href'))),
+        'the experiment row opens the comparison');
   } catch (e) {
     log(false, 'walk-through crashed: ' + e.message.split('\n')[0]);
   }

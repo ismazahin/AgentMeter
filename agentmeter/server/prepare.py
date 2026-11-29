@@ -136,7 +136,10 @@ def prepare_file(src: Path, *, source: dict[str, Any], results_root: Path, name:
     src = Path(src)
     if not src.is_file() or src.stat().st_size == 0:
         raise PrepareError("the input file is empty", "invalid_file", 400)
+    packed = src.stat().st_size
     src = gunzip_if_needed(src)                # the browser compresses uploads (gzip) before sending them
+    if src.stat().st_size != packed:           # the file's own size, and what was sent
+        source = {**source, "size_bytes": src.stat().st_size, "uploaded_bytes": packed}
     kind = ingest_run.detect_input_type(src)
     out_root = Path(results_root) / ("pcap_runs" if kind == "pcap" else "csv_runs")
     label = source.get("filename") or src.name
@@ -185,7 +188,9 @@ def gunzip_if_needed(src: Path) -> Path:
         if fh.read(2) != GZIP_MAGIC:
             return src
     cap = min(MAX_GUNZIP_BYTES, src.stat().st_size * MAX_GUNZIP_RATIO)
-    out = src.with_name(src.name[:-3] if src.name.endswith(".gz") else src.name + ".raw")
+    out_dir = src.parent / "unpacked"          # the same file name, so the prepared set names it as uploaded
+    out_dir.mkdir(exist_ok=True)
+    out = out_dir / (src.name[:-3] if src.name.endswith(".gz") else src.name)
     n = 0
     try:
         with gzip.open(src, "rb") as fin, open(out, "wb") as fout:

@@ -13,6 +13,27 @@ alerts, and the explanation is written before Done. Several pages still assume t
 | D2 | Experiment runs get **no SAW status** (Good/Degraded) against the 4-bit/4-agent study targets; the score is shown with "targets set for the standard pipeline". | An 8-bit or 10-agent run can never meet 4-bit targets. |
 | D3 | The 10-agent *decide* failures (40% not a label) are **reported as a finding** now; changing the decide prompt or budget waits until after the presentation (it changes the measurement, so a new prompt version). | Keeps today's runs comparable. |
 
+## Fit with experiment phases 2 and 3 (no work done twice)
+
+Phase 2 (cost prediction: fit time from tokens per model, precision and GPU; sliders; "Measure
+this") and phase 3 (identical extra RTX 3090s take cells from the queue) both read measured cells
+by their full identity. Three fixes are therefore built the way those phases need them:
+
+- **A1** is not a "drop experiment runs" filter. It adds one helper, `measuredCells(sessions)`,
+  that keys every finished run by (model, GPU, precision, agents, prepared set). The planner,
+  projected cost and the estimate pick the standard cell from it now; phase 2's predictor fits on
+  all of its cells; "reuse a measured cell" (deferred) looks cells up in it.
+- **A7** stores each run's effective settings (per-agent budgets, precision, agents) in the
+  session. Phase 2 needs exactly these as model inputs.
+- **B5** stores the experiment and variant on the control plane's session row when the job is
+  created, not when it finishes. Phase 3 has the control plane hand out cells, so it creates these
+  rows itself and keeps the same fields.
+- **B1**'s experiment card has a slot for "predicted" next to "measured", filled in phase 2.
+
+The rest (A2 to A6, B2 to B4, B6, all of phase C) is independent of phases 2 and 3: phase 3 runs
+the same GPU server on each machine (its restart and stop fixes carry over), and identical GPUs
+share a GPU label, so the Leaderboard setups already merge them.
+
 ## Phase A: wrong numbers and broken behaviour (before Friday)
 
 | # | Where | Problem | Fix |

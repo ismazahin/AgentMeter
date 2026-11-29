@@ -25,7 +25,7 @@ def test_every_pipeline_size_ends_with_a_label_and_a_verdict(n):
     out = Pipeline(cfg, MockProvider(cfg)).run("s1", FLOW)
     assert out["predicted_class"] == "Brute Force" and out["verdict"]["mitre_technique"].startswith("T1110")
     assert all(out.get(a) for a in ladder(n)) and len(ladder(n)) == n
-    pl = {"agents": ladder(n), "prompt_version": "triage-2"}
+    pl = {"agents": ladder(n), "prompt_version": "triage-3"}
     assert label_agent(pl) and verdict_agent(pl)
 
 
@@ -42,8 +42,10 @@ def test_every_agent_reads_all_earlier_outputs():
     assert "Earlier agents" not in seen[0]
     last = seen[-1]
     assert all(f"[{a.capitalize()}]" in last for a in ladder(6)[:-1])
+    assert "Raw features" not in last and "Raw features" in seen[ladder(6).index("decide")]   # act: history only
+    assert "Raw features" not in seen[1]                                                       # enrich: history only
     assert handoffs(ladder(4))["act"] == ["perceive", "reason", "decide"]
-    assert describe({"agents": ladder(4), "prompt_version": "triage-2"})[3]["reads"] == ["perceive", "reason", "decide"]
+    assert describe({"agents": ladder(4), "prompt_version": "triage-3"})[3]["reads"] == ["perceive", "reason", "decide"]
     assert describe({"agents": ladder(4), "prompt_version": "triage-1"})[3]["reads"] == ["reason"]
     assert set(ROLE_KIND) >= {a for v in LADDERS.values() for a in v}
 
@@ -99,6 +101,8 @@ def test_one_request_runs_the_whole_grid_and_stop_ends_it(env):  # noqa: F811
     for i in ids:
         mgr.wait(i, timeout=60)
     assert {mgr.get(i)["status"] for i in ids[1:]} == {"stopped"}
+    from agentmeter.run.runner import clear_stop
+    clear_stop()                                  # the runner's stop flag is process-wide: never leak it into later tests
 
 
 def test_too_many_runs_and_bad_sizes_are_refused(env):  # noqa: F811

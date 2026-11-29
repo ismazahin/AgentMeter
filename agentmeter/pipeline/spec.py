@@ -16,10 +16,12 @@ DEFAULT_AGENTS = ["perceive", "reason", "decide", "act"]
 
 def describe(pipeline_cfg: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
     """The agents of a config's pipeline section, in order, each with kind, title and reads
-    (every earlier agent since prompt version triage-2; the first version's fixed hand-offs before)."""
-    from .agents import HANDOFFS_V1
+    (every earlier agent since prompt version triage-2; the first version's fixed hand-offs before).
+    features: whether the agent reads the flow's features (since triage-3: the first and the label agent)."""
+    from .agents import HANDOFFS_V1, gets_features
     pipeline_cfg = pipeline_cfg or {}
     v1 = pipeline_cfg.get("prompt_version") in (None, "triage-1")
+    all_features = pipeline_cfg.get("prompt_version") in (None, "triage-1", "triage-2")
     names = list(pipeline_cfg.get("agents") or DEFAULT_AGENTS)
     custom = pipeline_cfg.get("custom") or {}          # only in sessions recorded before the removal
     out = []
@@ -32,7 +34,7 @@ def describe(pipeline_cfg: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
         else:
             out.append({"name": n, "title": n.capitalize(), "kind": BUILTIN_KIND.get(n, "text"), "builtin": True,
                         "reads": ([r for r in HANDOFFS_V1.get(n, []) if r in names[:i]] if v1 else list(names[:i])),
-                        "features": True})
+                        "features": all_features or gets_features(n, names)})
     return out
 
 

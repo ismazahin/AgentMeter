@@ -1,6 +1,6 @@
 # Upload flow and analysis speed (design, short)
 
-Status: approved by the owner 2026-11-29, for the presentation on Friday 4 December.
+Status: approved by the owner 2026-11-29 (field label: "Alerts to triage"), for the presentation on Friday 4 December.
 
 ## Why
 Users hit three upload problems: too few flows reach the LLM after the IDS filters them, the upload

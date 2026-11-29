@@ -26,7 +26,9 @@ from .triage import priority_of, severity_of, severity_table, triage_table
 # "triage-1": the agents are described as a network traffic triage pipeline.
 # "triage-2": every agent reads the flow's features and the outputs of all earlier agents; the
 #             ladder of pipeline sizes (1 to 10 agents).
-PROMPT_VERSION = "triage-2"
+# "triage-3": every agent reads the outputs of all earlier agents; only the first agent and the
+#             one that gives the label also read the flow's features.
+PROMPT_VERSION = "triage-3"
 
 # System prompts define each agent's role. The mock keys off the role word;
 # the real HF model is steered by them too. "Be concise" bounds the free-text
@@ -197,6 +199,12 @@ def _history(state: dict, order: list[str], name: str) -> str:
     return "\n\n".join(out)
 
 
+def gets_features(name: str, order: list[str]) -> bool:
+    """Only the first agent and the agent that gives the label read the flow's features; every other
+    agent works from the earlier agents' outputs (prompt version triage-3)."""
+    return (not order or name == order[0] or name not in order) or ROLE_KIND.get(name) in ("label", "both")
+
+
 def _user_prompt(name: str, state: dict, order: list[str], config: Config) -> str:
     kind = ROLE_KIND.get(name, "text")
     hist = _history(state, order, name)
@@ -208,7 +216,8 @@ def _user_prompt(name: str, state: dict, order: list[str], config: Config) -> st
         parts.append(f"Chosen class: {state.get('predicted_class', 'Unparseable')}")
     if hist:
         parts.append(f"Earlier agents:\n{hist}")
-    parts.append(f"Raw features:\n{state['feature_prompt']}" if hist or kind != "text" else state["feature_prompt"])
+    if gets_features(name, order):
+        parts.append(f"Raw features:\n{state['feature_prompt']}" if hist or kind != "text" else state["feature_prompt"])
     if kind == "label":
         parts.append("Your entire answer must be exactly one label from the list above.")
     elif kind == "verdict":
@@ -240,7 +249,7 @@ def make_agent(name: str) -> Callable[[dict, ModelProvider, Config], dict]:
         user = _user_prompt(name, state, order, config)
         res = provider.generate(user, system=system, max_new_tokens=_max_tokens(config, name))
         update: dict = {name: res.text, "_last_result": res,
-                        "_parts": {"system": system, "features": state["feature_prompt"],
+                        "_parts": {"system": system, "features": state["feature_prompt"] if gets_features(name, order) else "",
                                    "handoff": _history(state, order, name)}}
         if kind == "label":
             update["predicted_class"] = normalize_class(res.text, classes)

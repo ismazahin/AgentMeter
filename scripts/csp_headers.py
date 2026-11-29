@@ -62,6 +62,9 @@ def headers() -> str:
             "# edit that script (or re-run it after changing an inline script), not this file.\n"
             "/config.json\n  Cache-Control: no-store\n"
             "/*\n"
+            # a deploy shows at once on the custom domain too: browsers and Cloudflare's cache on
+            # agentmeter.win check for a newer file every time (cheap: unchanged files answer 304)
+            "  Cache-Control: no-cache\n"
             "  X-Content-Type-Options: nosniff\n"
             "  Referrer-Policy: strict-origin-when-cross-origin\n"
             "  X-Frame-Options: SAMEORIGIN\n"

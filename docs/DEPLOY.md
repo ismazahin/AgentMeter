@@ -558,6 +558,22 @@ What changes, and how the app reports it:
 Settings (in the base config, `model.vllm`): `gpu_memory_utilization` (0.1-0.95),
 `max_model_len` (default 8192), `enforce_eager` (default true), `seed`.
 
+### vLLM for the written explanation
+
+The session explainer (`configs/explainer.yaml`) runs on vLLM when it can: every request of a
+step goes in one batched call (all sections, then all reading paragraphs, then all answer
+patterns), with the same checks on every sentence. vLLM pins its own torch, so it lives in its
+own environment and never touches the benchmark's:
+
+```bash
+bash scripts/install_vllm_explainer.sh        # /workspace/vllm-venv; scripts/vast_up.sh runs it in the background
+```
+
+Until that environment is ready (`/workspace/vllm-venv/.ready`), or if vLLM fails, the same model
+runs on transformers, one request at a time. `VLLM_EXPLAINER=0` skips the install;
+`AGENTMETER_VLLM_VENV` / `AGENTMETER_VLLM_PYTHON` point elsewhere. The log is
+`agentmeter-logs/vllm_install.log`; `explanation.json` records the engine that wrote it.
+
 ## Checklist before going public
 - [ ] Served over **HTTPS** (tunnel), never plain http; `ALLOW_HTTP_BACKEND` is not set in the Supabase secrets.
 - [ ] `AGENTMETER_TEST_ALLOW_LOOPBACK_URLS` is **not** set.

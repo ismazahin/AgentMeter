@@ -109,9 +109,10 @@ def startup_models(total_vram_gb: Optional[float], cfg: Optional[dict] = None) -
     cfg = cfg or load_config()
     if not cfg.get("enabled"):
         return []
-    return [m["id"] for m in cfg.get("models") or []
-            if m.get("id") and (total_vram_gb is None or total_vram_gb - 1 >= float(m.get("min_free_vram_gb") or 0))
-            and _fits_gpu(m, total_vram_gb)]
+    ids = [m["id"] for m in cfg.get("models") or []
+           if m.get("id") and (total_vram_gb is None or total_vram_gb - 1 >= float(m.get("min_free_vram_gb") or 0))
+           and _fits_gpu(m, total_vram_gb)]
+    return list(dict.fromkeys(ids))          # one model may be listed for two engines
 
 
 def _fits_gpu(m: dict, total_vram_gb: Optional[float]) -> bool:
@@ -540,12 +541,14 @@ def card_messages(cards: dict[str, dict], digest: dict, retry: Optional[dict] = 
 
 
 def orchestrate_cards(ask: Callable[..., str], plan_cards: dict, digest: dict,
-                      out: Optional[dict] = None, saved: Optional[Callable[[], None]] = None) -> dict:
+                      out: Optional[dict] = None, saved: Optional[Callable[[], None]] = None,
+                      run_round: Optional[Callable] = None) -> dict:
     """The report's reading paragraphs: a few sections per request, every sentence checked against
     its facts; sections that fail are asked once more together, then left to the standard text.
     The "why each model" part goes first: it is what a reader of the report needs most. `out` is
     filled in place and `saved()` is called after every request, so a time limit keeps what is done."""
     out = out if out is not None else {}
+    run_round = run_round or _one_by_one(ask, saved)
     out.update({"cards": {}, "why": {}, "dropped": {}, "facts": {}, "design": plan_cards.get("design") or {}})
     for group in ("why", "cards"):
         items = plan_cards.get(group) or {}
@@ -553,44 +556,58 @@ def orchestrate_cards(ask: Callable[..., str], plan_cards: dict, digest: dict,
             for f in v["facts"]:
                 out["facts"][f["id"]] = {"text": f["text"], "kind": f["kind"]}
         keys = list(items)
-        batches = [keys[i:i + CARDS_PER_REQUEST] for i in range(0, len(keys), CARDS_PER_REQUEST)]
+        batches = [{"todo": {k: items[k] for k in keys[i:i + CARDS_PER_REQUEST]}, "retry": None}
+                   for i in range(0, len(keys), CARDS_PER_REQUEST)]
         openings: set[str] = set()
-        for batch in batches:
-            todo, retry = {k: items[k] for k in batch}, None
-            for _attempt in (1, 2):
-                if not todo:
-                    break
-                try:
-                    got = _json_reply(ask(card_messages(todo, digest, retry), "cards"))
-                    reply = (got or {}).get("cards") if isinstance(got, dict) else None
-                except ValueError as e:
-                    reply, retry = None, {"all": str(e) + ", reply with the JSON object only"}
-                    continue
-                retry = {}
-                for k in list(todo):
-                    by_id = {f["id"]: f for f in todo[k]["facts"]}
-                    kept, bad = [], []
-                    for s in (reply or {}).get(k) or []:
-                        text, uses = str((s or {}).get("text") or "").strip(), [str(u) for u in (s or {}).get("uses") or []]
-                        why = check_card_sentence(text, uses, by_id, digest)
-                        (bad if why else kept).append({"text": text, "uses": uses, **({"why": why} if why else {})})
-                    opening = " ".join(kept[0]["text"].lower().split()[:4]) if kept else ""
-                    if len(kept) >= 2 and not bad and opening not in openings:
-                        for x in kept:
-                            x["likely"] = any(by_id[u].get("kind") == "design" for u in x["uses"])
-                        out[group][k] = {"text": " ".join(x["text"] for x in kept), "sentences": kept,
-                                         **({"model": items[k]["model"]} if items[k].get("model") else {}),
-                                         **({"question": items[k]["question"]} if items[k].get("question") else {})}
-                        openings.add(opening)
-                        del todo[k]
-                    else:
-                        retry[k] = [{"sentence": b["text"], "problem": b["why"]} for b in bad] or \
-                            [{"problem": "too few sentences" if len(kept) < 2 else "starts like another paragraph"}]
-                if saved:
-                    saved()
-            for k in todo:
-                out["dropped"][f"{group}.{k}"] = "; ".join(r.get("problem", "") for r in (retry or {}).get(k, []))[:300] or "no reply"
+
+        def judge(b, text):
+            try:
+                got = _json_reply(text)
+                reply = (got or {}).get("cards") if isinstance(got, dict) else None
+            except ValueError as e:
+                b["retry"] = {"all": str(e) + ", reply with the JSON object only"}
+                return
+            b["retry"] = {}
+            for k in list(b["todo"]):
+                by_id = {f["id"]: f for f in b["todo"][k]["facts"]}
+                kept, bad = [], []
+                for x in (reply or {}).get(k) or []:
+                    t, uses = str((x or {}).get("text") or "").strip(), [str(u) for u in (x or {}).get("uses") or []]
+                    why = check_card_sentence(t, uses, by_id, digest)
+                    (bad if why else kept).append({"text": t, "uses": uses, **({"why": why} if why else {})})
+                opening = " ".join(kept[0]["text"].lower().split()[:4]) if kept else ""
+                if len(kept) >= 2 and not bad and opening not in openings:
+                    for x in kept:
+                        x["likely"] = any(by_id[u].get("kind") == "design" for u in x["uses"])
+                    out[group][k] = {"text": " ".join(x["text"] for x in kept), "sentences": kept,
+                                     **({"model": items[k]["model"]} if items[k].get("model") else {}),
+                                     **({"question": items[k]["question"]} if items[k].get("question") else {})}
+                    openings.add(opening)
+                    del b["todo"][k]
+                else:
+                    b["retry"][k] = [{"sentence": x["text"], "problem": x["why"]} for x in bad] or \
+                        [{"problem": "too few sentences" if len(kept) < 2 else "starts like another paragraph"}]
+
+        for _attempt in (1, 2):              # every batch of the group at once, then the failed ones again
+            live = [b for b in batches if b["todo"]]
+            if not live:
+                break
+            run_round([(card_messages(b["todo"], digest, b["retry"]), "cards") for b in live],
+                      lambda i, text, _live=live: judge(_live[i], text))
+        for b in batches:
+            for k in b["todo"]:
+                out["dropped"][f"{group}.{k}"] = "; ".join(r.get("problem", "") for r in (b["retry"] or {}).get(k, []))[:300] or "no reply"
     return out
+
+
+def _one_by_one(ask: Callable[..., str], saved: Optional[Callable[[], None]] = None) -> Callable:
+    """run_round without batching: each request in turn, judged and saved as it comes back."""
+    def run_round(reqs, handle):
+        for i, (m, k) in enumerate(reqs):
+            handle(i, ask(m, k))
+            if saved:
+                saved()
+    return run_round
 
 
 # ---------------------------------------------------------------------------- requests
@@ -704,6 +721,25 @@ def orchestrate(gen: Callable[..., tuple[str, int, int]], statements: dict[str, 
         raws.append(text or "")
         return text or ""
 
+    def run_round(reqs, handle):
+        """Independent requests [(messages, kind)]; handle(i, reply) judges each one. With
+        gen.many (vLLM) they go in one batched call; otherwise one by one, saved after each."""
+        many = getattr(gen, "many", None)
+        if many is None or len(reqs) < 2:
+            for i, (m, k) in enumerate(reqs):
+                handle(i, ask(m, k))
+                saved()
+            return
+        if deadline is not None and time.time() > deadline - MIN_REQUEST_S:
+            raise OutOfTime()
+        outs = many([m for m, _ in reqs], [min(mx, REPLY_TOKENS.get(k, mx)) for _, k in reqs])
+        for i, (text, n_in, n_out) in enumerate(outs):
+            tokens["input"] += int(n_in or 0)
+            tokens["output"] += int(n_out or 0)
+            raws.append(text or "")
+            handle(i, text or "")
+        saved()
+
     sections: dict[str, str] = {}
     detail: dict[str, dict] = {}
     dropped: dict[str, str] = {}
@@ -733,64 +769,81 @@ def orchestrate(gen: Callable[..., tuple[str, int, int]], statements: dict[str, 
             save(result())
 
     seen: set[str] = set()
+    info, retry_of = {}, {}
+    for section in ORDER:
+        stmts = statements.get(section.replace("tab.", "")) if section.startswith("tab.") else statements.get(section)
+        if stmts:
+            info[section] = (stmts, {x["id"]: x for x in stmts}, SECTION_SPECS[section]["sentences"][0])
+            retry_of[section] = None
+
+    def judge(section, text):
+        """True when the section's reply passes; else its problems are kept for the second try."""
+        stmts, by_id, lo = info[section]
+        try:
+            got = _json_reply(text)
+            sents = got.get("sentences") if isinstance(got, dict) else got
+        except ValueError as e:
+            retry_of[section] = [{"problem": str(e) + ", reply with the JSON object only"}]
+            return False
+        kept, bad = [], []
+        for x in sents if isinstance(sents, list) else []:
+            t, uses = str((x or {}).get("text") or "").strip(), [str(u) for u in (x or {}).get("uses") or []]
+            why = check_sentence(t, uses, by_id, digest)
+            if not why and section != "summary" and _norm_sentence(t) in seen:
+                why = "repeats a sentence of another section"
+            (bad if why else kept).append({"text": t, "uses": uses, **({"why": why} if why else {})})
+        first_ok = bool(kept) and (not section.startswith("tab.") or (sents and kept[0]["text"] == str((sents[0] or {}).get("text") or "").strip()
+                                                                       and len(kept[0]["text"].split()) >= 6))
+        if len(kept) >= lo and first_ok:
+            sections.update(_assemble(section, kept))
+            detail[section] = {"sentences": kept, "dropped": bad}
+            seen.update(_norm_sentence(x["text"]) for x in kept)
+            return True
+        retry_of[section] = [{"sentence": b["text"], "problem": b["why"]} for b in bad] or [{"problem": "too few sentences"}]
+        return False
+
     try:
-        for section in ORDER:
-            stmts = statements.get(section.replace("tab.", "")) if section.startswith("tab.") else statements.get(section)
-            if not stmts:
-                continue
-            by_id = {s["id"]: s for s in stmts}
-            lo, _hi = SECTION_SPECS[section]["sentences"]
-            retry, res = None, None
-            for attempt in (1, 2):
-                try:
-                    got = _json_reply(ask(section_messages(section, stmts, digest, retry), "section"))
-                    sents = got.get("sentences") if isinstance(got, dict) else got
-                except ValueError as e:
-                    sents, retry = [], [{"problem": str(e) + ", reply with the JSON object only"}]
-                    continue
-                kept, bad = [], []
-                for s in sents if isinstance(sents, list) else []:
-                    text, uses = str((s or {}).get("text") or "").strip(), [str(u) for u in (s or {}).get("uses") or []]
-                    why = check_sentence(text, uses, by_id, digest)
-                    if not why and section != "summary" and _norm_sentence(text) in seen:
-                        why = "repeats a sentence of another section"
-                    (bad if why else kept).append({"text": text, "uses": uses, **({"why": why} if why else {})})
-                first_ok = bool(kept) and (not section.startswith("tab.") or (sents and kept[0]["text"] == str((sents[0] or {}).get("text") or "").strip()
-                                                                               and len(kept[0]["text"].split()) >= 6))
-                if len(kept) >= lo and first_ok:
-                    res = (kept, bad)
-                    break
-                retry = [{"sentence": b["text"], "problem": b["why"]} for b in bad] or [{"problem": "too few sentences"}]
-            if res is None:
-                dropped[section] = "no version passed the checks: " + "; ".join(r.get("problem", "") for r in (retry or []))[:300]
-            else:
-                kept, bad = res
-                sections.update(_assemble(section, kept))
-                detail[section] = {"sentences": kept, "dropped": bad}
-                seen.update(_norm_sentence(x["text"]) for x in kept)
-            saved()
+        pending = list(info)
+        for _attempt in (1, 2):              # every section (at once on vLLM), then the failed ones again
+            if not pending:
+                break
+            failed: list[str] = []
+            run_round([(section_messages(x, info[x][0], digest, retry_of[x]), "section") for x in pending],
+                      lambda i, text, _p=pending: None if judge(_p[i], text) else failed.append(_p[i]))
+            pending = failed
+        for x in pending:
+            dropped[x] = "no version passed the checks: " + "; ".join(r.get("problem", "") for r in (retry_of[x] or []))[:300]
+        saved()
 
         if cards:
-            orchestrate_cards(ask, cards, digest, out=report, saved=saved)
+            orchestrate_cards(ask, cards, digest, out=report, saved=saved, run_round=run_round)
 
-        for g in groups:
-            why = None
-            for attempt in (1, 2):
+        live = [{"g": g, "why": None, "done": False} for g in groups]
+        for _attempt in (1, 2):
+            todo = [x for x in live if not x["done"]]
+            if not todo:
+                break
+            def judge_pattern(i, text, _todo=todo):
+                x = _todo[i]
                 try:
-                    got = _json_reply(ask(pattern_messages(g, cfg, why), "pattern"))
+                    got = _json_reply(text)
                 except ValueError as e:
-                    why = str(e)
-                    continue
+                    x["why"] = str(e)
+                    return
                 if isinstance(got, dict) and not str(got.get("pattern") or "").strip():
-                    why = "no pattern fits"
-                    break
-                kept, why = check_pattern(got, g)
+                    x["why"], x["done"] = "no pattern fits", True
+                    return
+                kept, x["why"] = check_pattern(got, x["g"])
                 if kept:
                     patterns.append(kept)
-                    break
-            if not any(p["group"] == g.get("id") for p in patterns):
-                patterns_dropped.append({"group": g.get("id"), "describe": g.get("describe"), "why": why})
-            saved()
+                    x["done"] = True
+            run_round([(pattern_messages(x["g"], cfg, x["why"]), "pattern") for x in todo], judge_pattern)
+        order = {g.get("id"): i for i, g in enumerate(groups)}
+        patterns.sort(key=lambda p: order.get(p.get("group"), 0))
+        for x in live:
+            if not any(p["group"] == x["g"].get("id") for p in patterns):
+                patterns_dropped.append({"group": x["g"].get("id"), "describe": x["g"].get("describe"), "why": x["why"]})
+        saved()
     except OutOfTime:
         state["out_of_time"] = True
     out = result()
@@ -851,13 +904,20 @@ def _load_generator(spec: dict) -> tuple[Callable, float]:
     kw_chat = {"reasoning_effort": spec["reasoning"]} if spec.get("reasoning") else {}
     if spec["engine"] == "vllm":
         from vllm import LLM, SamplingParams
-        llm = LLM(model=mid, gpu_memory_utilization=0.85, max_model_len=16384)
-        sp = SamplingParams(max_tokens=mx, temperature=0.3)
+        v = spec.get("vllm") or {}
+        llm = LLM(model=mid, gpu_memory_utilization=float(v.get("gpu_memory_utilization", 0.88)),
+                  max_model_len=int(v.get("max_model_len", 16384)), enforce_eager=bool(v.get("enforce_eager", False)))
+        extra = {"chat_template_kwargs": kw_chat} if kw_chat else {}
+
+        def many(batch, caps):
+            """Every request of a step in one call: vLLM runs them together on the GPU."""
+            sps = [SamplingParams(max_tokens=int(c or mx), temperature=0.3) for c in caps]
+            rs = llm.chat(batch, sps, use_tqdm=False, **extra)
+            return [(r.outputs[0].text, len(r.prompt_token_ids or []), len(r.outputs[0].token_ids)) for r in rs]
 
         def gen(msgs, cap=None):
-            sp.max_tokens = int(cap or mx)
-            r = llm.chat(msgs, sp, **({"chat_template_kwargs": kw_chat} if kw_chat else {}))
-            return r[0].outputs[0].text, len(r[0].prompt_token_ids or []), len(r[0].outputs[0].token_ids)
+            return many([msgs], [cap])[0]
+        gen.many = many
         return gen, round(time.time() - t0, 1)
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -939,11 +999,17 @@ def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = N
         spec_p, out_p = Path(td) / "in.json", Path(td) / "out.json"
         spec_p.write_text(json.dumps({"engine": mspec.get("engine", "hf"), "model": mspec["id"],
                                       "reasoning": mspec.get("reasoning"), "max_new_tokens": int(cfg["max_new_tokens"]),
+                                      "vllm": mspec.get("vllm") or {},
                                       "deadline": deadline, "plan": plan}, ensure_ascii=False), encoding="utf-8")
         env = dict(os.environ, HF_HUB_OFFLINE=os.environ.get("HF_HUB_OFFLINE", "1"),
                    # reuse memory PyTorch reserved in pieces (a long prompt's attention needs one block)
                    PYTORCH_CUDA_ALLOC_CONF=os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"))
-        p = subprocess.Popen([sys.executable, "-m", "agentmeter.session.explain", "--worker", str(spec_p), str(out_p)],
+        cmd = ([vllm_python(), str(ROOT / "scripts" / "explain_worker.py")] if mspec.get("engine") == "vllm"
+               else [sys.executable, "-m", "agentmeter.session.explain"])
+        if mspec.get("engine") == "vllm":        # its own environment: nothing of the benchmark's on its path
+            for k in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
+                env.pop(k, None)
+        p = subprocess.Popen(cmd + ["--worker", str(spec_p), str(out_p)],
                              cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         _CHILD["p"] = p
         try:
@@ -1012,9 +1078,26 @@ def _free_vram_gb() -> Optional[float]:
 MIN_TRANSFORMERS = (4, 56)        # gpt-oss needs 4.55, Apertus 4.56
 
 
+VLLM_VENV_DEFAULT = "/workspace/vllm-venv"
+
+
+def vllm_python() -> str:
+    """The Python of the explainer's own vLLM environment (vLLM pins its own torch, so it never
+    shares the benchmark's environment). AGENTMETER_VLLM_PYTHON overrides it."""
+    return os.environ.get("AGENTMETER_VLLM_PYTHON") or \
+        str(Path(os.environ.get("AGENTMETER_VLLM_VENV", VLLM_VENV_DEFAULT)) / "bin" / "python")
+
+
 def _engine_problem(engine: str) -> Optional[str]:
     """Why the engine cannot run the explainer on this machine, or None."""
     from importlib.metadata import PackageNotFoundError, version
+    if engine == "vllm":
+        py = Path(vllm_python())
+        if not py.is_file():
+            return "vLLM is not installed for the explainer (scripts/install_vllm_explainer.sh)"
+        if not (py.parent.parent / ".ready").is_file() and not os.environ.get("AGENTMETER_VLLM_PYTHON"):
+            return "vLLM for the explainer is still being installed"
+        return None
     pkg = "vllm" if engine == "vllm" else "transformers"
     try:
         v = version(pkg)

@@ -6,8 +6,18 @@ enabled: true
 # Tried in order among those whose memory need fits the GPU; a model that fails gives way to the next.
 # Trial on an RTX 3090 (2026-11-11, transformers 5.22): Apertus-8B wrote the explanations;
 # gpt-oss-20b loaded but could not run there (MXFP4 experts left on the CPU), so it comes second.
+# vLLM first: it runs a step's requests together (all sections at once, then all paragraphs, then
+# all answer patterns), in its own environment (scripts/install_vllm_explainer.sh). Until that is
+# installed, or if it fails, the same model runs on transformers, one request at a time.
 models:
-  - id: swiss-ai/Apertus-8B-Instruct-2509   # Apache 2.0; plain transformers, no custom code
+  - id: swiss-ai/Apertus-8B-Instruct-2509   # Apache 2.0
+    engine: vllm
+    min_free_vram_gb: 20             # bf16 weights plus vLLM's cache (gpu_memory_utilization of the card)
+    vllm:
+      gpu_memory_utilization: 0.88
+      max_model_len: 16384
+      enforce_eager: false           # true starts about a minute sooner but generates more slowly
+  - id: swiss-ai/Apertus-8B-Instruct-2509   # the same model on plain transformers, no custom code
     engine: hf
     min_free_vram_gb: 18             # bf16 weights
   - id: openai/gpt-oss-20b          # Apache 2.0; mixture of experts, about 3.6B active per token

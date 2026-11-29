@@ -319,7 +319,10 @@ def test_explainer_models_downloaded_at_rental_start():
     assert E.startup_models(24.0, cfg) == ["swiss-ai/Apertus-8B-Instruct-2509"]
     assert E.startup_models(80.0, cfg) == ["swiss-ai/Apertus-8B-Instruct-2509", "openai/gpt-oss-20b"]
     assert E.startup_models(12.0, cfg) == []
-    assert [m["id"] for m in E._fitting_models(cfg, 23.0, 24.0)] == ["swiss-ai/Apertus-8B-Instruct-2509"]
+    # vLLM first, the same model on transformers as its fallback; with less free memory only transformers
+    assert [(m["id"], m["engine"]) for m in E._fitting_models(cfg, 23.0, 24.0)] == \
+        [("swiss-ai/Apertus-8B-Instruct-2509", "vllm"), ("swiss-ai/Apertus-8B-Instruct-2509", "hf")]
+    assert [m["engine"] for m in E._fitting_models(cfg, 19.0, 24.0)] == ["hf"]
     assert "openai/gpt-oss-20b" not in Path(E.ROOT / "configs" / "model_catalog.yaml").read_text()
 
 
@@ -457,3 +460,66 @@ def test_a_stopped_explanation_tries_no_other_model(monkeypatch):
     out = E._try_models({"statements": {}, "groups": [], "digest": {}}, [{"id": "a"}, {"id": "b"}],
                         {"timeout_s": 1200, "max_new_tokens": 100}, None, False)
     assert tried == ["a"] and out["status"] == "stopped"
+    E._CHILD["stopped"] = False
+
+
+def test_vllm_runs_a_step_in_one_batched_call_with_the_same_result(sess):
+    """gen.many (vLLM): every section goes in one call, then the failed ones in one more; what is
+    kept is the same as one request at a time."""
+    _, d, st = sess
+    one = E.orchestrate(E._fake_gen(st, []), st, [], d, E.load_config())
+    fake, calls = E._fake_gen(st, []), []
+
+    def gen(msgs, cap=None):
+        raise AssertionError("a step of several requests must use gen.many")
+
+    def many(batch, caps):
+        calls.append(len(batch))
+        return [fake(m) for m in batch]
+    gen.many = many
+    out = E.orchestrate(gen, st, [], d, E.load_config())
+    assert out["sections"] == one["sections"] and out["dropped"] == one["dropped"]
+    assert calls[0] == sum(1 for x in E.ORDER if (st.get(x.replace("tab.", "")) if x.startswith("tab.") else st.get(x)))
+    assert len(calls) <= 2                            # all sections, then the retries together
+
+
+def test_the_vllm_engine_runs_in_its_own_python(tmp_path, monkeypatch):
+    """engine vllm: the explainer's own environment (never the benchmark's), ready only once installed."""
+    v = tmp_path / "venv"
+    monkeypatch.delenv("AGENTMETER_VLLM_PYTHON", raising=False)
+    monkeypatch.setenv("AGENTMETER_VLLM_VENV", str(v))
+    assert "not installed" in E._engine_problem("vllm")
+    (v / "bin").mkdir(parents=True)
+    (v / "bin" / "python").write_text("")
+    assert "being installed" in E._engine_problem("vllm")
+    (v / ".ready").write_text("")
+    assert E._engine_problem("vllm") is None
+    seen = {}
+
+    class P:
+        returncode = 0
+
+        def __init__(self, cmd, **kw):
+            seen["cmd"] = cmd
+            out = Path(cmd[-1])
+            out.write_text(json.dumps({"status": "ok", "sections": {"summary": "x"}}))
+
+        def communicate(self, timeout=None):
+            return "", ""
+    monkeypatch.setattr(E.subprocess, "Popen", P)
+    monkeypatch.setitem(E._CHILD, "stopped", False)
+    got = E._run_child({"id": "m", "engine": "vllm", "vllm": {"max_model_len": 8192}}, {}, {"timeout_s": 60, "max_new_tokens": 10})
+    assert got["status"] == "ok"
+    assert seen["cmd"][0] == str(v / "bin" / "python") and seen["cmd"][1].endswith("scripts/explain_worker.py")
+    E._run_child({"id": "m", "engine": "hf"}, {}, {"timeout_s": 60, "max_new_tokens": 10})
+    assert seen["cmd"][:3] == [E.sys.executable, "-m", "agentmeter.session.explain"]
+
+
+def test_the_worker_script_loads_only_the_session_code():
+    """scripts/explain_worker.py imports agentmeter/session without the package's dependencies."""
+    import subprocess
+    import sys
+    code = ("import runpy, sys; g = runpy.run_path('scripts/explain_worker.py', run_name='x'); "
+            "bad = [m for m in sys.modules if m.split('.')[0] in ('pandas', 'numpy', 'yaml', 'torch')]; print(bad)")
+    r = subprocess.run([sys.executable, "-S", "-c", code], cwd=str(E.ROOT), capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "[]", r.stderr

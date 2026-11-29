@@ -209,6 +209,14 @@ if [ -n "${AGENTMETER_CONTROL_PLANE_URL:-}" ] && [ -n "${AGENTMETER_BACKEND_SECR
 fi
 echo "PDF rebuild: $REBUILD"
 
+# --- vLLM for the written explanation (its own environment; transformers until it is ready) ---
+VLLM="off (VLLM_EXPLAINER=0)"
+if [ "${VLLM_EXPLAINER:-1}" != "0" ]; then
+  nohup nice -n 19 bash scripts/install_vllm_explainer.sh > "$LOGS/vllm_install.log" 2>&1 &
+  VLLM="installing in the background (log $LOGS/vllm_install.log); explanations use transformers until it is ready"
+fi
+echo "vLLM explainer: $VLLM"
+
 cat <<EOF
 
 ============================================================================

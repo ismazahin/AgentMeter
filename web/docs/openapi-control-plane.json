@@ -2352,7 +2352,7 @@
       }
      }
     },
-    "description": "Needs the preparation service on the GPU machine online. Files up to CLOUD_PREP_MAX_MB (50); links are downloaded by the service.",
+    "description": "Needs the preparation service on the GPU machine online. Each part up to CLOUD_PREP_MAX_MB (50), up to 20 parts (upload_urls, one per part; the browser compresses the file first); links are downloaded by the service.",
     "requestBody": {
      "required": true,
      "content": {
@@ -2365,6 +2365,10 @@
          },
          "size_bytes": {
           "type": "integer"
+         },
+         "parts": {
+          "type": "integer",
+          "description": "integer (1 to 20; a file above one Storage object)"
          },
          "url": {
           "type": "string"

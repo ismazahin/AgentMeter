@@ -5,7 +5,8 @@
 // machine is free. The web app never talks to the service: the control plane holds every key and
 // hands out single-use Storage URLs; the service signs everything with CLOUD_PREP_SECRET.
 //
-//   POST /api/prep/jobs               {filename, size} | {url}, max_flows, other_attack, limits
+//   POST /api/prep/jobs               {filename, size, parts?} | {url}, max_flows, other_attack, limits
+//                                     (a file above one Storage object comes in `parts`: upload_urls)
 //                                     -> {job_id, upload_url?}  (a file is PUT there, then /start)
 //   POST /api/prep/jobs/:id/start     the upload is in Storage -> waiting
 //   POST /api/prep/jobs/:id/cancel    the owner, while uploading or waiting
@@ -63,6 +64,16 @@ interface Row {
 }
 
 const inputKey = (r: Pick<Row, "id" | "filename">) => `prep/${r.id}/input/${r.filename}`;
+// A file larger than one Storage object (50 MB on the free plan) is uploaded in parts:
+// <input>.part0, .part1, … The preparation service downloads them in order and joins them.
+const MAX_PARTS = 20;
+function partsOf(r: Pick<Row, "options_json">): number {
+  try { return Math.max(1, Math.min(MAX_PARTS, Number(JSON.parse(r.options_json || "{}").parts) || 1)); } catch { return 1; }
+}
+const inputKeys = (r: Pick<Row, "id" | "filename" | "options_json">): string[] => {
+  const n = partsOf(r);
+  return n === 1 ? [inputKey(r)] : Array.from({ length: n }, (_, i) => `${inputKey(r)}.part${i}`);
+};
 const outKey = (id: string, name: string) => `prep/${id}/out/${name}`;
 
 /** The largest upload: the admin's upload limit, and one Storage file (50 MB on the free plan). */
@@ -204,7 +215,7 @@ async function housekeeping(env: Env): Promise<void> {
     .bind(old, old).all<Row>();
   for (const r of gone.results) {
     const files = JSON.parse(r.files_json || "[]") as string[];
-    await env.STORE.delete([...(r.source_kind === "file" && r.filename ? [inputKey(r)] : []), ...files.map((f) => outKey(r.id, f))]).catch(() => {});
+    await env.STORE.delete([...(r.source_kind === "file" && r.filename ? inputKeys(r) : []), ...files.map((f) => outKey(r.id, f))]).catch(() => {});
     await env.DB.prepare("UPDATE prep_jobs SET status='expired', files_json='[]', message=?, updated_at=? WHERE id=?")
       .bind(`not benchmarked within ${EXPIRE_DAYS} days: deleted`, t, r.id).run();
   }
@@ -273,7 +284,7 @@ async function finishFailed(env: Env, r: Row, error: string, code: string) {
   const t = nowIso();
   await env.DB.prepare("UPDATE prep_jobs SET status='failed', error=?, error_code=?, updated_at=?, finished_at=? WHERE id=? AND status IN ('uploading','waiting','running')")
     .bind(error.slice(0, 600), code.slice(0, 64), t, t, r.id).run();
-  if (r.source_kind === "file" && r.filename) await env.STORE.delete([inputKey(r)]).catch(() => {});
+  if (r.source_kind === "file" && r.filename) await env.STORE.delete(inputKeys(r)).catch(() => {});
 }
 
 function publicBase(env: Env): string {
@@ -294,9 +305,13 @@ async function jobBody(env: Env, r: Row): Promise<Record<string, unknown>> {
   }
   let source: Record<string, unknown>;
   if (r.source_kind === "file") {
-    const u = await env.STORE.signedDownloadUrl(inputKey(r), URL_GET_S);
-    if (!u) throw new Error("this storage cannot hand out download URLs");
-    source = { kind: "file", url: u };
+    const urls: string[] = [];
+    for (const k of inputKeys(r)) {
+      const u = await env.STORE.signedDownloadUrl(k, URL_GET_S);
+      if (!u) throw new Error("this storage cannot hand out download URLs");
+      urls.push(u);
+    }
+    source = { kind: "file", url: urls[0], ...(urls.length > 1 ? { urls } : {}) };
   } else source = { kind: "url", url: r.url };
   const reportPath = `/api/prep/jobs/${r.id}/events`;
   return {
@@ -340,15 +355,18 @@ export async function createPrepJob(req: Request, env: Env): Promise<Response> {
   } else {
     const filename = safeName(b.filename);
     const size = Number(b.size);
+    const parts = b.parts === undefined ? 1 : Number(b.parts);
     if (!Number.isInteger(size) || size < 1) fail(400, "bad_request", "size: the file's size in bytes");
-    if (size > maxBytes) fail(413, "too_large", `Uploads are limited to ${Math.round(maxBytes / 2 ** 20)} MB. Use Import from a link for a bigger file.`);
+    if (!Number.isInteger(parts) || parts < 1 || parts > MAX_PARTS) fail(400, "bad_request", `parts: 1 to ${MAX_PARTS}`);
+    if (size > maxBytes * parts || Math.ceil(size / maxBytes) > parts)
+      fail(413, "too_large", `Uploads are limited to ${MAX_PARTS} parts of ${Math.round(maxBytes / 2 ** 20)} MB. Use Import from a link for a bigger file.`);
     // Waiting files are kept in Storage: keep them inside the free plan's room (1 GB in all)
     const held = await env.DB.prepare(`SELECT COALESCE(SUM(size_bytes),0) AS n FROM prep_jobs WHERE source_kind='file' AND status IN ${UNFINISHED}`)
       .first<{ n: number }>();
     if ((held?.n || 0) + size > intVar(env.PREP_STORAGE_MAX_MB, 800) * 1024 * 1024)
       fail(507, "storage_full", "Too many uploads are waiting. Try again later.");
     row = { id, owner_id: a.user.id, status: "uploading", source_kind: "file", filename, url: null, size_bytes: size,
-            options_json: JSON.stringify({ max_flows: maxFlows, other_attack: !!b.other_attack, limits, max_bytes: maxBytes }),
+            options_json: JSON.stringify({ max_flows: maxFlows, other_attack: !!b.other_attack, limits, max_bytes: maxBytes * parts, parts }),
             phase: "uploading", message: null, log_json: "[]", set_name: null, files_json: null, error: null, error_code: null,
             created_at: t, updated_at: t, finished_at: null };
   }
@@ -361,17 +379,25 @@ export async function createPrepJob(req: Request, env: Env): Promise<Response> {
     await enqueue(env, id);
     return json({ job_id: id, status: "waiting" }, 201);
   }
-  const upload = await env.STORE.signedUploadUrl(inputKey(row));
-  if (!upload) fail(409, "cloud_prep_unavailable", "this storage cannot hand out upload URLs");
-  return json({ job_id: id, status: "uploading", upload_url: upload, max_bytes: maxBytes }, 201);
+  const uploads: string[] = [];
+  for (const k of inputKeys(row)) {
+    const u = await env.STORE.signedUploadUrl(k);
+    if (!u) fail(409, "cloud_prep_unavailable", "this storage cannot hand out upload URLs");
+    uploads.push(u!);
+  }
+  return json({ job_id: id, status: "uploading", upload_url: uploads[0], upload_urls: uploads, part_bytes: maxBytes, max_bytes: maxBytes }, 201);
 }
 
 /** POST /api/prep/jobs/:id/start — the file is in Storage: onto the waiting list. */
 export async function startPrepJob(req: Request, env: Env, id: string): Promise<Response> {
   const r = await mine(req, env, id);
   if (r.status !== "uploading") fail(409, "not_uploading", `this upload is ${r.status}`);
-  const size = await env.STORE.size(inputKey(r));
-  if (size === null) fail(409, "not_uploaded", "the file is not uploaded yet");
+  let size = 0;
+  for (const [i, k] of inputKeys(r).entries()) {
+    const n = await env.STORE.size(k);
+    if (n === null) fail(409, "not_uploaded", partsOf(r) > 1 ? `part ${i + 1} is not uploaded yet` : "the file is not uploaded yet");
+    size += n!;
+  }
   if (size !== r.size_bytes) fail(409, "size_mismatch", `storage holds ${size} bytes, expected ${r.size_bytes}`);
   await enqueue(env, id);
   return json({ job_id: id, status: "waiting" });
@@ -386,7 +412,7 @@ export async function cancelPrepJob(req: Request, env: Env, id: string): Promise
   const c = await env.DB.prepare("UPDATE prep_jobs SET status='cancelled', message='cancelled', updated_at=?, finished_at=? WHERE id=? AND status IN ('uploading','waiting')")
     .bind(t, t, id).run();
   if (!c.meta.changes) fail(409, "not_waiting", r.status === "running" ? "It is being prepared already, so it can no longer be cancelled." : `this upload is ${r.status}`);
-  if (r.source_kind === "file" && r.filename) await env.STORE.delete([inputKey(r)]).catch(() => {});
+  if (r.source_kind === "file" && r.filename) await env.STORE.delete(inputKeys(r)).catch(() => {});
   return json({ ok: true, status: "cancelled" });
 }
 
@@ -464,7 +490,7 @@ export async function prepEvents(req: Request, env: Env, id: string): Promise<Re
     const { sha, ids } = await analysisFacts(env, id, files);
     await env.DB.prepare("UPDATE prep_jobs SET status='done', phase='done', message=?, set_name=?, files_json=?, prepared_sha256=?, ids_json=?, updated_at=?, finished_at=? WHERE id=? AND status='running'")
       .bind(`prepared ${setName.split("/").pop()}`, setName, JSON.stringify(files), sha, ids, t, t, id).run();
-    if (r.source_kind === "file") await env.STORE.delete([inputKey(r)]).catch(() => {});
+    if (r.source_kind === "file") await env.STORE.delete(inputKeys(r)).catch(() => {});
     await tellOwner(env, r.owner_id, `AgentMeter: your data ${r.filename || r.url || ""} is prepared. Open New benchmark › Your uploads to choose the models.`);
     return json({ ok: true });
   }

@@ -87,7 +87,7 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
                     base_config: Optional[str] = None,
                     provider: Optional[str] = None,
                     ids: Any = None, precision: Optional[str] = None,
-                    agents: Optional[int] = None) -> dict[str, Any]:
+                    agents: Optional[int] = None, sample: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """Write session_scenarios.csv + session_config.yaml into run_dir and return
     what the session will do. Raises SessionError / InputContractError.
 
@@ -154,6 +154,11 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
         raise SessionError(f"the IDS flagged none of the {ids_info['n_flows_in']} flows at threshold "
                            f"{ids_info['threshold']:.3f}: there is nothing for the LLM agents to triage "
                            "(lower the threshold or select more flows)")
+    # the alerts the user chose after seeing the file: how many, and which attack classes
+    if sample:
+        scen, data["sample"] = pick_alerts(scen, sample, labelled=run.labels is not None)
+        if not len(scen):
+            raise SessionError("no alert of the chosen attack classes in this data")
     scen.to_csv(run_dir / SCENARIOS_CSV, index=False)
     if ids_info is not None:                       # the IDS that decided which flows were triaged
         data["ids"] = {**ids_info["model"], "threshold": ids_info["threshold"]}
@@ -212,14 +217,14 @@ def run_session(run_dir: str | Path, models: list[str], *, base_config: Optional
                 environment: Optional[dict[str, Any]] = None,
                 run_id: Optional[str] = None, ids: Any = None, precision: Optional[str] = None,
                 agents: Optional[int] = None, experiment: Optional[dict[str, Any]] = None,
-                explain: bool = True) -> dict[str, Any]:
+                explain: bool = True, sample: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """Prepare, execute (existing sequential runner), score, and write
     <run_dir>/session_results.json. Returns the results payload."""
     from ..run.runner import run_full
     from .scoring import score_session, write_results
 
     plan = prepare_session(run_dir, models, base_config=base_config, provider=provider, ids=ids,
-                           precision=precision, agents=agents)
+                           precision=precision, agents=agents, sample=sample)
     if plan.get("ids"):
         from .. import telemetry
         i = plan["ids"]
@@ -299,6 +304,30 @@ def run_session(run_dir: str | Path, models: list[str], *, base_config: Optional
                                  "skipped": "No explanation written (" + str(ex.get("reason") or "") + ").",
                                  "failed": "The explanation could not be written; the standard text is shown."}.get(ex.get("status"), "Explanation step finished."))
     return payload
+
+
+def pick_alerts(scen, sample: dict[str, Any], labelled: bool):
+    """(the alerts to triage, what was chosen): `classes` keeps only those reference labels
+    (labelled data), `n` keeps that many, taken in turn from each class so every class is
+    represented. Deterministic: the same alerts for the same choice, on every run."""
+    import hashlib
+
+    import pandas as pd
+    classes = [str(c) for c in sample.get("classes") or []]
+    if classes and labelled:
+        scen = scen[scen["label"].astype(str).isin(classes)]
+    key = scen["flow_id"].astype(str).map(lambda f: hashlib.sha256(("alerts:" + f).encode()).hexdigest())
+    scen = scen.assign(_k=key.to_numpy()).sort_values("_k")
+    n = int(sample.get("n") or 0)
+    if n and n < len(scen):
+        if labelled:
+            scen = scen.assign(_r=scen.groupby(scen["label"].astype(str)).cumcount()).sort_values(["_r", "_k"]).head(n)
+            scen = scen.drop(columns=["_r"])
+        else:
+            scen = scen.head(n)
+    scen = scen.drop(columns=["_k"]).sort_values("flow_id").reset_index(drop=True)
+    chosen = {"n": n or None, "classes": sorted(classes) if classes and labelled else None}
+    return scen, chosen
 
 
 def ops_settings() -> dict[str, Any]:

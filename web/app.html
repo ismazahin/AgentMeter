@@ -942,6 +942,8 @@
   .cmp-chips input { margin: 0; }
   .cmp-pipes { margin: 8px 0 0; padding-left: 18px; }
   .warn-text { color: var(--warn-text); }
+  .ok-t { color: var(--success); font-weight: 600; }
+  #svc-precheck { display: block; margin-top: 6px; }
   .xp-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
   .xp-legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; }
   .xp-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
@@ -1688,6 +1690,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
             <span class="muted small" id="svc-limits">Maximum upload 50 MB after compression (the file is compressed before it is sent).</span>
             <span class="drop-pick"><span class="btn" aria-hidden="true">Browse files</span> <span class="muted small">or drop a file here</span></span>
             <span class="drop-chosen" id="svc-file-name" hidden></span>
+            <span class="small" id="svc-precheck" role="status" hidden></span>
             <input type="file" id="svc-file" name="file" accept=".csv,.pcap,.pcapng" class="vh-input">
           </label>
         </div>
@@ -1702,9 +1705,9 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
         <p class="prep-where" id="svc-prep-where" hidden></p>
         <div class="row" id="wiz-options">
           <div class="field">
-            <label for="svc-max-flows">Alerts to triage</label>
-            <input type="number" id="svc-max-flows" name="max_flows" min="1" max="500" value="50" aria-describedby="svc-max-flows-hint">
-            <p class="small muted" id="svc-max-flows-hint" style="margin:4px 0 0">The IDS checks every flow in the file. This many of the flows it flags go to the LLM agents.</p>
+            <label for="svc-max-flows">Most alerts to prepare</label>
+            <input type="number" id="svc-max-flows" name="max_flows" min="1" max="500" value="200" aria-describedby="svc-max-flows-hint">
+            <p class="small muted" id="svc-max-flows-hint" style="margin:4px 0 0">The IDS checks every flow in the file and keeps up to this many of the flows it flags. You choose how many to triage, and which attack classes, on the next step.</p>
           </div>
         </div>
         <div class="row">
@@ -1729,6 +1732,15 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
         <div class="bar indet" id="wiz-data-bar" role="progressbar" aria-label="Data preparation"><span></span></div>
         <div id="wiz-data-error" class="notice error" role="alert" hidden></div>
         <div id="svc-summary"></div>
+        <div id="wiz-pick" class="pick" hidden>
+          <hr class="sep">
+          <h3 style="margin:0 0 6px">What to triage</h3>
+          <div class="field" style="margin:0 0 8px"><label for="pick-n">Alerts to triage</label>
+            <input type="number" id="pick-n" min="1" step="1"> <span class="small muted" id="pick-n-of"></span></div>
+          <p class="cmp-label" id="pick-cls-l">Attack classes</p>
+          <div class="cmp-chips" id="pick-cls" role="group" aria-labelledby="pick-cls-l"></div>
+          <p class="small muted" id="pick-line" aria-live="polite"></p>
+        </div>
       </div>
       <div class="card">
         <h2>Models</h2>

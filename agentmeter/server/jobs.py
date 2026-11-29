@@ -142,7 +142,8 @@ def run_benchmark_job(job: dict[str, Any]) -> str:
                 provider=job.get("provider"), fresh=False, environment=job.get("environment"),
                 run_id=job.get("run_id"), ids=job.get("ids"), precision=job.get("precision"),
                 agents=job.get("agents"), experiment=job.get("experiment"),
-                explain=False)          # the results are shown at once; the explanation follows (explain_after_done)
+                explain=False,          # the results are shown at once; the explanation follows (explain_after_done)
+                sample=job.get("sample"))
     # Sessions on one prepared set share its folder, and run_session always writes
     # <run_dir>/session_results.json: keep this session's own copy, so a later run on the same
     # flows never replaces these results (they are what this job reports, uploads and prints).

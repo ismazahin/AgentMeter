@@ -21,6 +21,9 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
   try {
     await p.goto(BASE + '/app.html#/new'); await p.waitForSelector('#svc-upload-form:not([hidden])');
     await p.setInputFiles('#svc-file', SAMPLE);
+    await p.waitForFunction(() => /CICFlowMeter flows/.test(document.getElementById('svc-precheck').textContent), null, { timeout: 10000 });
+    const pre = await p.textContent('#svc-precheck');
+    log(/CICFlowMeter flows/.test(pre) && /labels/.test(pre) && /about \d+ flows/.test(pre), 'the file is checked before upload: ' + pre.trim());
     await p.fill('#svc-max-flows', '8');
     await p.evaluate(() => { localStorage.setItem('agentmeter.prepWhere', 'server'); });
     await p.click('#svc-upload-btn');
@@ -29,6 +32,10 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.locator('#svc-models input').nth(0).check();
     await p.waitForFunction(() => /Ready/.test(document.querySelector('#wiz-data-chip').textContent), null, { timeout: 90000 });
     log(/Run benchmark/.test(await p.textContent('#svc-run')), 'a standard benchmark by default (4-bit, 4 agents)');
+    log(await p.isVisible('#wiz-pick') && (await p.$$('#pick-cls input')).length >= 2, 'what to triage: the number of alerts and the attack classes, after seeing the data');
+    await p.locator('#pick-cls input').first().uncheck();
+    log(/of the ticked classes/.test(await p.textContent('#pick-line')), 'unticking a class narrows the alerts: ' + await p.textContent('#pick-line'));
+    await p.locator('#pick-cls input').first().check();
     await p.click('#cmp-box summary');
     await p.check('#cmp-prec input[value="8bit"]');
     await p.check('#cmp-agents input[value="1"]'); await p.check('#cmp-agents input[value="10"]');

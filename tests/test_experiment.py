@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 import pytest
 
@@ -113,3 +114,19 @@ def test_too_many_runs_and_bad_sizes_are_refused(env):  # noqa: F811
     assert r.status_code == 400 and r.get_json()["code"] == "too_many_runs"
     r = c.post("/api/jobs", json={"run": run, "models": ["a"], "provider": "mock", "agents": [7]})
     assert r.status_code == 400 and r.get_json()["code"] == "bad_experiment"
+
+
+def test_alerts_chosen_after_seeing_the_file(env):  # noqa: F811
+    """The user picks how many alerts and which attack classes on the models step."""
+    c, mgr, _ = env
+    run = upload(c, SAMPLE_CSV, max_flows="30").get_json()["run"]
+    r = c.post("/api/jobs", json={"run": run, "models": ["a"], "provider": "mock", "alerts": {"n": 6, "classes": ["DoS Hulk", "Port Scanning"]}})
+    assert r.status_code == 202, r.get_json()
+    jid = r.get_json()["job_id"]
+    mgr.wait(jid, timeout=120)
+    res = c.get(f"/api/jobs/{jid}/result").get_json()
+    assert res["session"]["n_flows"] <= 6
+    import pandas as pd
+    scen = pd.read_csv(Path(mgr.get(jid)["run_dir"]) / "session_scenarios.csv")
+    assert set(scen["label"]) <= {"DoS Hulk", "Port Scanning"} and len(scen) == res["session"]["n_flows"]
+    assert c.post("/api/jobs", json={"run": run, "models": ["a"], "provider": "mock", "alerts": {"n": 0}}).status_code == 400

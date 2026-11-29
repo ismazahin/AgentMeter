@@ -245,6 +245,29 @@ describe("data preparation on the GPU machine", () => {
     expect(out.telegram[0].text).toMatch(/could not be prepared/);
   });
 
+  it("a file larger than one Storage object comes in parts, which the service joins", async () => {
+    spyOut();
+    await online();
+    E.CLOUD_PREP_MAX_MB = "1";
+    const u = await user();
+    const big = 2.5 * 1024 * 1024, enc = new TextEncoder();
+    expect((await api("/api/prep/jobs", { token: u.token, body: { filename: "big.csv", size: big, parts: 2, max_flows: 20, limits: LIMITS } })).status).toBe(413);
+    const r = await api("/api/prep/jobs", { token: u.token, body: { filename: "big.csv", size: big, parts: 3, max_flows: 20, limits: LIMITS } });
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(r.data.upload_urls).toHaveLength(3);
+    const part = (n: number) => enc.encode("x".repeat(n));
+    const sizes = [1024 * 1024, 1024 * 1024, big - 2 * 1024 * 1024];
+    for (const [i, url] of r.data.upload_urls.slice(0, 2).entries()) expect(await store().acceptUpload(url.split("/upload/")[1], part(sizes[i]), "application/gzip")).toBe(true);
+    const early = await api(`/api/prep/jobs/${r.data.job_id}/start`, { method: "POST", token: u.token });
+    expect(early.status).toBe(409);
+    expect(early.data.error).toMatch(/part 3/);
+    expect(await store().acceptUpload(r.data.upload_urls[2].split("/upload/")[1], part(sizes[2]), "application/gzip")).toBe(true);
+    expect((await api(`/api/prep/jobs/${r.data.job_id}/start`, { method: "POST", token: u.token })).data.status).toBe("waiting");
+    const job = await claim();
+    expect(job.source.urls).toHaveLength(3);
+    expect(job.max_bytes).toBe(3 * 1024 * 1024);
+  });
+
   it("needs the upload before it starts", async () => {
     spyOut();
     await online();

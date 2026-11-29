@@ -1237,7 +1237,7 @@ def memory_block(payload: dict[str, Any], mem_rows: dict[str, dict], label_of: d
 # identity (Compare / Leaderboard)
 # ---------------------------------------------------------------------------
 SETTINGS_KEYS = (("model", "provider"), ("model", "hf"), ("pipeline", "agents"), ("pipeline", "max_new_tokens"),
-                 ("classes",), ("dataset", "max_feature_chars"))
+                 ("classes",), ("dataset", "max_feature_chars"), ("sample",))
 
 
 from .prepared_hash import PREPARED_SET_HASH_VERSION, prepared_set_content_hash, prepared_set_sha256  # noqa: E402,F401

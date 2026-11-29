@@ -99,6 +99,21 @@ def check_benchmark_token(mgr: JobManager, tok: Optional[dict], run: Optional[st
                        "run_token_mismatch", 403)
 
 
+def clean_sample(v) -> Optional[dict]:
+    """{"n": alerts to triage, "classes": [reference labels]} chosen after seeing the file, or None."""
+    if not v:
+        return None
+    if not isinstance(v, dict):
+        raise JobError("'alerts' must be {n, classes}", "bad_request", 400)
+    n = v.get("n")
+    if n is not None and (not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 500):
+        raise JobError("alerts.n must be 1 to 500", "bad_request", 400)
+    cls = v.get("classes")
+    if cls is not None and (not isinstance(cls, list) or not all(isinstance(c, str) and 0 < len(c) <= 64 for c in cls) or len(cls) > 20):
+        raise JobError("alerts.classes must be a list of class names", "bad_request", 400)
+    return {"n": n, "classes": cls or None} if (n or cls) else None
+
+
 def won_t_fit(exp: dict, real: bool) -> set:
     """(model, precision) pairs that will not fit this GPU's memory, from each model's parameter
     count in its local config (unknown: assumed to fit, the benchmark reports it if not)."""
@@ -225,8 +240,10 @@ def register_jobs(app, get_manager: Callable[[], JobManager], provider: Optional
                         "skipped": [{"model": m, "precision": p, "reason": "does not fit this GPU's memory"}
                                     for m, p in sorted(skipped)]}
             jobs = []
+            sample = clean_sample(body.get("alerts"))
             for i, spec in enumerate(specs):
-                meta = {**runtoken.job_meta(), "precision": spec["precision"], "agents": spec["agents"]}
+                meta = {**runtoken.job_meta(), "precision": spec["precision"], "agents": spec["agents"],
+                        **({"sample": sample} if sample else {})}
                 if info:
                     meta["experiment"] = {**info, "index": i + 1}
                 jobs.append(mgr.create_job(run, spec["models"], provider=asked, base_config=cfg, environment=env,

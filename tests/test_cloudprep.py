@@ -313,3 +313,17 @@ def test_keepalive_is_a_signed_heartbeat_without_a_log_entry():
     headers, body = sent[0]
     assert json.loads(body) == {"keepalive": True}
     assert headers["X-AM-Signature"] == sign("s3cret", "POST", "/api/prep/jobs/j1/events", headers["X-AM-Timestamp"], body)
+
+
+def test_a_file_uploaded_in_parts_is_joined_in_order(tmp_path):
+    from cloudprep.app import _download
+    parts = []
+    for i, text in enumerate([b"Flow Duration,Label\n", b"10,BENIGN\n", b"20,DDoS\n"]):
+        p = tmp_path / f"in.part{i}"
+        p.write_bytes(text)
+        parts.append(p.as_uri())
+    n, sha = _download(parts, tmp_path / "joined.csv", max_bytes=1000)
+    assert (tmp_path / "joined.csv").read_bytes() == b"Flow Duration,Label\n10,BENIGN\n20,DDoS\n" and n == 38
+    import pytest as _pt
+    with _pt.raises(Exception, match="larger than"):
+        _download(parts, tmp_path / "small.csv", max_bytes=30)

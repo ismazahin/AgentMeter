@@ -453,6 +453,10 @@
          "agents": {
           "type": "array",
           "description": "array of 1, 2, 3, 4, 6, 8, 10 (default [4])"
+         },
+         "alerts": {
+          "type": "object",
+          "description": "object {n: 1..500, classes: [reference labels]}: the alerts to triage, chosen after seeing the data"
          }
         }
        }

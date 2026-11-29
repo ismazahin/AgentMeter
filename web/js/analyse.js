@@ -60,6 +60,7 @@ function anWaitShort(w) {
 // ---------- step 1 -> 2: the wizard's upload goes to the preparation service ----------
 // The file is compressed in the browser (gzip) before it is uploaded; preparation opens it. The
 // upload limit (one Storage file) applies to the compressed size, so a CSV several times larger fits.
+var AN_MAX_PARTS = 20;                 // control plane: MAX_PARTS (prep.ts)
 function gzipFile(file) {
   if (!window.CompressionStream || !file.stream) return Promise.resolve(file);
   return new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
@@ -73,22 +74,37 @@ function startAnalysis(src) {
   btn.disabled = true; busy.hidden = false;
   busy.textContent = src.file ? "Compressing " + fmtSize(src.file.size) + "…" : "Saving your link…";
   (src.file ? gzipFile(src.file) : Promise.resolve(null)).then(function (blob) {
-    if (blob && blob.size > maxB) {
-      fail({ error: "This file is " + fmtSize(src.file.size) + " (" + fmtSize(blob.size) + " compressed); uploads are limited to " + fmtSize(maxB) +
+    var parts = blob ? Math.max(1, Math.ceil(blob.size / maxB)) : 0;
+    if (parts > AN_MAX_PARTS) {
+      fail({ error: "This file is " + fmtSize(src.file.size) + " (" + fmtSize(blob.size) + " compressed); uploads are limited to " + fmtSize(maxB * AN_MAX_PARTS) +
         " compressed. Use Import from a link under More options for larger files.", code: "too_large" });
       return;
     }
     var body = { max_flows: Math.max(1, Math.min(500, parseInt($("svc-max-flows").value || "50", 10) || 50)),
                  other_attack: false, limits: (CONFIG && CONFIG.limits) || {} };
-    if (src.file) { body.filename = src.file.name; body.size = blob.size; } else body.url = src.url;
+    if (src.file) { body.filename = src.file.name; body.size = blob.size; body.parts = parts; } else body.url = src.url;
     busy.textContent = "Saving your upload…";
     cpFetch("/api/prep/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
       if (!r.ok) { fail(r.data); return; }
       var id = r.data.job_id;
       if (!src.file) { busy.hidden = true; btn.disabled = false; location.hash = "#/new/prep/" + enc(id); return; }
-      busy.textContent = "Uploading " + fmtSize(blob.size) + (blob !== src.file ? " (compressed from " + fmtSize(src.file.size) + ")" : "") + "…";
-      fetch(r.data.upload_url, { method: "PUT", body: blob, headers: { "content-type": blob !== src.file ? "application/gzip" : (src.file.type || "application/octet-stream") } }).then(function (u) {
-        if (!u.ok) throw new Error("storage answered HTTP " + u.status);
+      var urls = r.data.upload_urls || [r.data.upload_url], ctype = blob !== src.file ? "application/gzip" : (src.file.type || "application/octet-stream");
+      var t0 = Date.now(), sent = 0, note = blob !== src.file ? " (compressed from " + fmtSize(src.file.size) + ")" : "";
+      // the parts go one after another; a part that fails is sent again (3 tries), not the whole file
+      var putPart = function (i, tries) {
+        var chunk = blob.slice(i * maxB, Math.min(blob.size, (i + 1) * maxB));
+        var rate = sent && (Date.now() - t0) > 1000 ? sent / ((Date.now() - t0) / 1000) : 0;
+        busy.textContent = "Uploading " + fmtSize(blob.size) + note + (urls.length > 1 ? ", part " + (i + 1) + " of " + urls.length : "") +
+          ", " + Math.round(100 * sent / blob.size) + "%" + (rate ? ", about " + fmtDur((blob.size - sent) / rate) + " left" : "") + (tries ? " (trying again)" : "") + "…";
+        return fetch(urls[i], { method: "PUT", body: chunk, headers: { "content-type": ctype } }).then(function (u) {
+          if (!u.ok) throw new Error("storage answered HTTP " + u.status);
+          sent += chunk.size;
+        }).catch(function (e) {
+          if (tries >= 2) throw e;
+          return new Promise(function (res) { setTimeout(res, 2000 * (tries + 1)); }).then(function () { return putPart(i, tries + 1); });
+        });
+      };
+      urls.reduce(function (chain, _u, i) { return chain.then(function () { return putPart(i, 0); }); }, Promise.resolve()).then(function () {
         busy.textContent = "Uploaded.";
         return cpFetch("/api/prep/jobs/" + enc(id) + "/start", { method: "POST" });
       }).then(function (st) {

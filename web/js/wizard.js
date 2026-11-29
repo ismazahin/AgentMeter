@@ -140,6 +140,36 @@ function showChosen() {
   var mb = f.size / 1048576;
   el.textContent = f.name + " · " + (mb >= 1 ? mb.toFixed(1) + " MB" : Math.max(1, Math.round(f.size / 1024)) + " KB");
   el.hidden = false;
+  precheck(f);
+}
+// ---------- a quick look at the file before it is uploaded: the right kind of data? ----------
+// Reads the first 64 KB only. Never blocks the upload (preparation checks the whole file); it says
+// early what the file looks like, so a wrong file is noticed before waiting for preparation.
+var PRECHECK_KEYS = [["Flow Duration", /^flow ?duration$/], ["Destination port", /^(destination port|dst ?port|dport)$/],
+  ["Forward packets", /^(total fwd packets|tot fwd pkts|fwd ?pkts ?tot|total_fwd_packets)$/], ["Flow bytes/s", /^(flow bytes\/s|flow byts\/s|flow_byts_s)$/]];
+function precheck(f) {
+  var out = $("svc-precheck");
+  if (!out) return;
+  out.hidden = false; out.textContent = "Checking the file…";
+  f.slice(0, 65536).arrayBuffer().then(function (buf) {
+    var b = new Uint8Array(buf), hex = Array.prototype.map.call(b.slice(0, 4), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+    if (["d4c3b2a1", "a1b2c3d4", "4d3cb2a1", "a1b23c4d", "0a0d0d0a"].indexOf(hex) >= 0) {
+      out.innerHTML = '<span class="ok-t">✓ Packet capture (PCAP)</span>. Its flows are extracted with CICFlowMeter. A capture has no labels, so the session measures efficiency and validity, not accuracy.';
+      return;
+    }
+    var text = new TextDecoder("utf-8", { fatal: false }).decode(b), lines = text.split(/\r?\n/);
+    var head = (lines[0] || "").split(",").map(function (c) { return c.trim().replace(/^"|"$/g, "").toLowerCase(); });
+    if (head.length < 5) { out.innerHTML = '<span class="warn-text">✗ This does not look like a CSV of network flows or a PCAP.</span> AgentMeter needs a CICFlowMeter CSV (such as CIC-IDS2017) or a .pcap file.'; return; }
+    var found = PRECHECK_KEYS.filter(function (k) { return head.some(function (h) { return k[1].test(h); }); });
+    var label = head.indexOf("label") >= 0;
+    var full = lines.length > 2 ? lines.slice(1, -1) : [], avg = full.length ? full.reduce(function (s, l) { return s + l.length + 1; }, 0) / full.length : 0;
+    var rows = avg ? Math.round((f.size - (lines[0] || "").length) / avg) : null;
+    var ok = found.length >= 3;
+    out.innerHTML = (ok ? '<span class="ok-t">✓ CICFlowMeter flows</span>' : '<span class="warn-text">✗ Few CICFlowMeter columns found</span>') +
+      " · " + fmtNum(head.length) + " columns" + (rows ? " · about " + fmtNum(rows) + " flows" : "") + " · " +
+      (label ? '<span class="ok-t">✓ labels</span> (accuracy can be checked)' : '<span class="muted">no Label column</span> (efficiency and validity only)') +
+      (ok ? "" : '. Expected columns such as ' + PRECHECK_KEYS.map(function (k) { return k[0]; }).join(", ") + '.');
+  }, function () { out.textContent = ""; out.hidden = true; });
 }
 $("svc-file").addEventListener("change", showChosen);
 // step 2
@@ -199,10 +229,46 @@ function dataReady(set) {
     WIZ.summary = r.data;
     var asked = parseInt($("svc-max-flows").value || "0", 10), got = r.data.rows_selected;
     setDataState("ready", fmtNum(got) + " alert" + (got === 1 ? "" : "s") + " ready to triage" +
-      (asked && got < asked ? " (the file has only " + fmtNum(got) + " that the IDS flags, so all of them are used)" : "") + ", prepared set " + r.data.prepared_set);
+      (asked && got < asked ? " (the file has only " + fmtNum(got) + " that the IDS flags, so all of them are kept)" : "") + ", prepared set " + r.data.prepared_set);
     renderSummary(r.data);
+    renderPick(r.data);
     renderSettings();
   });
+}
+// ---------- what to triage: chosen after seeing the prepared alerts ----------
+function renderPick(s) {
+  var box = $("wiz-pick"), total = s.rows_selected || 0, dist = s.label_distribution_selected || {};
+  box.hidden = !total;
+  if (!total) return;
+  $("pick-n").max = String(total); $("pick-n").value = String(Math.min(total, parseInt($("pick-n").value || total, 10) || total));
+  $("pick-n-of").textContent = "of " + fmtNum(total) + " prepared";
+  var keys = Object.keys(dist).sort(function (a, b) { return dist[b] - dist[a]; });
+  $("pick-cls-l").hidden = $("pick-cls").hidden = !keys.length;
+  $("pick-cls").innerHTML = keys.map(function (k) {
+    return '<label><input type="checkbox" value="' + esc(k) + '" checked> ' + esc(k) + ' <span class="muted small">' + fmtNum(dist[k]) + '</span></label>';
+  }).join("");
+  $("pick-cls").querySelectorAll("input").forEach(function (i) { i.addEventListener("change", pickSync); });
+  pickSync();
+}
+function pickSel() {
+  var s = WIZ.summary || {}, dist = s.label_distribution_selected || {}, all = Object.keys(dist);
+  var cls = Array.prototype.filter.call(document.querySelectorAll("#pick-cls input"), function (i) { return i.checked; }).map(function (i) { return i.value; });
+  var avail = all.length ? cls.reduce(function (t, k) { return t + (dist[k] || 0); }, 0) : (s.rows_selected || 0);
+  var n = Math.max(1, Math.min(avail || 1, parseInt($("pick-n").value || "0", 10) || avail));
+  return { n: n, avail: avail, classes: all.length && cls.length < all.length ? cls : null, none: all.length > 0 && !cls.length };
+}
+function pickSync() {
+  var p = pickSel();
+  $("pick-line").textContent = p.none ? "Tick at least one attack class." :
+    "The LLM agents triage " + fmtNum(Math.min(p.n, p.avail)) + " of " + fmtNum(p.avail) + " alerts" + (p.classes ? " of the ticked classes" : "") + ", taken in turn from each class.";
+  syncRun();
+}
+$("pick-n").addEventListener("input", pickSync);
+function pickBody() {
+  var s = WIZ.summary || {}, p = pickSel();
+  if (!s.rows_selected) return null;
+  var n = Math.min(p.n, p.avail);
+  return n < (s.rows_selected || 0) || p.classes ? { n: n, classes: p.classes } : null;
 }
 function modeChip(acc) {
   return acc ? '<span class="chip ok">Labelled → efficiency + reference-label check</span>' : '<span class="chip warn">Unlabelled → efficiency + validity only</span>';
@@ -405,7 +471,8 @@ function syncRun() {
   if ($("wiz-settings")) renderSettings();
   var failed = $("wiz-data-chip").textContent === "Failed", off = !ONLINE, noIds = !!HEALTH && !HEALTH.ids;
   var runs = cmpRuns(), exp = !cmpIsStandard();
-  $("svc-run").disabled = n < 1 || n > max || failed || off || noIds || runs > CMP_MAX;
+  var noCls = !!WIZ.summary && pickSel().none;
+  $("svc-run").disabled = n < 1 || n > max || failed || off || noIds || runs > CMP_MAX || noCls;
   $("svc-run").textContent = off ? "GPU offline" : noIds ? "No IDS model" : !(WIZ.set || failed) ? "Run when data is ready" : exp ? "Run " + runs + " benchmark" + (runs === 1 ? "" : "s") : "Run benchmark";
   $("svc-model-hint").textContent = n >= max ? "Maximum of " + max + " models selected. Deselect one to change."
     : n === 1 ? "1 model selected. Add another to compare, or run it alone." : n > 1 ? n + " models selected, up to " + max + ". Each runs on its own, one after another." : "Select 1 to " + max + " models.";
@@ -454,7 +521,7 @@ function renderSettings() {
   var s = WIZ.summary;
   $("wiz-settings").innerHTML = [
     ["Provider", HEALTH && HEALTH.provider === "real" ? "Real GPU, " + cmpSel().precisions.map(function (p) { return CMP_LABEL[p]; }).join(", ") + (HEALTH.engine === "vllm" ? ", vLLM engine" : "") : "Demo (no GPU)"],
-    ["Alerts to triage", s ? fmtNum(s.rows_selected) : "from step 1 (" + ($("svc-max-flows").value || 50) + " max)"],
+    ["Alerts to triage", s ? fmtNum(Math.min(pickSel().n, pickSel().avail)) + " of " + fmtNum(s.rows_selected) + " prepared" : "known when the data is ready"],
     ["Evaluation", s ? (s.accuracy_available ? "efficiency, with a reference-label validity check" : "efficiency (no reference labels)") : "known when the data is ready"],
     ["Agents", cmpSel().agents.length === 1 ? CMP_PIPES[cmpSel().agents[0]] : cmpSel().agents.join(", ") + " agents (one run each)"]
   ].concat(estimateLine()).concat(downloadLine()).map(function (kv) { return '<dt>' + esc(kv[0]) + '</dt><dd>' + esc(kv[1]) + '</dd>'; }).join("");
@@ -485,6 +552,7 @@ $("svc-run").addEventListener("click", function () {
   if (WIZ.prep) body.after_prepare = WIZ.prep; else body.run = WIZ.set;
   body.ids = idsBody();
   if (!cmpIsStandard()) { var cs = cmpSel(); body.precisions = cs.precisions; body.agents = cs.agents; }
+  var pk = pickBody(); if (pk) body.alerts = pk;
   $("svc-run").disabled = true;
   api("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
     if (!r.ok) { showError(err, r.data); syncRun(); return; }

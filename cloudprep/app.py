@@ -148,21 +148,23 @@ def _post_json(url: str, headers: dict, body: bytes) -> int:
         return e.code
 
 
-def _download(url: str, dest: Path, max_bytes: int) -> tuple[int, str]:
-    """Stream a single-use signed download URL to dest. Returns (bytes, sha256)."""
+def _download(url: str | list[str], dest: Path, max_bytes: int) -> tuple[int, str]:
+    """Stream single-use signed download URL(s) to dest: a file uploaded in parts is joined in
+    order. Returns (bytes, sha256) of the whole file."""
     h, n = hashlib.sha256(), 0
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "AgentMeter-cloudprep/1"}), timeout=60) as r, \
-            open(dest, "wb") as f:
-        while True:
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            n += len(chunk)
-            if n > max_bytes:
-                raise P.PrepareError(f"the file is larger than the cloud preparation limit ({max_bytes // 2 ** 20} MB)",
-                                     "too_large", 413)
-            h.update(chunk)
-            f.write(chunk)
+    with open(dest, "wb") as f:
+        for u in ([url] if isinstance(url, str) else list(url)):
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "AgentMeter-cloudprep/1"}), timeout=60) as r:
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    n += len(chunk)
+                    if n > max_bytes:
+                        raise P.PrepareError(f"the file is larger than the cloud preparation limit ({max_bytes // 2 ** 20} MB)",
+                                             "too_large", 413)
+                    h.update(chunk)
+                    f.write(chunk)
     return n, h.hexdigest()
 
 
@@ -219,7 +221,7 @@ def run_job(job: dict, rep: Reporter, work_root: Path) -> bool:
             filename = Path(str(job.get("filename") or "upload")).name or "upload"
             rep.event(phase="downloading", message=f"reading {filename}")
             path = work / filename
-            size, sha = _download(src["url"], path, max_bytes)
+            size, sha = _download(src.get("urls") or src["url"], path, max_bytes)
             source = {"kind": "upload", "filename": filename, "size_bytes": size, "sha256": sha}
         model = None
         if job.get("ids"):

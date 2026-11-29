@@ -100,9 +100,11 @@ op(CP, "post", "/api/runs/authorize", "GPU backend", "Get a run token for the GP
    desc="Signed, 5 minutes, single use for actions; bound to the user, the action and the job. Benchmarks count against the hourly limit (a wizard session counts once).")
 # ------------------------------------------------------------------ control plane: data preparation (waiting list)
 op(CP, "post", "/api/prep/jobs", "Data preparation", "A new upload (returns an upload URL, or a link joins the waiting list)", USER,
-   body={"filename": "string", "size_bytes": "integer", "url": "string", "max_flows": "integer", "other_attack": "boolean"}, ok="201",
+   body={"filename": "string", "size_bytes": "integer", "parts": "integer (1 to 20; a file above one Storage object)",
+         "url": "string", "max_flows": "integer", "other_attack": "boolean"}, ok="201",
    errors=["409 cloud_prep_unavailable", "413 too_large", "429 too_many_preparations", "507 storage_full"],
-   desc="Needs the preparation service on the GPU machine online. Files up to CLOUD_PREP_MAX_MB (50); links are downloaded by the service.")
+   desc="Needs the preparation service on the GPU machine online. Each part up to CLOUD_PREP_MAX_MB (50), up to 20 parts "
+        "(upload_urls, one per part; the browser compresses the file first); links are downloaded by the service.")
 op(CP, "get", "/api/prep/mine", "Data preparation", "Your uploads not yet benchmarked (waiting, preparing or ready)", USER,
    desc="{uploads: [job], expire_days}. An upload leaves the list when a benchmark starts on it, or after expire_days.")
 op(CP, "get", "/api/prep/jobs/{id}", "Data preparation", "An upload's state, progress and why it waits", USER, [PREP_ID],
@@ -184,7 +186,8 @@ op(BE, "post", "/api/prepared/{kind}/{name}/delete", "Data sets", "Delete a prep
 op(BE, "get", "/api/jobs", "Benchmarks", "Jobs on this server, newest first", RUN("read"), [p("limit", schema={"type": "integer"})])
 op(BE, "post", "/api/jobs", "Benchmarks", "Start a benchmark", RUN("benchmark"),
    body={"run": "string", "after_prepare": "string", "models": "array (1–4)", "ids": "boolean | object {threshold: number}",
-         "precisions": "array of 4bit | 8bit | 16bit (default [4bit])", "agents": "array of 1, 2, 3, 4, 6, 8, 10 (default [4])"},
+         "precisions": "array of 4bit | 8bit | 16bit (default [4bit])", "agents": "array of 1, 2, 3, 4, 6, 8, 10 (default [4])",
+         "alerts": "object {n: 1..500, classes: [reference labels]}: the alerts to triage, chosen after seeing the data"},
    ok="202", errors=["400 too_many_runs", "400 bad_experiment"],
    desc=RT + " More than one model size or number of agents is an experiment: one job per combination (at most 12 "
         "runs), returned as experiment_jobs; the first job is the response.")

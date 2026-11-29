@@ -120,6 +120,20 @@ def default_gpu_available() -> bool:
 # ---------------------------------------------------------------------------
 # Default work + progress: thin wrappers over the existing session code
 # ---------------------------------------------------------------------------
+def explain_after_done(job: dict[str, Any]) -> str:
+    """The explainer for a finished session, after it is marked done (its results already show).
+    Runs on the job worker, so it still holds the machine: nothing is measured beside it."""
+    from ..session.explain import explain_session
+    res = json.loads(Path(job["result_path"]).read_text(encoding="utf-8"))
+    real = (job.get("effective_provider") or job.get("provider")) == "hf"
+    telemetry.emit("explain", "Results are ready. Writing the explanation from this session's results.")
+    ex = explain_session(res, job["run_dir"], real=real)
+    telemetry.emit("explained", {"ok": "Explanation written.", "partial": "Explanation written; some parts use the standard text.",
+                                 "skipped": "No explanation written (" + str(ex.get("reason") or "") + ").",
+                                 "failed": "The explanation could not be written; the standard text is shown."}.get(ex.get("status"), "Explanation step finished."))
+    return str(ex.get("status") or "skipped")
+
+
 def run_benchmark_job(job: dict[str, Any]) -> str:
     """A job's work: the Phase 38 session, unchanged. Returns the results path."""
     from ..session.benchmark import RESULTS_JSON, run_session
@@ -128,7 +142,7 @@ def run_benchmark_job(job: dict[str, Any]) -> str:
                 provider=job.get("provider"), fresh=False, environment=job.get("environment"),
                 run_id=job.get("run_id"), ids=job.get("ids"), precision=job.get("precision"),
                 agents=job.get("agents"), experiment=job.get("experiment"),
-                explain=not job.get("experiment"))
+                explain=False)          # the results are shown at once; the explanation follows (explain_after_done)
     # Sessions on one prepared set share its folder, and run_session always writes
     # <run_dir>/session_results.json: keep this session's own copy, so a later run on the same
     # flows never replaces these results (they are what this job reports, uploads and prints).
@@ -234,8 +248,10 @@ class JobManager:
                  stop_runner: Callable[[], None] = _default_stop_runner,
                  clear_stop: Callable[[], None] = _default_clear_stop,
                  model_preparer: Optional[Callable[[dict, Callable], Any]] = None,
-                 verify_runner: Optional[Callable[[str], dict]] = None):
+                 verify_runner: Optional[Callable[[str], dict]] = None,
+                 explainer: Optional[Callable[[dict], str]] = explain_after_done):
         self.jobs_dir = Path(jobs_dir)
+        self.explainer = explainer                         # after a session is done (its results show at once)
         # downloads extra models on first use (real GPU); None = model_store.ensure_job_models
         self.model_preparer = model_preparer
         self.verify_runner = verify_runner                # 4-bit test-load; None = model_store.verify_model
@@ -776,8 +792,26 @@ class JobManager:
         self._stopping.discard(job_id)             # finished before the stop took effect: keep it
         done = self._load(job_id)
         done["status"] = "done"
+        explain = self.explainer is not None and not done.get("experiment")
         self._update(job_id, status="done", finished_at=_now(), result_path=str(result_path),
-                     final_progress=self.progress_fn(done), message="done — results ready")
+                     final_progress=self.progress_fn(done), message="done — results ready",
+                     **({"explanation": "writing"} if explain else {}))
+        if explain:
+            self._explain(job_id)
+
+    def _explain(self, job_id: str) -> None:
+        """The explanation of a done session, then the session is sent to the control plane again
+        (explanation.json and the PDF with its paragraphs). Never fails the session."""
+        telemetry.bind(self.events_path(job_id))
+        try:
+            status = self.explainer(self._load(job_id))
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("agentmeter.jobs").warning("explanation of %s failed: %s", job_id, e)
+            status = "failed"
+        finally:
+            telemetry.unbind()
+        job = self._update(job_id, explanation=status, cp_uploaded=False)
+        self._emit(job)                              # the control plane stores the session again
 
     def _prepare_models(self, job: dict[str, Any]) -> None:
         """Download-on-first-use for extra models (real GPU only). Progress goes to

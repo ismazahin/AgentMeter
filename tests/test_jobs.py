@@ -382,3 +382,32 @@ def test_progress_counts_the_flows_the_ids_flagged_per_model(tmp_path):
     p = session_progress({"models": ["a", "b", "c"], "run_dir": str(tmp_path), "n_flows": 20, "status": "running"})
     assert p["total"] == 57 and p["flows_per_model"] == 19 and p["n_models"] == 3
     assert p["completed"] == 0 and p["current_model"] == "a" and p["model_index"] == 1 and not p["all_flows_done"]
+
+
+def test_results_show_at_once_and_the_explanation_follows(tmp_path):
+    """A session is done when its results are scored; the explanation is written afterwards, then
+    the session is sent to the control plane again (one more event, cp_uploaded cleared)."""
+    events, seen = [], {}
+
+    def explainer(job):
+        seen["status_when_explaining"] = job["status"]
+        return "ok"
+    res = tmp_path / "res.json"
+    res.write_text("{}")
+    mgr = JobManager(jobs_dir=tmp_path / "jobs", results_root=tmp_path, runner=lambda job: str(res),
+                     progress_fn=lambda job: {"completed": 0, "total": 0}, gpu_available=lambda: False,
+                     explainer=explainer)
+    mgr.on_event = lambda job, created: events.append((job["status"], job.get("explanation"), created))
+    run = tmp_path / "csv_runs" / "r"
+    run.mkdir(parents=True)
+    (run / "input.json").write_text("{}")
+    job = mgr._created({"job_id": "job_20990101_000000_" + "a" * 32, "status": "queued", "models": ["m"],
+                        "run_dir": str(run), "created_ns": 1})
+    mgr.wait(job["job_id"], timeout=30)
+    for _ in range(50):
+        if mgr.get(job["job_id"]).get("explanation") == "ok":
+            break
+        time.sleep(0.1)
+    j = mgr.get(job["job_id"])
+    assert seen["status_when_explaining"] == "done" and j["explanation"] == "ok" and j["cp_uploaded"] is False
+    assert ("done", "writing", False) in events and events[-1] == ("done", "ok", False)

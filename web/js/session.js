@@ -485,14 +485,33 @@ function explPath(job) {
   if (CP && job.stored) return (job.files || []).indexOf("explanation.json") >= 0 ? "/api/sessions/" + enc(job.job_id) + "/files/explanation.json" : null;
   return "/api/jobs/" + enc(job.job_id) + "/explanation";
 }
-function loadExplanation(job) {
+function loadExplanation(job, tries) {
   SESSION.expl = null;
   var path = explPath(job), id = job.job_id;
-  if (!path) return;
-  api(path).then(function (r) {
-    if (SESSION.id !== id || !r.ok || !r.data || !r.data.sections || !Object.keys(r.data.sections).length) return;
-    SESSION.expl = r.data;
-    applyExplanation();
+  var got = function (r) {
+    if (SESSION.id !== id) return;
+    if (r && r.ok && r.data && r.data.sections && Object.keys(r.data.sections).length) {
+      SESSION.expl = r.data; $("svc-expl-wait") && $("svc-expl-wait").remove(); applyExplanation(); return;
+    }
+    explWaiting(job, tries || 0);
+  };
+  if (!path) { got(null); return; }
+  api(path).then(got);
+}
+// The results show as soon as the flows are measured; the explanation is written afterwards on the
+// GPU. While the GPU server says it is still writing, say so and look again.
+function explWaiting(job, tries) {
+  var id = job.job_id;
+  if (!ONLINE || tries > 90) return;
+  api("/api/jobs/" + enc(id)).then(function (r) {
+    if (SESSION.id !== id || !r.ok || r.data.explanation !== "writing") { $("svc-expl-wait") && $("svc-expl-wait").remove(); return; }
+    if (!$("svc-expl-wait")) $("spanel-overview").insertAdjacentHTML("afterbegin",
+      '<p class="notice small" id="svc-expl-wait" role="status">The results are ready. The written explanation is still being written on the GPU (up to 20 minutes) and appears here by itself.</p>');
+    setTimeout(function () {
+      if (SESSION.id !== id) return;
+      if (CP && job.stored) api("/api/sessions/" + enc(id)).then(function (s) { if (s.ok) job.files = s.data.files || job.files; loadExplanation(job, tries + 1); });
+      else loadExplanation(job, tries + 1);
+    }, 20000);
   });
 }
 // the admin-only mark: which model wrote a piece and which checked statements it was built from

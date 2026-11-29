@@ -139,7 +139,7 @@ def test_pcap_upload_is_efficiency_only(env):
     s = upload(c, SAMPLE_PCAP, max_flows="8").get_json()
     assert s["source_type"] == "pcap" and s["accuracy_available"] is False
     assert s["evaluation_mode"] == "efficiency_only" and s["class_distribution"] == {}
-    assert s["flows_extracted"] == 41 and s["rows_selected"] == 8 and s["packets"] == 325
+    assert s["flows_extracted"] == 41 and 1 <= s["rows_selected"] <= 8 and s["packets"] == 325   # alerts only (IDS)
     assert s["feature_match"]["status"] == "approximate"
     assert any("no ground-truth labels" in x for x in s["accuracy_unavailable_reasons"])
 

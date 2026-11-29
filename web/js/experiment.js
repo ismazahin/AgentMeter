@@ -12,9 +12,10 @@ var XP_COLOR = { "4bit": "var(--mseries-1)", "8bit": "var(--mseries-2)", "16bit"
 var XP_MEASURES = [
   ["mean_latency_s", "Latency per flow", "s", 1, true],
   ["p95_latency_s", "p95 latency", "s", 1, true],
-  ["max_peak_vram_mb", "Peak GPU memory", "GB", 1 / 1024, true],
+  ["total_peak_mb", "Total GPU memory", "GB", 1 / 1024, true],
+  ["max_peak_vram_mb", "Working memory", "GB", 1 / 1024, true],
   ["mean_tokens_per_flow", "Tokens per flow", "", 1, true],
-  ["handoff_share_of_total", "Re-sent context", "% of tokens", 100, true],
+  ["handoff_share_of_total", "Re-sent context (share of tokens)", "%", 100, true],
   ["accuracy", "Reference-label match", "%", 100, false],
   ["cost_per_1k_flows_usd", "Cost per 1,000 flows", "USD", 1, true],
   ["wh_per_1k_flows", "Energy per 1,000 flows", "Wh", 1, true]
@@ -135,7 +136,7 @@ function xpHeat(cells, model, sizes, agents, k) {
 }
 
 function xpTable(cells, runs) {
-  var keys = ["mean_latency_s", "max_peak_vram_mb", "mean_tokens_per_flow", "handoff_share_of_total", "accuracy", "cost_per_1k_flows_usd"];
+  var keys = ["mean_latency_s", "total_peak_mb", "mean_tokens_per_flow", "handoff_share_of_total", "accuracy", "cost_per_1k_flows_usd"];
   var sorted = cells.slice().sort(function (a, b) { return a.model < b.model ? -1 : a.model > b.model ? 1 : XP_SIZES.indexOf(a.precision) - XP_SIZES.indexOf(b.precision) || a.agents - b.agents; });
   var pending = runs.filter(function (s) { return !(s.metrics && Object.keys(s.metrics).length); });
   return '<div class="table-wrap"><table id="xp-cells"><thead><tr><th>Model</th><th>Size</th><th class="num">Agents</th>' +
@@ -164,7 +165,9 @@ function xpChanged(cells, models, sizes, agents) {
         var c0 = at(md, p, a0), c1 = at(md, p, a1);
         if (!c0 || !c1) return;
         var lt = times(c0.m.mean_latency_s, c1.m.mean_latency_s), tk = times(c0.m.mean_tokens_per_flow, c1.m.mean_tokens_per_flow);
-        var acc = c0.m.accuracy != null && c1.m.accuracy != null ? " Reference-label match went from " + fmtPct(c0.m.accuracy) + " to " + fmtPct(c1.m.accuracy) + "." : "";
+        var acc = c0.m.accuracy == null || c1.m.accuracy == null ? "" : fmtPct(c0.m.accuracy) === fmtPct(c1.m.accuracy)
+          ? " Reference-label match stayed at " + fmtPct(c1.m.accuracy) + "."
+          : " Reference-label match went from " + fmtPct(c0.m.accuracy) + " to " + fmtPct(c1.m.accuracy) + ".";
         if (lt || tk) out.push("From " + a0 + " to " + a1 + " agents, " + nick(md) + " (" + XP_SIZE_LABEL[p] + ") needed " +
           [lt ? lt + " the time per flow" : null, tk ? tk + " the tokens" : null].filter(Boolean).join(" and ") + "." + acc);
       });
@@ -177,7 +180,8 @@ function xpChanged(cells, models, sizes, agents) {
       sizes.slice(1).forEach(function (p) {
         var c = at(md, p, a);
         if (!base || !c) return;
-        var mem = base.m.max_peak_vram_mb && c.m.max_peak_vram_mb ? fmtNum(c.m.max_peak_vram_mb / base.m.max_peak_vram_mb, 1) + " times the GPU memory" : null;
+        var mk = base.m.total_peak_mb && c.m.total_peak_mb ? "total_peak_mb" : "max_peak_vram_mb";
+        var mem = base.m[mk] && c.m[mk] ? fmtNum(c.m[mk] / base.m[mk], 1) + " times the GPU memory (" + xpFmt(c.m[mk] / 1024, mk) + " against " + xpFmt(base.m[mk] / 1024, mk) + ")" : null;
         var lt = base.m.mean_latency_s && c.m.mean_latency_s ? (c.m.mean_latency_s >= base.m.mean_latency_s ? fmtNum(c.m.mean_latency_s / base.m.mean_latency_s, 1) + " times the time per flow" : fmtPct(1 - c.m.mean_latency_s / base.m.mean_latency_s) + " less time per flow") : null;
         if (mem || lt) out.push("At " + a + " agents, " + nick(md) + " at " + XP_SIZE_LABEL[p] + " used " + [mem, lt].filter(Boolean).join(" and ") + " compared with " + XP_SIZE_LABEL[sizes[0]] + ".");
       });

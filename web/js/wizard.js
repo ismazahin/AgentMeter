@@ -494,7 +494,7 @@ function fmtDur(sec) {
   return Math.floor(sec / 3600) + " h " + Math.round((sec % 3600) / 60) + " min";
 }
 function estimateLine() {
-  var models = picked(), n = WIZ.summary ? WIZ.summary.rows_selected : null;
+  var models = picked(), n = WIZ.summary ? pickSel().n : null;      // the alerts chosen to triage, not all prepared
   if (!window.INSIGHTS || !models.length || !n || !WIZ.history) return [];
   var real = HEALTH && HEALTH.provider === "real";
   var e = INSIGHTS.runEstimate(WIZ.history, { models: models, n_flows: n, demo: !real, gpu: real && HEALTH.gpu ? HEALTH.gpu.name : null });

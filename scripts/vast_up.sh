@@ -65,6 +65,7 @@ fi
 echo "data dir: $DATA   HF_HOME: $HF_HOME   logs: $LOGS"
 # the tunnel URL is written here once known; the backend re-reads it on every heartbeat
 export AGENTMETER_PUBLIC_URL_FILE="$LOGS/public_url"
+export AGENTMETER_LOG_DIR="$LOGS"          # agentmeter-explain.log: the written explanation, live
 rm -f "$AGENTMETER_PUBLIC_URL_FILE"
 [ -n "${CF_TUNNEL_HOSTNAME:-}" ] && echo "https://$CF_TUNNEL_HOSTNAME" > "$AGENTMETER_PUBLIC_URL_FILE"
 

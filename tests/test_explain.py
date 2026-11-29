@@ -508,9 +508,11 @@ def test_the_vllm_engine_runs_in_its_own_python(tmp_path, monkeypatch):
             return "", ""
     monkeypatch.setattr(E.subprocess, "Popen", P)
     monkeypatch.setitem(E._CHILD, "stopped", False)
+    monkeypatch.setenv("AGENTMETER_EXPLAIN_LOG", str(tmp_path / "explain.log"))
     got = E._run_child({"id": "m", "engine": "vllm", "vllm": {"max_model_len": 8192}}, {}, {"timeout_s": 60, "max_new_tokens": 10})
     assert got["status"] == "ok"
     assert seen["cmd"][0] == str(v / "bin" / "python") and seen["cmd"][1].endswith("scripts/explain_worker.py")
+    assert "===== " in (tmp_path / "explain.log").read_text() and "m on vllm" in (tmp_path / "explain.log").read_text()
     E._run_child({"id": "m", "engine": "hf"}, {}, {"timeout_s": 60, "max_new_tokens": 10})
     assert seen["cmd"][:3] == [E.sys.executable, "-m", "agentmeter.session.explain"]
 

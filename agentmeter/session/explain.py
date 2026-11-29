@@ -600,6 +600,11 @@ def orchestrate_cards(ask: Callable[..., str], plan_cards: dict, digest: dict,
     return out
 
 
+def _progress(msg: str) -> None:
+    """A line for the explain log (the model's process writes it there; elsewhere: stderr)."""
+    print(time.strftime("%H:%M:%S ") + msg, file=sys.stderr, flush=True)
+
+
 def _one_by_one(ask: Callable[..., str], saved: Optional[Callable[[], None]] = None) -> Callable:
     """run_round without batching: each request in turn, judged and saved as it comes back."""
     def run_round(reqs, handle):
@@ -727,12 +732,18 @@ def orchestrate(gen: Callable[..., tuple[str, int, int]], statements: dict[str, 
         many = getattr(gen, "many", None)
         if many is None or len(reqs) < 2:
             for i, (m, k) in enumerate(reqs):
+                t, n = time.time(), tokens["output"]
                 handle(i, ask(m, k))
+                _progress(f"{k} {i + 1} of {len(reqs)}: {time.time() - t:.0f} s, {tokens['output'] - n} tokens written")
                 saved()
             return
         if deadline is not None and time.time() > deadline - MIN_REQUEST_S:
             raise OutOfTime()
+        t, n = time.time(), tokens["output"]
+        _progress(f"{len(reqs)} {reqs[0][1]} requests together ...")
         outs = many([m for m, _ in reqs], [min(mx, REPLY_TOKENS.get(k, mx)) for _, k in reqs])
+        _progress(f"{len(reqs)} {reqs[0][1]} requests done: {time.time() - t:.0f} s, "
+                  f"{sum(int(o[2] or 0) for o in outs)} tokens written")
         for i, (text, n_in, n_out) in enumerate(outs):
             tokens["input"] += int(n_in or 0)
             tokens["output"] += int(n_out or 0)
@@ -950,7 +961,9 @@ def _worker_main(argv: list[str]) -> int:
     spec = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     out = Path(argv[1])
     try:
+        _progress(f"loading {spec['model']} on {spec['engine']} ...")
         gen, load_s = _load_generator(spec)
+        _progress(f"loaded in {load_s:.0f} s; writing")
         plan = spec["plan"]
 
         def save(res):                  # after every request: a process killed at the limit keeps its work
@@ -1009,14 +1022,23 @@ def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = N
         if mspec.get("engine") == "vllm":        # its own environment: nothing of the benchmark's on its path
             for k in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
                 env.pop(k, None)
-        p = subprocess.Popen(cmd + ["--worker", str(spec_p), str(out_p)],
-                             cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        _CHILD["p"] = p
-        try:
-            _out, err_s = p.communicate(timeout=max(30.0, deadline - time.time() + KILL_GRACE_S))
-        except subprocess.TimeoutExpired:
-            p.kill()
-            _out, err_s = p.communicate()
+        log_p = explain_log_path()
+        with open(log_p, "a", encoding="utf-8") as lf:
+            lf.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} {mspec['id']} on {mspec.get('engine', 'hf')} =====\n")
+            lf.flush()
+            p = subprocess.Popen(cmd + ["--worker", str(spec_p), str(out_p)],
+                                 cwd=str(ROOT), env=env, stdout=lf, stderr=subprocess.STDOUT, text=True)
+            _CHILD["p"] = p
+            try:
+                p.communicate(timeout=max(30.0, deadline - time.time() + KILL_GRACE_S))
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
+                timed_out = True
+        _CHILD["p"] = None
+        err_s = _tail(log_p)
+        if timed_out:
             got = _read_json(out_p)                 # the sections saved before it was killed
             if got and not got.get("error") and got.get("sections"):
                 got.update(out_of_time=True, status="partial")
@@ -1024,8 +1046,6 @@ def _run_child(mspec: dict, plan: dict, cfg: dict, deadline: Optional[float] = N
             err = ExplainerError(f"the explainer did not finish within the time limit ({int(cfg['timeout_s'])} s)")
             err.trace = (err_s or "")[-4000:]
             raise err from None
-        finally:
-            _CHILD["p"] = None
         if _CHILD["stopped"]:
             got = _read_json(out_p)                 # what was written before the stop
             if got and not got.get("error") and got.get("sections"):
@@ -1079,6 +1099,32 @@ MIN_TRANSFORMERS = (4, 56)        # gpt-oss needs 4.55, Apertus 4.56
 
 
 VLLM_VENV_DEFAULT = "/workspace/vllm-venv"
+
+
+def explain_log_path() -> Path:
+    """Where the explainer's model process writes its output, to follow it live (tail -f):
+    AGENTMETER_EXPLAIN_LOG, else agentmeter-explain.log in AGENTMETER_LOG_DIR or the temp folder."""
+    if os.environ.get("AGENTMETER_EXPLAIN_LOG"):
+        return Path(os.environ["AGENTMETER_EXPLAIN_LOG"])
+    d = Path(os.environ.get("AGENTMETER_LOG_DIR") or tempfile.gettempdir())
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "agentmeter-explain.log"
+    try:
+        if p.stat().st_size > 20 * 2 ** 20:      # keep it small: start again past 20 MB
+            p.unlink()
+    except OSError:
+        pass
+    return p
+
+
+def _tail(p: Path, n: int = 4000) -> str:
+    """The end of a log file (for an error's trace)."""
+    try:
+        with open(p, "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - n))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
 
 
 def vllm_python() -> str:

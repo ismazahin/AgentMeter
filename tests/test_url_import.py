@@ -378,7 +378,9 @@ def test_e2e_large_csv_by_url_is_sampled_across_the_file(e2e):
     assert mgr.wait(j.get_json()["job_id"], timeout=120)["status"] == "done"
 
 
-def test_e2e_large_pcap_by_url_uses_time_windows(e2e):
+def test_e2e_large_pcap_by_url_uses_time_windows(e2e, monkeypatch):
+    import agentmeter.server.prepare as P
+    monkeypatch.setattr(P, "alerts_filter", lambda path=None: None)    # sampling, not the IDS: synthetic traffic
     pytest.importorskip("scapy")
     pytest.importorskip("cicflowmeter")
     c, mgr, base, _ = e2e

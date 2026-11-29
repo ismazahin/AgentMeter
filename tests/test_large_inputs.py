@@ -37,6 +37,14 @@ def _sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+@pytest.fixture(autouse=True)
+def _every_flow_a_candidate(monkeypatch):
+    """These tests are about sampling a large input, not about the IDS: every flow is a candidate
+    (the demo IDS flags almost none of the synthetic traffic)."""
+    import agentmeter.server.prepare as P
+    monkeypatch.setattr(P, "alerts_filter", lambda path=None: None)
+
+
 @pytest.fixture
 def make(tmp_path, monkeypatch):
     """make(**env) -> (client, manager, tmp): a fresh app built AFTER the env is set

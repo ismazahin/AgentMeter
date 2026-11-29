@@ -103,7 +103,7 @@ async function frameOf(p) {
   log(thirdOk && await boxes[4].isDisabled(), 'up to 4 models can be picked; a 5th is blocked');
   await boxes[0].uncheck(); await boxes[2].uncheck();
   await p.waitForFunction(() => document.querySelector('#wiz-data-chip').textContent === 'Ready', null, { timeout: 60000 });
-  log(/10 flows ready/.test(await p.textContent('#wiz-data-status')), 'data ready: ' + await p.textContent('#wiz-data-status'));
+  log(/10 alerts ready to triage/.test(await p.textContent('#wiz-data-status')), 'data ready: ' + await p.textContent('#wiz-data-status'));
   log(!!(await p.$('#svc-summary-card')), 'data summary shown on step 2');
   await p.screenshot({ path: S + '/03-wizard-models.png', fullPage: true });
   await p.click('#svc-run');
@@ -141,7 +141,7 @@ async function frameOf(p) {
     await p.evaluate(() => { localStorage.setItem('agentmeter.prepWhere', 'server'); }); await p.click('#svc-upload-btn');   // forced to the GPU server (prep_flow.js covers the browser, cloudprep_flow.js the cloud)
     await p.waitForFunction(() => /^#\/new\/models\?prep=/.test(location.hash), null, { timeout: 30000 });
     await p.waitForFunction(() => document.querySelector('#wiz-data-chip').textContent === 'Ready', null, { timeout: 120000 });
-    log(/6 flows ready/.test(await p.textContent('#wiz-data-status')), 'link import prepared: ' + await p.textContent('#wiz-data-status'));
+    log(/6 alerts ready to triage/.test(await p.textContent('#wiz-data-status')), 'link import prepared: ' + await p.textContent('#wiz-data-status'));
   } else {
     await p.goto(BASE + '/app.html#/new'); await p.waitForSelector('#svc-upload-form:not([hidden])');
     if (await p.isVisible('#src-more') && await p.isHidden('#src-tabs')) await p.click('#src-more'); await p.click('#tab-src-url');

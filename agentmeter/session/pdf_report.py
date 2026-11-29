@@ -511,8 +511,9 @@ def build_report_pdf(res: dict[str, Any], *, job: Optional[dict] = None,
                     rows.append([r["metric"], "-", r.get("reason", "-"), "-"])
                     continue
                 kp = r.get("kruskal_wallis_p")
-                rows.append([r["metric"], f"{r['cliffs_delta']:+.2f} ({r['magnitude']})",
-                             f"{r['diff_mean_a_minus_b']:.4g} [{r['ci95_low']:.4g}, {r['ci95_high']:.4g}]",
+                g = lambda v, f: "-" if v is None else format(v, f)  # noqa: E731 - one flow: no range
+                rows.append([r["metric"], f"{g(r.get('cliffs_delta'), '+.2f')} ({r.get('magnitude') or '-'})",
+                             f"{g(r.get('diff_mean_a_minus_b'), '.4g')} [{g(r.get('ci95_low'), '.4g')}, {g(r.get('ci95_high'), '.4g')}]",
                              "-" if kp is None else f"{kp:.3g}"])
             story.append(P(f"A = {ef['model_a']}, B = {ef['model_b']}.", "small"))
             story.append(table(rows, [30 * mm, 34 * mm, 70 * mm, W - 134 * mm]))

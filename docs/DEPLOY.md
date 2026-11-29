@@ -253,9 +253,12 @@ Then add `CLOUD_PREP_SECRET` with the same value to the Vast template's environm
 upload.
 
 **Limits (Supabase free plan).** An uploaded file is at most 50 MB (one Storage file;
-`CLOUD_PREP_MAX_MB` lowers it), and waiting files may use at most 800 MB together
+`CLOUD_PREP_MAX_MB` lowers it). The browser compresses the file (gzip) before it uploads it and the
+preparation opens it, so the 50 MB is the compressed size: a CICFlowMeter CSV of a few hundred MB
+fits. The number the user asks for is the number of **alerts to triage**: the IDS scores the whole
+file first and the sample is drawn from the flows it flags, and waiting files may use at most 800 MB together
 (`PREP_STORAGE_MAX_MB`; the plan has 1 GB): above that a new upload is refused with "Too many
-uploads are waiting". A larger dataset comes in through Import from a link: the service downloads it
+uploads are waiting". A larger dataset comes in through Import from a link (under More options): the service downloads it
 itself, up to 2 GB (`CLOUD_PREP_MAX_URL_MB`). Each user has at most 3 uploads waiting or preparing.
 Local rehearsal, no accounts: `bash tests/e2e/cloudprep_stack.sh`.
 

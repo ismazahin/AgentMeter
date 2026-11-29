@@ -32,3 +32,8 @@ awkward. A whole session also takes too long, mostly because the user waits for 
 ## Not changing
 Fair comparison on identical flows, the IDS gate, per-agent measurement, the 20-minute explainer
 limit, the experiment cap of 12 runs.
+
+## Built (2026-11-29)
+- 1, 2, 3, 4, 5 and 7 as above. The PDF report no longer fails for a session with a single alert.
+- 6 (load a model once per size) is deferred until after the presentation: it changes the measuring
+  worker and has not run on a real GPU.

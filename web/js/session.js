@@ -857,10 +857,10 @@ function wireGroup(job, res) {
     if (isStd(v)) {
       body = '<p class="small" style="margin-top:0">This is the standard run (4-bit, 4 agents). The other ' + (total - 1) + ' runs measured the same alerts on the same GPU at other model sizes or numbers of agents.</p>';
     } else if (!std) {
-      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total - 1) + ' run' + (total === 2 ? "" : "s") + '. ' + (total === 2 ? "The other run is not" : "None of them is") + ' the standard 4-bit, 4-agent run, so the differences are shown side by side in Size &amp; agents.</p>';
+      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total === 2 ? "run" : (total - 1) + " runs") + '. ' + (total === 2 ? "The other run is not" : "None of them is") + ' the standard 4-bit, 4-agent run, so the differences are shown side by side in Size &amp; agents.</p>';
     } else {
       var models = Object.keys(me.metrics || {});
-      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total - 1) + ' run' + (total === 2 ? "" : "s") + '. Against the standard run (4-bit, 4 agents):</p>' +
+      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total === 2 ? "run" : (total - 1) + " runs") + '. Against the standard run (4-bit, 4 agents):</p>' +
         '<div class="table-wrap"><table id="svc-group-table"><thead><tr>' + (models.length > 1 ? '<th>Model</th>' : "") + '<th>Measure</th><th class="num">This run</th><th class="num">Standard</th><th class="num">Change</th></tr></thead><tbody>' +
         models.map(function (m) {
           var a = me.metrics[m] || {}, b = (std.metrics || {})[m] || {};

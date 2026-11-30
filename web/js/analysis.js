@@ -720,8 +720,9 @@ function recGroupHtml(res, runs) {
 // how to measure the same flows again: the same file, alerts prepared, alerts and classes triaged, threshold
 function reproSteps(res, job, nFlows) {
   var ids = res.ids || {}, smp = (((res.session_identity || {}).settings || {}).sample) || {};
-  if (!ids.n_prepared) return "upload the same file and pick the same number of flows (" + fmtNum(nFlows) + ")";
-  return "upload the same file, prepare the same number of alerts (" + fmtNum(ids.n_prepared) + "), and triage " + fmtNum(nFlows) + " alerts" +
+  if (ids.threshold == null) return "upload the same file and pick the same number of flows (" + fmtNum(nFlows) + ")";
+  // sessions stored before the prepared count was recorded name what they have
+  return "upload the same file" + (ids.n_prepared ? ", prepare the same number of alerts (" + fmtNum(ids.n_prepared) + ")," : "") + " and triage " + fmtNum(nFlows) + " alerts" +
     (smp.classes && smp.classes.length ? " of the same classes (" + smp.classes.join(", ") + ")" : " of every class") + " at IDS threshold " + fmtNum(ids.threshold, 3);
 }
 function recLimitsTab(res) {

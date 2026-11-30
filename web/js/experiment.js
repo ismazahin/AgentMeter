@@ -331,9 +331,138 @@ function acrossLoad(res, job) {
     return out;
   });
 }
+// ---------- every run of the group in every tab, filtered by the run bar (models x setups) ----------
+// A run is one model at one setup (model size and number of agents). The run bar hides models or
+// setups; cards draw one lane per run, grouped by model (or by setup), and a model x setup matrix
+// for single-number readings when the group has more than one model.
+var RUNSEL = { id: null, off: {}, by: "model", mx: {}, rows: null };
+function setupKey(r) { return r.p + "/" + r.n; }
+function setupLabel(r) { return (XP_SIZE_LABEL[r.p] || r.p) + ", " + r.n + " agent" + (r.n === 1 ? "" : "s"); }
+function uniqBy(list, f) { var out = []; list.forEach(function (x) { var k = f(x); if (k != null && out.indexOf(k) < 0) out.push(k); }); return out; }
+function runSetups(rows) { return uniqBy(rows, setupKey); }
+function runModels(rows) { return uniqBy(rows, function (r) { return r.model || null; }); }
+function setupColor(r) { var k = runSetups(RUNSEL.rows || [r]).indexOf(setupKey(r)); return "var(--ag-" + ((k < 0 ? 0 : k) % 10 + 1) + ")"; }
+function runOn(r) { return !RUNSEL.off["m:" + r.model] && !RUNSEL.off["s:" + setupKey(r)]; }
+function selRows(rows) { return (rows || []).filter(runOn); }
+function multiModel(rows) { return runModels(rows || []).length > 1; }
+function swatch(r) { return '<i class="sw" style="background:' + setupColor(r) + '"></i>'; }
+// one lane per run; with more than one model, grouped by model (lanes named by setup) or by setup
+function lanes(items, rowOf, laneFn) {
+  var rows = items.map(rowOf);
+  if (!multiModel(rows)) return items.map(function (it) { return laneFn(it, setupLabel(rowOf(it))); }).join("");
+  var by = RUNSEL.by, keys = by === "model" ? runModels(rows) : runSetups(rows);
+  return keys.map(function (k) {
+    var g = items.filter(function (it) { var r = rowOf(it); return by === "model" ? r.model === k : setupKey(r) === k; });
+    if (!g.length) return "";
+    var r0 = rowOf(g[0]);
+    return '<div class="ac-grp">' + (by === "model" ? esc(nick(k)) : swatch(r0) + esc(setupLabel(r0))) + '</div>' +
+      g.map(function (it) { var r = rowOf(it); return laneFn(it, by === "model" ? setupLabel(r) : nick(r.model)); }).join("");
+  }).join("");
+}
+function groupToggle(rows) {
+  if (!multiModel(rows)) return "";
+  return '<div class="ac-by small"><span class="muted">Group by</span>' + [["model", "Model"], ["setup", "Setup"]].map(function (x) {
+    return '<button type="button" class="btn small-btn' + (RUNSEL.by === x[0] ? " primary" : "") + '" data-run-by="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>';
+}
+// the run bar: one chip per model and per setup, under the tabs
+function drawRunBar(all) {
+  var bar = $("run-bar");
+  if (!bar) { var sub = $("session-subtabs"); if (!sub) return; sub.insertAdjacentHTML("afterend", '<div id="run-bar" class="runbar" role="group" aria-label="Runs shown"></div>'); bar = $("run-bar"); }
+  var models = runModels(all), setups = runSetups(all), shown = selRows(all).filter(function (r) { return r.model; }).length, total = all.filter(function (r) { return r.model; }).length;
+  var chip = function (key, label, sw, extra) {
+    var off = !!RUNSEL.off[key];
+    return '<button type="button" class="rchip' + (off ? " off" : "") + '" data-run-toggle="' + esc(key) + '" aria-pressed="' + !off + '">' + (sw || "") + esc(label) + (extra || "") + '</button>';
+  };
+  bar.hidden = false;
+  bar.innerHTML = (models.length > 1 ? '<div class="chiprow"><span class="rb-k">Models</span>' + models.map(function (m) { return chip("m:" + m, nick(m)); }).join("") + '</div>' : "") +
+    '<div class="chiprow"><span class="rb-k">Setups</span>' + setups.map(function (k) {
+      var r = all.filter(function (x) { return setupKey(x) === k; })[0];
+      return chip("s:" + k, setupLabel(r), swatch(r), r.p === "4bit" && r.n === 4 ? ' <span class="rb-std">standard</span>' : "");
+    }).join("") + '<span class="rb-n">' + shown + " of " + total + " runs shown" + '</span></div>';
+}
+// single-number readings: models down, setups across, best outlined, green (best) to red (worst)
+function mxGet(r, k) {
+  var x = r.res; if (!x) return null;
+  var e = (acrossPick(x.per_model, r.model).efficiency || {}).end_to_end || {}, c = acrossPick((x.cost_energy || {}).per_model, r.model);
+  var t = acrossPick((x.triage || {}).per_model, r.model), o = acrossPick((x.output_reliability || {}).per_model, r.model), a = (acrossPick(x.per_model, r.model).accuracy || {});
+  var mem = acrossPick((x.memory || {}).per_model, r.model), ag = acrossPick((x.agents || {}).per_model, r.model);
+  return { mean_latency_s: e.mean_latency_s, p95: e.p95_latency_s, flows_day: e.mean_latency_s ? 86400 / e.mean_latency_s : null,
+           total_peak_mb: mem.total_peak_mb != null ? mem.total_peak_mb : e.mean_peak_vram_mb, tokens: e.mean_tokens_per_flow, resent: (ag.overhead || {}).handoff_share_of_total,
+           cost: c.cost_per_1k_flows_usd, energy: c.wh_per_flow != null ? c.wh_per_flow * 1000 : null, attack_cost: t.cost_per_attack_caught_usd != null ? t.cost_per_attack_caught_usd * 1000 : null,
+           valid: o.valid_rate, accuracy: a.accuracy, missed: t.n_attacks ? t.missed_attacks : null }[k];
+}
+var MXM = {
+  mean_latency_s: ["Time per flow", true, function (v) { return fmtTime(v); }], p95: ["Slowest 5%", true, function (v) { return fmtTime(v); }],
+  flows_day: ["Flows a day per GPU", false, function (v) { return fmtNum(Math.round(v)); }], total_peak_mb: ["GPU memory", true, function (v) { return fmtNum(v / 1024, 1) + " GB"; }],
+  tokens: ["Tokens per flow", true, function (v) { return fmtNum(v); }], resent: ["Re-sent context", true, function (v) { return fmtPct(v); }],
+  cost: ["Cost / 1,000 flows", true, function (v) { return "$" + fmtNum(v, v >= 0.1 ? 2 : 4); }], energy: ["Energy / 1,000 flows", true, function (v) { return fmtNum(v, 0) + " Wh"; }],
+  attack_cost: ["Cost / 1,000 attacks caught", true, function (v) { return "$" + fmtNum(v, v >= 0.1 ? 2 : 4); }],
+  valid: ["Valid answers", false, function (v) { return fmtPct(v); }], accuracy: ["Label match", false, function (v) { return fmtPct(v); }], missed: ["Attacks missed", true, function (v) { return fmtNum(v); }]
+};
+function matrixCard(rows, id, title, keys) {
+  if (!multiModel(rows)) return "";
+  keys = keys.filter(function (k) { return rows.some(function (r) { return mxGet(r, k) != null; }); });
+  if (!keys.length) return "";
+  var k = keys.indexOf(RUNSEL.mx[id]) >= 0 ? RUNSEL.mx[id] : keys[0], m = MXM[k];
+  var models = runModels(rows), setups = runSetups(rows);
+  var at = function (md, sk) { return rows.filter(function (r) { return r.model === md && setupKey(r) === sk; })[0]; };
+  var vals = rows.map(function (r) { return mxGet(r, k); }).filter(function (v) { return v != null; });
+  var best = m[1] ? Math.min.apply(null, vals) : Math.max.apply(null, vals), worst = m[1] ? Math.max.apply(null, vals) : Math.min.apply(null, vals);
+  var bestRun = rows.filter(function (r) { return mxGet(r, k) === best; })[0], worstRun = rows.filter(function (r) { return mxGet(r, k) === worst; })[0];
+  var lede = vals.length < 2 ? "" : best === worst ? m[0] + ": " + m[2](best) + " in every run." :
+    "Best: " + nick(bestRun.model) + " at " + setupLabel(bestRun) + ", " + m[2](best) + ". Worst: " + nick(worstRun.model) + " at " + setupLabel(worstRun) + ", " + m[2](worst) + ".";
+  var cell = function (r) {
+    var v = r ? mxGet(r, k) : null;
+    if (v == null) return '<td class="mx-na">—</td>';
+    var f = best === worst ? 0 : Math.abs(v - best) / Math.abs(worst - best);
+    return '<td class="' + (v === best && best !== worst ? "mx-best" : "") + '" style="background:color-mix(in srgb, var(--danger-soft) ' + Math.round(100 * f) + '%, var(--success-soft))"' +
+      ' title="' + esc(nick(r.model) + ", " + setupLabel(r) + ": " + m[2](v)) + '">' + m[2](v) + '</td>';
+  };
+  return '<div class="card" id="' + id + '"><h2>' + esc(title) + infoI("One cell for each run: the model down, the model size and number of agents across. Green is better, red worse, and the best is outlined. Hide runs with the run bar above.") + '</h2>' +
+    (lede ? '<p class="rsec-a">' + esc(lede) + '</p>' : "") +
+    (keys.length > 1 ? '<div class="xp-measures" role="group" aria-label="Measure">' + keys.map(function (x) { return '<button type="button" class="btn small-btn' + (x === k ? " primary" : "") + '" data-mx="' + id + '" data-mx-key="' + x + '">' + esc(MXM[x][0]) + '</button>'; }).join("") + '</div>' : "") +
+    '<div class="table-wrap"><table class="mx" id="' + id + '-table"><thead><tr><th>' + esc(m[0]) + '</th>' + setups.map(function (sk) { var r = rows.filter(function (x) { return setupKey(x) === sk; })[0]; return '<th>' + swatch(r) + esc(setupLabel(r)) + '</th>'; }).join("") + '</tr></thead><tbody>' +
+    models.map(function (md) { return '<tr><th scope="row">' + esc(nick(md)) + '</th>' + setups.map(function (sk) { return cell(at(md, sk)); }).join("") + '</tr>'; }).join("") + '</tbody></table></div></div>';
+}
+// draw every card that compares the runs, with the run bar's selection
+function renderAcross() {
+  var all = RUNSEL.rows;
+  if (!all || SESSION.id == null) return;
+  drawRunBar(all);
+  var rows = selRows(all);
+  [["agents", acrossAgents, ["mean_latency_s", "tokens", "resent"], "Every run: time and tokens"],
+   ["performance", acrossPerformance, ["mean_latency_s", "p95", "flows_day"], "Every run: how fast"],
+   ["reliability", acrossReliability, ["missed", "valid", "accuracy"], "Every run: answers"],
+   ["cost", acrossCost, ["cost", "attack_cost", "energy"], "Every run: cost and energy"]].forEach(function (k) {
+    var host = $("across-" + k[0]);
+    if (host) { host.innerHTML = matrixCard(rows, "mx-" + k[0], k[3], k[2]) + (rows.length > 1 ? k[1](rows) : ""); addExports(host); }
+  });
+  if (multiModel(rows) && $("svc-changed-host")) {
+    $("svc-changed-host").innerHTML = matrixCard(rows, "mx-overview", "Every run at a glance", ["mean_latency_s", "total_peak_mb", "cost", "missed", "valid", "accuracy"]);
+    addExports($("svc-changed-host"));
+  }
+  acrossSwap("rel-outcome", outcomeCard(rows));
+  acrossSwap("rel-classes", classCard(rows));
+  acrossSwap("perf-gpus", gpuNeedCard(rows, true));
+  acrossSwap("cost-attack", attackCostCard(rows));
+  var ac = agentCountCard(rows);
+  if (ac) { var old = $("agents-remove"); if (old) old.remove(); if ($("agents-count")) acrossSwap("agents-count", ac); else { var h = $("across-agents"); if (h) h.insertAdjacentHTML("afterend", ac); } }
+}
+document.addEventListener("click", function (ev) {
+  var t = ev.target.closest && ev.target.closest("[data-run-toggle], [data-run-by], [data-mx-key]");
+  if (!t || !RUNSEL.rows) return;
+  if (t.hasAttribute("data-run-toggle")) {
+    var key = t.getAttribute("data-run-toggle");
+    RUNSEL.off[key] = !RUNSEL.off[key];
+    if (!selRows(RUNSEL.rows).some(function (r) { return r.model; })) RUNSEL.off[key] = false;      // never hide every run
+  } else if (t.hasAttribute("data-run-by")) RUNSEL.by = t.getAttribute("data-run-by");
+  else RUNSEL.mx[t.getAttribute("data-mx")] = t.getAttribute("data-mx-key");
+  try { sessionStorage.setItem("agentmeter.runsel." + RUNSEL.id, JSON.stringify({ off: RUNSEL.off, by: RUNSEL.by, mx: RUNSEL.mx })); } catch (e) { /* not remembered */ }
+  renderAcross();
+});
 function acrossPick(list, model, key) { return (list || []).filter(function (x) { return x[key || "model"] === model; })[0] || {}; }
-function acrossRowHead(r, tab) {
-  return '<b>' + esc(r.label) + '</b><span class="small muted" style="display:block">' + (r.me ? "this run" : r.res ? '<a href="#/session/' + enc(r.id) + '/' + tab + '">open</a>' : esc(String(r.status || "not finished").toLowerCase())) + '</span>';
+function acrossRowHead(r, tab, name) {
+  return '<b>' + swatch(r) + esc(name || r.label) + '</b><span class="small muted" style="display:block">' + (r.me ? "this run" : r.res ? '<a href="#/session/' + enc(r.id) + '/' + tab + '">open</a>' : esc(String(r.status || "not finished").toLowerCase())) + '</span>';
 }
 function acrossBar(w, me, txt) {
   return '<span class="ac-track" aria-hidden="true"><i style="width:' + Math.max(0, Math.min(100, w)).toFixed(1) + '%' + (me ? ";background:var(--accent)" : "") + '"></i></span><span class="num small">' + txt + '</span>';
@@ -356,12 +485,12 @@ function acrossAgents(rows) {
     ? "From " + lo.r.n + " to " + hi.r.n + " agents the time per flow grows " + acrossX(hi.total, lo.total) + ", from " + fmtTime(lo.total) + " to " + fmtTime(hi.total) + "." +
       (hi.top ? " " + acrossTitle(hi.top.agent) + " is the slowest of the " + hi.r.n + " steps (" + fmtTime(hi.top.s) + ")." : "") +
       (hi.resent != null ? " " + fmtPct(hi.resent) + " of the " + hi.r.n + "-agent run's tokens are earlier answers sent again." : "") : "";
-  var bars = data.map(function (d) {
+  var bars = lanes(data, function (d) { return d.r; }, function (d, name) {
     var seg = d.ags.map(function (a) {
       return '<i style="width:' + (100 * (a.s || 0) / max).toFixed(2) + '%;background:' + acrossColor(a.agent) + '" title="' + esc(acrossTitle(a.agent) + " " + fmtTime(a.s)) + '"></i>';
     }).join("");
-    return '<div class="ac-row' + (d.r.me ? " me" : "") + '"><span>' + acrossRowHead(d.r, "agents") + '</span><span class="ac-stack">' + seg + '</span><span class="num small">' + (d.r.res ? fmtTime(d.total) : "—") + '</span></div>';
-  }).join("");
+    return '<div class="ac-row' + (d.r.me ? " me" : "") + '"><span>' + acrossRowHead(d.r, "agents", name) + '</span><span class="ac-stack">' + seg + '</span><span class="num small">' + (d.r.res ? fmtTime(d.total) : "—") + '</span></div>';
+  });
   var seen = []; done.forEach(function (d) { d.ags.forEach(function (a) { if (seen.indexOf(a.agent) < 0) seen.push(a.agent); }); });
   seen.sort(function (a, b) { return (ACROSS_COLOR[a] || 0) - (ACROSS_COLOR[b] || 0); });
   var legend = '<div class="legend">' + seen.map(function (a) { return '<span style="--c:' + acrossColor(a) + '">' + esc(acrossTitle(a)) + '</span>'; }).join("") + '</div>';
@@ -370,15 +499,16 @@ function acrossAgents(rows) {
       return '<tr' + (d.r.me ? ' class="me"' : "") + '><td>' + esc(d.r.label) + (d.r.me ? ' <span class="muted small">(this run)</span>' : "") + '</td><td class="num">' + d.r.n + '</td><td class="num">' + (d.r.res ? fmtTime(d.total) : "—") +
         '</td><td>' + (d.top ? esc(acrossTitle(d.top.agent)) + ', ' + fmtPct(d.top.share) : "—") + '</td><td class="num">' + (d.tokens != null ? fmtNum(d.tokens) : "—") + '</td><td class="num">' + (d.resent != null ? fmtPct(d.resent) : "—") + '</td></tr>';
     }).join("") + '</tbody></table></div>';
-  return acrossCard("Across the " + rows.length + " runs: where does the time go?", lede, '<div class="ac-rows">' + bars + '</div>' + legend + table);
+  return acrossCard("Across the " + rows.length + " runs: where does the time go?", lede, groupToggle(rows) + '<div class="ac-rows">' + bars + '</div>' + legend + table);
 }
 function acrossMetric(rows, tab, title, get, fmt, ledeOf) {
   var vals = rows.map(function (r) { return r.res ? get(r) : null; });
   var max = Math.max.apply(null, vals.map(function (v) { return v && v.bar != null ? v.bar : 0; }).concat([1e-9]));
-  return acrossCard(title, ledeOf(rows, vals), '<div class="ac-rows">' + rows.map(function (r, i) {
-    var v = vals[i];
-    return '<div class="ac-row' + (r.me ? " me" : "") + '"><span>' + acrossRowHead(r, tab) + '</span>' + (v ? acrossBar(100 * (v.bar || 0) / max, r.me, fmt(v)) : '<span></span><span class="num small muted">—</span>') + '</div>';
-  }).join("") + '</div>');
+  var items = rows.map(function (r, i) { return { r: r, v: vals[i] }; });
+  return acrossCard(title, ledeOf(rows, vals), groupToggle(rows) + '<div class="ac-rows">' + lanes(items, function (it) { return it.r; }, function (it, name) {
+    var r = it.r, v = it.v;
+    return '<div class="ac-row' + (r.me ? " me" : "") + '"><span>' + acrossRowHead(r, tab, name) + '</span>' + (v ? acrossBar(100 * (v.bar || 0) / max, r.me, fmt(v)) : '<span></span><span class="num small muted">—</span>') + '</div>';
+  }) + '</div>');
 }
 function acrossPair(rows, vals) {        // the run with the fewest agents (smallest size) against the one with the most
   var ok = rows.map(function (r, i) { return { r: r, v: vals[i] }; }).filter(function (x) { return x.v; });
@@ -398,12 +528,12 @@ function acrossPerformance(rows) {
     "Only " + andJoin(under.map(function (d) { return d.r.label; })) + " stay" + (under.length === 1 ? "s" : "") + " under " + fmtTime(lim) + " on the slowest flows.";
   var pc = function (v) { return (100 * v / scale).toFixed(1); };
   return acrossCard("Fast enough?" + infoI("Dot: the average time per flow. Bar end: the slowest 5% of flows (p95). Dashed line: your p95 limit (Recommendations, Your limits), 10 s when none is set."), lede,
-    '<div class="ac-rows">' + data.map(function (d) {
-      return '<div class="ac-row' + (d.r.me ? " me" : "") + '"><span>' + acrossRowHead(d.r, "performance") + '</span>' + (d.mean == null ? '<span></span>' :
+    groupToggle(rows) + '<div class="ac-rows">' + lanes(data, function (d) { return d.r; }, function (d, name) {
+      return '<div class="ac-row' + (d.r.me ? " me" : "") + '"><span>' + acrossRowHead(d.r, "performance", name) + '</span>' + (d.mean == null ? '<span></span>' :
         '<span class="rng"><span class="rg-ax"></span>' + (d.p95 != null ? '<span class="rg-bar" style="left:' + pc(d.mean) + '%;width:' + (pc(d.p95) - pc(d.mean)).toFixed(1) + '%"></span><span class="rg-p95" style="left:' + pc(d.p95) + '%"></span>' : "") +
         '<span class="rg-dot" style="left:' + pc(d.mean) + '%"></span>' + (showLim ? '<span class="rg-lim" style="left:' + pc(lim) + '%"></span>' : "") + '</span>') +
         '<span class="num small">' + (d.mean == null ? "—" : fmtTime(d.mean) + (d.p95 != null ? " / " + fmtTime(d.p95) : "")) + '</span></div>';
-    }).join("") + '</div>');
+    }) + '</div>');
 }
 function acrossReliability(rows) {
   return acrossMetric(rows, "reliability", "Across the " + rows.length + " runs: did every flow get a usable answer?", function (r) {
@@ -431,18 +561,14 @@ function acrossCost(rows) {
 // the session's own cards, redrawn with one entry per run of the group
 function acrossSwap(id, html) { var el = $(id); if (el && html) { el.outerHTML = html; addExports($(id) ? $(id).parentNode : document); } }
 function wireAcross(res, job) {
-  var id = job.job_id;
+  var id = job.job_id, exp = res.session.experiment;
   acrossLoad(res, job).then(function (rows) {
     if (SESSION.id !== id || rows.length < 2) return;
-    acrossSwap("rel-outcome", outcomeCard(rows));
-    acrossSwap("rel-classes", classCard(rows));
-    acrossSwap("perf-gpus", gpuNeedCard(rows, true));
-    acrossSwap("cost-attack", attackCostCard(rows));
-    var ac = agentCountCard(rows);
-    if (ac) { var old = $("agents-remove"); if (old) old.remove(); if ($("agents-count")) acrossSwap("agents-count", ac); else { var h = $("across-agents"); if (h) h.insertAdjacentHTML("afterend", ac); } }
-    [["agents", acrossAgents], ["performance", acrossPerformance], ["reliability", acrossReliability], ["cost", acrossCost]].forEach(function (k) {
-      var host = $("across-" + k[0]);
-      if (host) { host.innerHTML = k[1](rows); addExports(host); }
-    });
+    if (RUNSEL.id !== exp.id) {
+      RUNSEL = { id: exp.id, off: {}, by: "model", mx: {}, rows: null };
+      try { var keep = JSON.parse(sessionStorage.getItem("agentmeter.runsel." + exp.id) || "null"); if (keep) { RUNSEL.off = keep.off || {}; RUNSEL.by = keep.by || "model"; RUNSEL.mx = keep.mx || {}; } } catch (e) { /* none kept */ }
+    }
+    RUNSEL.rows = rows;
+    renderAcross();
   });
 }

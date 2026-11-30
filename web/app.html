@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#102A5C">
 <title>AgentMeter</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect x=%270%27 y=%2712%27 width=%274%27 height=%274%27 fill=%27%239AA3AE%27/%3E%3Crect x=%274%27 y=%278%27 width=%274%27 height=%274%27 fill=%27%239AA3AE%27/%3E%3Crect x=%278%27 y=%274%27 width=%274%27 height=%274%27 fill=%27%239AA3AE%27/%3E%3Crect x=%2712%27 y=%270%27 width=%274%27 height=%274%27 fill=%27%23C65C34%27/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Inter+Tight:wght@500..800&display=swap" rel="stylesheet">
@@ -117,7 +119,7 @@
   .top { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--border); }
   .top-in { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; min-height: 60px; padding-top: 6px; padding-bottom: 6px; }
   .logo { display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 18px; color: var(--text); text-decoration: none; min-height: 44px; }
-  .logo svg { width: 18px; height: 18px; }
+  .logo-mark { width: 34px; height: 23px; background: #fff; border-radius: 7px; padding: 3px 4px; box-sizing: content-box; object-fit: contain; }
   .mainnav { display: flex; flex-wrap: wrap; gap: 2px; flex: 1 1 auto; }
   .mainnav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--radius); color: var(--muted-2); text-decoration: none; font-weight: 600; font-size: 14px; }
   @media (hover: hover) { .mainnav a:hover { background: var(--surface-2); color: var(--text); } }
@@ -1023,7 +1025,6 @@
      ===================================================================================== */
   body { font-size: 15px; line-height: 1.55; }
   .logo { color: var(--text); letter-spacing: -.04em; }
-  .logo .mark-a { fill: var(--cta); }
 
   /* header (phones) and sidebar (wide screens) sit on the navy band in both themes: the colour
      tokens are re-scoped here, so every control inside (nav, GPU badge, profile menu) follows. */
@@ -1220,7 +1221,7 @@
     :root.side-collapsed { --side: 76px; }
     :root.side-collapsed .top-in { padding: 22px 10px 14px; align-items: center; }
     :root.side-collapsed .logo { font-size: 0; gap: 0; padding: 0; justify-content: center; }
-    :root.side-collapsed .logo svg { width: 22px; height: 22px; }
+    :root.side-collapsed .logo-mark { width: 30px; height: 20px; }
     :root.side-collapsed .side-collapse { position: static; margin-top: 14px; }
     :root.side-collapsed .side-collapse svg { transform: rotate(180deg); }
     :root.side-collapsed .mainnav { margin-top: 10px; }
@@ -1260,8 +1261,7 @@
     background: var(--band); color: #EEF2FA; padding: 36px clamp(24px, 4.5vw, 64px); display: flex; flex-direction: column; gap: 40px; }
   .login-brand :focus-visible { outline-color: var(--cta); }
   .login-logo { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; min-height: 44px; color: #EEF2FA; text-decoration: none; font-weight: 700; font-size: 19px; letter-spacing: -.04em; }
-  .login-logo svg { width: 20px; height: 20px; }
-  .login-logo .mark-a { fill: var(--cta); }
+  .login-logo .logo-mark { width: 36px; height: 24px; }
   .login-pitch { margin: auto 0; max-width: 540px; }
   .login-eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #FFA65C; }
   .login-claim { margin: 14px 0 0; font-weight: 600; font-size: clamp(32px, 3.4vw, 46px); line-height: 1.05; letter-spacing: -.045em; color: #EEF2FA; max-width: 13ch; }
@@ -1421,7 +1421,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
 <header class="top">
   <div class="wrap top-in">
     <a class="logo" href="#/" aria-label="AgentMeter home">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="0" y="12" width="4" height="4" fill="currentColor" opacity=".55"/><rect x="4" y="8" width="4" height="4" fill="currentColor" opacity=".55"/><rect x="8" y="4" width="4" height="4" fill="currentColor" opacity=".55"/><rect class="mark-a" x="12" y="0" width="4" height="4"/></svg>
+      <img class="logo-mark" src="assets/logo-mark.png" alt="" width="34" height="23">
       AgentMeter
     </a>
     <button type="button" class="side-collapse" id="side-collapse" aria-controls="main-nav" aria-expanded="true" aria-label="Collapse the sidebar" title="Collapse the sidebar">
@@ -1485,7 +1485,7 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
     <!-- the same navy band, headline and flow chart as the landing page (index.html) -->
     <aside class="login-brand">
       <a class="login-logo" href="./" aria-label="AgentMeter overview">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="0" y="12" width="4" height="4" fill="currentColor" opacity=".55"/><rect x="4" y="8" width="4" height="4" fill="currentColor" opacity=".55"/><rect x="8" y="4" width="4" height="4" fill="currentColor" opacity=".55"/><rect class="mark-a" x="12" y="0" width="4" height="4"/></svg>
+        <img class="logo-mark" src="assets/logo-mark.png" alt="" width="34" height="23">
         AgentMeter
       </a>
       <div class="login-pitch">

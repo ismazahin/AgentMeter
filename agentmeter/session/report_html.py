@@ -28,6 +28,19 @@ from typing import Any, Optional
 from . import report_charts as ch
 from .report_js import Insights
 
+
+_LOGO: Optional[str] = None
+
+
+def _logo_uri() -> str:
+    """The AgentMeter logo (report_templates/logo-mark.png) as a data URI, read once."""
+    global _LOGO
+    if _LOGO is None:
+        import base64
+        f = Path(__file__).with_name("report_templates") / "logo-mark.png"
+        _LOGO = "data:image/png;base64," + base64.b64encode(f.read_bytes()).decode() if f.exists() else ""
+    return _LOGO
+
 _DIR = Path(__file__).resolve().parent / "report_templates"
 # Written into every PDF's metadata (Keywords). scripts/rebuild_pdfs.py --stale-only rebuilds a stored
 # PDF only when it lacks the current marker, so each rental redoes nothing that is already current.
@@ -226,7 +239,7 @@ class Report:
         else:
             meta = (f'<b>Session report</b> · {e(" vs ".join(self.nick(m) for m in self.models[:4]))}<br>'
                     f'{e(self.job.get("job_id") or s.get("run_id") or "")}')
-        return ('<header class="top"><div class="brand"><i><b></b><b></b><b></b><b></b></i>AgentMeter</div>'
+        return (f'<header class="top"><div class="brand"><img class="brand-mark" src="{_logo_uri()}" alt="">AgentMeter</div>'
                 f'<div class="meta">{meta}</div></header>')
 
     # ================================================================ FRONT

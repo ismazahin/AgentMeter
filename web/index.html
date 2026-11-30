@@ -6,7 +6,9 @@
 <meta name="theme-color" content="#102A5C">
 <title>AgentMeter</title>
 <meta name="description" content="AgentMeter benchmarks how efficiently open-source LLMs run a four-agent network triage pipeline. It measures latency, GPU memory, tokens, cost and energy for each agent and each flow.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect x=%270%27 y=%2712%27 width=%274%27 height=%274%27 fill=%27%239AA3AE%27/%3E%3Crect x=%274%27 y=%278%27 width=%274%27 height=%274%27 fill=%27%239AA3AE%27/%3E%3Crect x=%278%27 y=%274%27 width=%274%27 height=%274%27 fill=%27%239AA3AE%27/%3E%3Crect x=%2712%27 y=%270%27 width=%274%27 height=%274%27 fill=%27%23C65C34%27/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -138,8 +140,7 @@
   .top :focus-visible, .hero :focus-visible { outline-color: var(--cta); }
   .top-in { display: flex; align-items: center; gap: 28px; min-height: 64px; }
   .logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; letter-spacing: -.04em; color: var(--on-band); text-decoration: none; min-height: 44px; }
-  .logo svg { width: 20px; height: 20px; }
-  .logo .mark-a { fill: var(--cta); }
+  .logo-mark { width: 36px; height: 24px; background: #fff; border-radius: 7px; padding: 3px 4px; box-sizing: content-box; object-fit: contain; }
   .topnav { display: flex; gap: 4px; margin-left: auto; }
   .topnav a { color: var(--on-band-muted); text-decoration: none; font-size: 14px; font-weight: 500; padding: 12px 12px; border-radius: var(--radius); transition: color .16s var(--ease); }
   .top-actions { display: flex; align-items: center; gap: 10px; }
@@ -368,7 +369,7 @@
 <header class="top">
   <div class="wrap top-in">
     <a class="logo" href="#top" aria-label="AgentMeter, back to top">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="0" y="12" width="4" height="4" fill="currentColor" opacity=".55"/><rect x="4" y="8" width="4" height="4" fill="currentColor" opacity=".55"/><rect x="8" y="4" width="4" height="4" fill="currentColor" opacity=".55"/><rect class="mark-a" x="12" y="0" width="4" height="4"/></svg>
+      <img class="logo-mark" src="assets/logo-mark.png" alt="" width="34" height="23">
       AgentMeter
     </a>
     <nav class="topnav" aria-label="Page sections">

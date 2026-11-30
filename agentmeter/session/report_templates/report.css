@@ -21,10 +21,7 @@ b, strong { font-weight: 700; }
 /* header */
 .top { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 7px; border-bottom: 1.6pt solid var(--rule); margin-bottom: 4px; }
 .brand { display: flex; align-items: center; gap: 6px; font: 700 11pt "Inter Tight"; }
-.brand i { display: flex; align-items: flex-end; gap: 0; height: 12px; }
-.brand i b { display: block; width: 3px; background: #9AA3AE; }
-.brand i b:nth-child(1) { height: 3px; } .brand i b:nth-child(2) { height: 6px; } .brand i b:nth-child(3) { height: 9px; }
-.brand i b:nth-child(4) { height: 12px; background: #C8F25A; }
+.brand-mark { height: 16px; width: auto; }
 .meta { text-align: right; color: var(--muted); font-size: 7.6pt; line-height: 1.5; }
 .meta b { color: var(--text); font-weight: 600; }
 .kicker { margin: 11px 0 3px; font: 600 7.4pt "Inter"; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }

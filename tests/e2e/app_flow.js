@@ -168,7 +168,7 @@ async function frameOf(p) {
   log(await p.isVisible('#svc-dl-pdf') && await p.isVisible('#session-compare'), 'Download PDF + Compare buttons');
   await tab(p, 'overview');
   log(/is more efficient than|Mixed result|tied on efficiency/.test(await p.textContent('#svc-headline')), 'Overview: one-line headline: ' + await p.textContent('#svc-headline'));
-  const nFlows = Number((/(\d+) flows/.exec(chips) || [0, 0])[1]);
+  const nFlows = Number(((/([\d,]+) flows/.exec(chips) || [0, '0'])[1]).replace(/,/g, ''));
   log((await p.$$('#svc-tiles .tile')).length === (nFlows >= 20 ? 6 : 5) && !!(await p.$('#svc-tiles .tile[data-metric="ids"]')), 'Overview: tiles for latency, VRAM, tokens, valid answers, IDS gate, and the triage gate from 20 flows (' + nFlows + ' flows)');
   log(nFlows >= 20 ? /pass|not checked/.test(await p.textContent('#svc-tiles .tile[data-metric="gate"]')) : !(await p.$('#svc-tiles .tile[data-metric="gate"]')), 'Overview: the triage gate tile only from 20 flows');
   log(await p.isHidden('#svc-verdict') && !!(await p.textContent('#svc-verdict')), 'Overview: the full verdict sentence is one click away (collapsed)');

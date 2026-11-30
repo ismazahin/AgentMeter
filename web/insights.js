@@ -78,7 +78,7 @@
     }).filter(function (t) { return t.ratio != null; }).sort(function (a, b) { return b.ratio - a.ratio; });
     if (tails.length) {
       var t = tails[0];
-      out.push({ key: "tail", text: "On its slowest 5% of flows, " + short(t.model) + " takes " + t.ratio.toFixed(1) + "× its median time (p95 " + time(t.p95) + ")." });
+      out.push({ key: "tail", text: (pm.length > 1 ? short(t.model) + ": the" : "The") + " slowest 5% of flows take " + t.ratio.toFixed(1) + "× the median (" + time(t.p95) + ")." });
     }
     var ag = (res.agents || {}).per_model || [];
     // one agent: where the time goes and what is passed on say nothing; one plain line instead
@@ -97,28 +97,28 @@
       out.push({ key: "agent", text: "Where the time goes. The " + tops[0].agent + " step is the slowest for every model (" +
         tops.map(function (x) { return pct(x.share, 0) + " of each flow for " + short(x.model); }).join(", ") + ")." });
     } else {
-      tops.forEach(function (x) { out.push({ key: "agent", text: "Where the time goes for " + short(x.model) + ". The " + x.agent + " step takes " + pct(x.share, 0) + " of each flow." }); });
+      tops.forEach(function (x) { out.push({ key: "agent", text: (tops.length > 1 ? short(x.model) + ": " : "") + agTitle(x.agent) + " takes " + pct(x.share, 0) + " of each flow." }); });
     }
     var ov = ag.map(function (m) { return { model: m.model, share: num((m.overhead || {}).handoff_share_of_total) }; })
       .filter(function (o) { return o.share != null; }).sort(function (a, b) { return b.share - a.share; });
     if (ov.length && !one) {
-      out.push({ key: "overhead", text: "Agentic overhead. Hand-off text sent again makes up " + pct(ov[0].share, 0) + " of all tokens for " + short(ov[0].model) + " (estimate)." });
+      out.push({ key: "overhead", text: "Earlier answers sent again are " + pct(ov[0].share, 0) + " of all tokens" + (ov.length > 1 ? " for " + short(ov[0].model) : "") + "." });
     }
     var ce = ((res.cost_energy || {}).per_model || []).filter(function (r) { return r.cost_per_1k_flows_usd != null; })
       .sort(function (a, b) { return a.cost_per_1k_flows_usd - b.cost_per_1k_flows_usd; });
     if (ce.length) {
-      out.push({ key: "cost", text: "The cheapest to run is " + short(ce[0].model) + " at $" + ce[0].cost_per_1k_flows_usd.toFixed(4) + " per 1,000 flows" +
-        (ce.length > 1 ? " ($" + ce[ce.length - 1].cost_per_1k_flows_usd.toFixed(4) + " for " + short(ce[ce.length - 1].model) + ")" : "") + "." });
+      var usd = function (v) { return "$" + v.toFixed(v >= 0.1 ? 2 : 4); };
+      out.push({ key: "cost", text: ce.length > 1 ? "Cheapest: " + short(ce[0].model) + ", " + usd(ce[0].cost_per_1k_flows_usd) + " per 1,000 flows (" + usd(ce[ce.length - 1].cost_per_1k_flows_usd) + " for " + short(ce[ce.length - 1].model) + ")."
+        : usd(ce[0].cost_per_1k_flows_usd) + " per 1,000 flows." });
     } else if (res.cost_energy) {
       out.push({ key: "cost", text: "Cost and energy were not measured in this run (" + ((((res.cost_energy || {}).per_model || [])[0] || {}).cost_reason || "no GPU") + ")." });
     }
     var rl = ((res.output_reliability || {}).per_model || []).filter(function (m) { return num(m.valid_rate) != null; })
       .sort(function (a, b) { return a.valid_rate - b.valid_rate; });
     if (rl.length && rl.every(function (m) { return m.valid_rate === 1; })) {
-      out.push({ key: "valid", text: "Output validity. Every model gave a usable answer for every flow." });
+      out.push({ key: "valid", text: rl.length > 1 ? "Every model gave a usable answer on every flow." : "A usable answer on every flow." });
     } else if (rl.length) {
-      out.push({ key: "valid", text: "Output validity. " + short(rl[0].model) + " gave a usable answer for " + pct(rl[0].valid_rate) +
-        " of flows (" + (rl[0].n_flows - rl[0].valid) + " without one). See Output Reliability." });
+      out.push({ key: "valid", text: (rl.length > 1 ? short(rl[0].model) + ": u" : "U") + "sable answers on " + pct(rl[0].valid_rate) + " of flows (" + (rl[0].n_flows - rl[0].valid) + " without one)." });
     }
     return out;
   }
@@ -554,6 +554,7 @@
   var SCORE_DIMS = [["mean_latency_s", "Speed (mean per flow)", "s"], ["p95_latency_s", "Slow tail (p95)", "s"],
                     ["memory_mb", "GPU memory", "MB"], ["tokens", "Tokens per flow", "tokens"],
                     ["cost_per_1k", "Cost per 1,000 flows", "USD"], ["valid_rate", "Valid answers", "share"]];
+  var SMALL_N = 20;              // below this many flows, ranges, the triage gate and projections are not shown
   var SAME_BAND = 0.05;          // within 5% of the best counts as "about the best"
   function scorecard(res) {
     var mem = {}, ce = {}, rl = {};
@@ -968,9 +969,9 @@
     var tri = ((res.triage || {}).per_model || []).filter(function (m) { return num(m.n_attacks); });
     if (tri.length) {
       var bm = minBy(tri, function (m) { return num(m.missed_attack_rate); }) || tri[0];
-      var few = num((res.session || {}).n_flows) != null && num(res.session.n_flows) < 20;      // the gate is checked from 20 flows (session.js SMALL_N)
+      var few = num((res.session || {}).n_flows) != null && num(res.session.n_flows) < SMALL_N;  // the gate is checked from SMALL_N flows
       var gated = few ? [] : tri.filter(function (m) { return m.gate; }), passed = gated.filter(function (m) { return m.gate.passed === true; });
-      out["What would an analyst have to do?"] = (many ? nick(bm.model) + " misses the fewest attacks: " : "It misses ") + bm.missed_attacks + " of " + bm.n_attacks + " would be dismissed." +
+      out["What would an analyst have to do?"] = (many ? nick(bm.model) + " misses the fewest attacks, " : "") + bm.missed_attacks + " of " + bm.n_attacks + " attacks would be dismissed." +
         (gated.length ? " " + (passed.length ? names(passed.map(function (m) { return m.model; })) + (passed.length > 1 ? " pass" : " passes") : (gated.length > 1 ? "No model passes" : "It does not pass")) + " the triage gate." : "");
       var soc = tri.map(function (m) { return socProjection(m, 0.99, 10000); }).filter(Boolean);
       if (soc.length) {
@@ -1552,7 +1553,7 @@
              measured_on: { attacks: na, benign: nb } };
   }
 
-  var api = { CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
+  var api = { SMALL_N: SMALL_N, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
               weightStability: weightStability, stabilitySentence: stabilitySentence, classMetrics: classMetrics,
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,

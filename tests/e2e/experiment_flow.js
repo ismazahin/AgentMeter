@@ -57,6 +57,7 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     log(/6 of 6 runs finished/.test(await p.textContent('#xp-head')), 'every run finished: ' + (await p.textContent('#xp-head')).trim().slice(0, 60));
     log((await p.$$('#xp-charts svg polyline')).length === 2 && (await p.$$('#xp-charts svg circle')).length === 6, 'one line per model size, a point per run');
     log((await p.$$('#xp-cells tbody tr')).length === 6, 'the table lists every run');
+    log(/matters more/.test(await p.textContent('#xp-effect-lede')) && (await p.$$('#xp-effect .ac-row')).length >= 4, 'what matters more, model size or number of agents: ' + await p.textContent('#xp-effect-lede'));
     log(/From 1 to 10 agents/.test(await p.textContent('#xp-changed')), 'what changed: ' + (await p.textContent('#xp-changed')).trim().slice(0, 120));
     await p.screenshot({ path: S + '/02-variants.png', fullPage: true });
     await p.click('[data-xp-measure="mean_tokens_per_flow"]');
@@ -67,9 +68,9 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     // Overview: where this run sits and how it differs from the standard run of the same alerts
     await p.waitForSelector('#svc-group', { timeout: 30000 });
     const grp = await p.textContent('#svc-group');
-    log(/Run \d of 6 in Size & agents: 4-bit, 1 agent/.test(grp) && /Against the standard run \(4-bit, 4 agents\)/.test(grp) &&
-        (await p.$$('#svc-group-table tbody tr')).length === 5 && !/No earlier session ran/.test(await p.textContent('#spanel-overview')),
-        'Overview: the run against the standard run of its group: ' + grp.trim().slice(0, 90));
+    log(/The 6 runs/.test(grp) && (await p.$$('#svc-group-table tbody tr')).length === 6 && (await p.$$('#svc-group-table tr.me')).length === 1 &&
+        /Fastest/.test(grp) && /the standard run/.test(await p.textContent('#svc-headline')) && (await p.$$('#svc-tiles [data-kpi] .kpi-up, #svc-tiles [data-kpi] .kpi-dn')).length >= 1,
+        'Overview: the headline and numbers against the standard run, then every run of the group: ' + (await p.textContent('#svc-headline')) + ' | ' + grp.trim().slice(0, 90));
     log(/not graded/.test(await p.textContent('#spanel-overview')), 'Overview: a non-standard run is not graded against the 4-bit, 4-agent targets');
     const sid = (await p.evaluate(() => location.hash)).split('/')[2];
     await p.goto(BASE + '/app.html#/session/' + sid + '/agents');

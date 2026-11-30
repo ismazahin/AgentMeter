@@ -376,7 +376,14 @@ function reportify(tab, res) {
       var full = NAMES[title], q = sectionQ(title, NAMES), id = secSlug(q);
       while (seen[id]) id += "-2";
       seen[id] = true;
+      var dsc = h2.nextElementSibling;                // the card's description: shown on hover, not as a paragraph
+      // only when the card shows something else (a table, chart, bars or controls): a card whose paragraph is its only
+      // content (a "not measured" reason, a status) keeps it on screen
+      var rest = card.querySelector("table, svg, canvas, .hbars, .ac-rows, .tiles, .bars, .lc, .ho, .prof, .stab, .cm-grid, .dot-row, input, select, .tk-list, ol, ul");
+      var tipText = rest && dsc && dsc.tagName === "P" && dsc.classList.contains("muted") && !dsc.querySelector("a, input, button, select") && !dsc.id ? dsc.textContent.replace(/\s+/g, " ").trim() : "";
+      if (tipText) dsc.remove();
       h2.textContent = q; card.id = card.id || id; card.classList.add("rsec");
+      if (tipText) h2.insertAdjacentHTML("beforeend", infoI(tipText));
       chips.forEach(function (c) { h2.appendChild(document.createTextNode(" ")); h2.appendChild(c); });
       if (full) h2.title = full;
       if (sub) { var sp = document.createElement("p"); sp.className = "muted small rsec-pair"; sp.textContent = sub.textContent.replace(/^A = /, "Compared: ").replace(/, B = /, " and "); h2.insertAdjacentElement("afterend", sp); }
@@ -442,7 +449,7 @@ document.addEventListener("click", function (ev) {
 });
 // Cards whose numbers need at least SMALL_N flows to mean anything. Below it they are hidden behind
 // one card that says why, with a button that shows them anyway.
-var SMALL_N = 20;
+var SMALL_N = (window.INSIGHTS && INSIGHTS.SMALL_N) || 20;      // one threshold, shared with insights.js
 function isSmall(res) { var n = ((res || {}).session || {}).n_flows; return n != null && n < SMALL_N; }
 function andList(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " or " + a[a.length - 1]; }
 function smallGate(res, cards) {
@@ -460,7 +467,11 @@ document.addEventListener("click", function (ev) {
   if (!b) return;
   var root = b.closest("[data-pane]") || document;
   root.querySelectorAll("[data-small]").forEach(function (c) { c.hidden = false; });
-  var g = b.closest(".sg-gate"), first = root.querySelector("[data-small]");
+  var g = b.closest(".sg-gate"), first = root.querySelector("[data-small]"), toc = root.querySelector(".report-toc ol");
+  if (toc) root.querySelectorAll("[data-small]").forEach(function (c) {
+    var h = c.querySelector("h2");
+    if (h && c.id) toc.insertAdjacentHTML("beforeend", '<li><a href="#" data-toc="' + esc(c.id) + '">' + esc(h.firstChild ? h.firstChild.textContent : h.textContent) + '</a></li>');
+  });
   if (g) g.remove();
   if (first) first.scrollIntoView({ block: "start" });
 });
@@ -482,7 +493,6 @@ function takeaway(t, key) {
   if (typeof t === "string") t = { h: t };
   var rows = t.chips || [], max = Math.max.apply(null, rows.map(function (c) { return c.n || 0; }).concat([0]));
   return '<div class="takeaway tab-summary" data-summary="' + esc(key || "") + '"><p class="tk-h">' + esc(t.h) + '</p>' +
-    (t.s ? '<p class="tk-s">' + esc(t.s) + '</p>' : "") +
     (rows.length > 1 ? '<ol class="tk-list" aria-label="Per model">' + rows.map(function (c) {
       var w = max > 0 && c.n != null ? Math.max(2, 100 * c.n / max) : 0;
       return '<li class="tk-row' + (c.best ? " is-best" : "") + '"><span class="tk-name">' + esc(c.label) + '</span>' +
@@ -508,12 +518,12 @@ function renderSession(res, job) {
     (job.owner ? '<span class="chip" title="Started by">' + esc(job.owner) + '</span>' : "");
   setDl($("svc-dl-pdf"), pdfPath(job), "agentmeter_report_" + job.job_id + ".pdf");
   $("svc-dl-pdf").hidden = false;
-  $("session-again").hidden = false; $("session-again-note").hidden = false;      // a fresh upload every time
+  $("session-again").hidden = false; $("session-again-note").hidden = true;      // a fresh upload every time
   $("session-body").hidden = false;
   var base = "#/session/" + enc(job.job_id) + "/";
   if (window.INSIGHTS) setModelSlots(res);
   setAgentSlots(res);
-  $("session-guide").hidden = guideSeen("session");
+  $("session-guide").hidden = true;                // findings only: the tabs explain themselves through their (i) buttons
   var SUM = window.INSIGHTS ? INSIGHTS.tabSummaries(res) : {};
   var lead = function (k) { return takeaway(SUM[k], k); };
   LC = {};                                         // line charts of this session (wired after render)
@@ -592,10 +602,7 @@ function applyExplanation() {
     if (!box) return;
     var hd = box.querySelector(".tk-h"), sb = box.querySelector(".tk-s"), mark = explMarker("tab." + t);
     if (s["tab." + t + ".h"] && hd) { hd.textContent = s["tab." + t + ".h"]; hd.insertAdjacentHTML("beforeend", mark); }
-    if (s["tab." + t + ".s"] && hd) {
-      if (!sb) { sb = document.createElement("p"); sb.className = "tk-s"; hd.insertAdjacentElement("afterend", sb); }
-      sb.textContent = s["tab." + t + ".s"]; sb.insertAdjacentHTML("beforeend", mark);
-    }
+    if (sb) sb.remove();                          // the headline is the finding: no "why" line under it
   });
   if (s.summary && !$("svc-ai-summary"))
     $("spanel-overview").insertAdjacentHTML("afterbegin", '<div class="takeaway tab-summary" id="svc-ai-summary"><p class="tk-sum">' + esc(s.summary) + explMarker("summary") + '</p></div>');
@@ -737,6 +744,32 @@ function caveatItems(cav) {
   }
   return items;
 }
+// Overview of a one-model run: four numbers. The change against the standard run of its Size &
+// agents group is filled in by wireGroup (data-kpi).
+function gb(mb) { return mb == null ? "—" : fmtNum(mb / 1024, 1) + " GB"; }
+function money(v) { return v == null ? "—" : "$" + fmtNum(v, v >= 0.1 ? 2 : v >= 0.01 ? 3 : 4); }
+function kpiTiles(res) {
+  var m = (res.per_model || [])[0];
+  if (!m || (res.per_model || []).length > 1) return "";
+  var e = (m.efficiency || {}).end_to_end || {}, mm = acrossPick((res.memory || {}).per_model, m.model), c = acrossPick((res.cost_energy || {}).per_model, m.model);
+  var tr = acrossPick((res.triage || {}).per_model, m.model), vr = acrossPick((res.output_reliability || {}).per_model, m.model);
+  var tile = function (key, k, tip, v, w) {
+    return '<div class="tile" data-metric="' + key + '"><div class="k">' + k + infoI(tip) + '</div><div class="v">' + v + '</div><div class="w" data-kpi="' + key + '">' + esc(w || "") + '</div></div>';
+  };
+  var t = [tile("mean_latency_s", "Per flow", "Average time from alert in to label out, all agents together.", fmtTime(e.mean_latency_s), e.p95_latency_s != null ? "slowest 5% " + fmtTime(e.p95_latency_s) : ""),
+           tile("total_peak_mb", "GPU memory", "Peak memory on the GPU: the model weights plus the agents' working memory.", gb(mm.total_peak_mb != null ? mm.total_peak_mb : e.mean_peak_vram_mb), "")];
+  t.push(c.cost_per_1k_flows_usd != null ? tile("cost_per_1k_flows_usd", "Cost / 1,000 flows", "GPU price per hour times the measured time per flow, for 1,000 flows.", money(c.cost_per_1k_flows_usd), c.wh_per_flow != null ? fmtNum(c.wh_per_flow * 1000, 0) + " Wh" : "")
+                                         : tile("cost_per_1k_flows_usd", "Cost / 1,000 flows", "Needs a GPU price and a real GPU.", "—", c.cost_status || "not measured"));
+  t.push(tr.n_attacks ? tile("missed", "Attacks missed", "Attacks the pipeline would have dismissed, so no analyst sees them.", fmtNum(tr.missed_attacks) + " of " + fmtNum(tr.n_attacks),
+                             isSmall(res) ? fmtNum(res.session.n_flows) + " flows, too few to compare" : fmtPct(tr.missed_attack_rate))
+                      : tile("valid_rate", "Valid answers", "Flows that ended with a usable label.", vr.valid != null ? fmtNum(vr.valid) + " of " + fmtNum(vr.n_flows) : "—", ""));
+  return '<div class="tiles" id="svc-tiles">' + t.join("") + '</div>';
+}
+// the headline of a one-model run before (or without) its group: what it measured
+function oneHeadline(res) {
+  var m = res.per_model[0], e = (m.efficiency || {}).end_to_end || {}, c = acrossPick((res.cost_energy || {}).per_model, m.model);
+  return nick(m.model) + " takes " + fmtTime(e.mean_latency_s) + " per flow" + (c.cost_per_1k_flows_usd != null ? ", " + money(c.cost_per_1k_flows_usd) + " per 1,000 flows" : "") + ".";
+}
 function overviewTab(res) {
   var s = res.session, pm = res.per_model, rel = res.relative_comparison, cmp = res.comparison, env = res.environment || {};
   var lab = !!s.accuracy_available, h = [];
@@ -745,12 +778,14 @@ function overviewTab(res) {
   var vr = {}; ((res.output_reliability || {}).per_model || []).forEach(function (r) { vr[r.model] = r; });
   var real = env.provider === "real";
   var vNote = window.INSIGHTS ? INSIGHTS.verdictVsScore(res) : null;   // headline and score disagree: say why
-  h.push('<div class="card" id="svc-verdict-card"><h2 class="headline" id="svc-headline">' + esc(headline(rel, pm)) + '</h2>' +
-    (vNote ? '<p class="verdict-note" id="svc-verdict-note">' + esc(vNote) + '</p>' : '') + tiles(res) +
+  var items = caveatItems((rel ? rel.caveats : s.caveats) || []);
+  h.push('<div class="card" id="svc-verdict-card"><h2 class="headline" id="svc-headline">' + esc(rel ? headline(rel, pm) : oneHeadline(res)) + '</h2>' +
+    (vNote ? '<p class="verdict-note" id="svc-verdict-note">' + esc(vNote) + '</p>' : '') + (rel ? tiles(res) : kpiTiles(res)) +
     '<p id="svc-env" class="small" style="margin:6px 0 0">' + (real ? '<span class="chip ok">Real GPU, ' + esc(gpuShort(env.gpu_name) || "unknown") + '</span>'
       : '<span class="chip warn">Demo (mock), not a model measurement</span>') + (lab ? "" : ' <span class="chip">Efficiency only</span>') + '</p>' +
-    '<details class="info" id="svc-full-verdict"><summary>Show full verdict</summary><p class="verdict" id="svc-verdict">' +
-      esc(rel ? rel.verdict : "Single-model run, so there is no head-to-head comparison.") + '</p></details>' +
+    (rel ? '<details class="info" id="svc-full-verdict"><summary>Show full verdict</summary><p class="verdict" id="svc-verdict">' + esc(rel.verdict) + '</p></details>' : "") +
+    '<div class="gtk" id="svc-caveats">' + items.map(function (x, i) { return '<button type="button" data-cav="' + i + '" aria-expanded="false" aria-controls="svc-cav-detail">' + esc(x.label) + '</button>'; }).join("") +
+    '</div><p class="gtk-detail" id="svc-cav-detail" hidden></p><template id="svc-cav-texts">' + items.map(function (x) { return '<p>' + esc(x.text) + '</p>'; }).join("") + '</template>' +
     '<details class="info" id="svc-measured"><summary>ⓘ How this was measured</summary><p class="small muted">' +
       (real ? 'GPU ' + esc(env.gpu_name || "unknown") + ', NVIDIA driver ' + esc(env.driver_version || "—") + ', CUDA ' + esc(env.cuda_runtime_version || "—") + ', ' + esc(variantText(res)) + (env.engine === "vllm" ? ', vLLM engine (continuous batching, so per-agent working VRAM and time-to-first-token are not measured with it)' : env.engine ? ", " + esc(env.engine) + " engine" : "") + ', one model at a time.'
         : 'MOCK provider. It is a fixed heuristic, not a language model. It shows the flow, and the numbers are not model measurements.') + '</p>' +
@@ -761,20 +796,23 @@ function overviewTab(res) {
   var grade = function (dim, i) {                  // "best", "close" or "behind" against the best model of this session
     if (!many || !sc) return "";
     var d = sc.dims.filter(function (x) { return x.key === dim; })[0], c = d && d.cells[i];
-    return !c || c.grade === "no_data" ? "" : ' <span class="chip grade ' + GRADE[c.grade][1] + '" data-grade="' + c.grade + '">' + GRADE[c.grade][0] + '</span>';
+    var gap = !c || c.grade === "best" || c.gap == null ? "" : (dim === "valid_rate" ? fmtNum(c.gap * 100, 1) + " points below" : fmtNum(c.gap * 100, 0) + "% above") + " the best";
+    return !c || c.grade === "no_data" ? "" : ' <span class="chip grade ' + GRADE[c.grade][1] + '" data-grade="' + c.grade + '"' + (gap ? ' title="' + esc(gap) + '"' : "") + '>' + GRADE[c.grade][0] + '</span>';
   };
-  var target = function (crit, model) {            // the criterion against the study target: 1.00 meets it
-    if (!pr) return "";
+  var std = !(s.variant && s.variant.standard === false), bars = 0;
+  var target = function (crit, model) {            // the criterion against the study target: 1.00 meets it (standard setup only)
+    if (!pr || !std) return "";
     var r = pr.rows.filter(function (x) { return x.model === INSIGHTS.bare(model); })[0], v = r && r.scores[crit];
     if (pr.missing[crit] || v == null) return "";
     var t = CRIT_LABEL[crit] + ": " + v.toFixed(2) + " of 1.00 (the target)";
+    bars++;
     return '<span class="tgt-bar" data-crit="' + crit + '" role="img" aria-label="' + esc(t) + '" title="' + esc(t) + '"><i style="width:' + Math.min(100, 100 * v).toFixed(0) + '%"></i></span>';
   };
   var rows = pm.map(function (m, i) {
     var e = m.efficiency.end_to_end, c = ce[m.model] || {};
     return '<tr><td class="mono">' + esc(m.model) + extraTag(m.model) + '</td><td class="num"' + limAttr("max_mean_latency_s", e.mean_latency_s) + '>' + fmtTime(e.mean_latency_s) + grade("mean_latency_s", i) + target("latency", m.model) +
       '</td><td class="num"' + limAttr("max_p95_latency_s", e.p95_latency_s) + '>' + fmtTime(e.p95_latency_s) + grade("p95_latency_s", i) +
-      '</td><td class="num">' + fmtNum(e.mean_tokens_per_flow) + grade("tokens", i) + target("tokens", m.model) + '</td><td class="num">' + fmtMB(e.mean_peak_vram_mb) + target("vram", m.model) +
+      '</td><td class="num">' + fmtNum(e.mean_tokens_per_flow) + grade("tokens", i) + target("tokens", m.model) + '</td><td class="num">' + fmtMB(e.mean_peak_vram_mb) + ((mm[m.model] || {}).total_peak_mb == null ? grade("memory_mb", i) : "") + target("vram", m.model) +
       '</td><td class="num"' + limAttr("max_peak_vram_mb", (mm[m.model] || {}).total_peak_mb) + '>' + ((mm[m.model] || {}).total_peak_mb != null ? fmtMB(mm[m.model].total_peak_mb) + grade("memory_mb", i) : '<span class="muted">' + esc((mm[m.model] || {}).status || "—") + '</span>') +
       '</td><td class="num"' + limAttr("max_cost_per_1k_flows_usd", c.cost_per_1k_flows_usd) + '>' + (c.cost_per_1k_flows_usd != null ? fmtUsd(c.cost_per_1k_flows_usd) + grade("cost_per_1k", i) : '<span class="muted">' + esc(c.cost_status || "—") + '</span>') +
       '</td><td class="num">' + (c.wh_per_flow != null ? fmtWh(c.wh_per_flow) : '<span class="muted">' + esc(c.energy_status || "—") + '</span>') + '</td>' +
@@ -782,19 +820,14 @@ function overviewTab(res) {
       '<td class="num">' + esc(sawE(m).composite_100) + ' <span class="muted">' + esc(sawE(m).tier) + '</span></td></tr>';
   }).join("");
   var noVram = pr && pr.missing.vram;
-  h.push('<div class="card" id="svc-scores"><h2>Scores</h2><p class="muted small" style="margin-top:0">' +
-      (many ? 'Each value is marked <b>best</b> (within ' + (sc ? sc.band * 100 : 5) + '% of the best model), <b>close</b> (within 25%) or <b>behind</b>. ' : "") +
-      'The bar under latency, tokens and working VRAM shows the value against the study target, and a full bar meets it.' + (noVram ? " This run has no working VRAM readings, so that bar is missing." : "") + '</p>' +
+  var scoreTip = (many ? "Each value is marked best (within " + (sc ? sc.band * 100 : 5) + "% of the best model), close (within 25%) or behind. " : "") +
+      (bars ? "The bar under latency, tokens and working VRAM shows the value against the study target, and a full bar meets it." + (noVram ? " No working VRAM readings, so that bar is missing." : "") : "");
+  h.push('<div class="card" id="svc-scores"><h2>Scores</h2>' + (scoreTip ? '<p class="muted small" style="margin-top:0">' + esc(scoreTip) + '</p>' : "") +
       '<p class="muted small" id="lim-note" hidden style="margin-top:0">Values are coloured <span class="over-limit">over</span> or <span class="in-limit">within</span> your limits, which you set under Recommendations → Does a model fit your limits?</p><div class="table-wrap"><table id="svc-models-table"><thead><tr><th>Model</th><th class="num">Latency / flow</th><th class="num">p95</th><th class="num">Tokens / flow</th>' +
     '<th class="num">Working VRAM' + tip("The memory the agent calls add, without the model weights") + '</th><th class="num">Total peak VRAM' + tip("Model weights + working memory") + '</th>' +
     '<th class="num">Cost / 1k flows</th><th class="num">Energy / flow</th>' +
     '<th class="num">Valid answers' + tip("Share of flows with a usable answer (see Output Reliability)") + '</th><th class="num">SAW (efficiency)</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
     '<p class="muted small">The SAW score uses latency, VRAM and tokens only.' + tip("AgentMeter measures how efficiently LLMs run the SOC workload. The reference labels only check that the output is valid.") + '</p></div>');
-  var items = caveatItems((rel ? rel.caveats : s.caveats) || []);
-  h.push('<div class="card" id="svc-caveats-card"><h2>Good to know</h2><div class="gtk" id="svc-caveats">' +
-    items.map(function (x, i) { return '<button type="button" data-cav="' + i + '" aria-expanded="false" aria-controls="svc-cav-detail">' + esc(x.label) + '</button>'; }).join("") +
-    '</div><p class="gtk-detail" id="svc-cav-detail" hidden></p><template id="svc-cav-texts">' +
-    items.map(function (x) { return '<p>' + esc(x.text) + '</p>'; }).join("") + '</template></div>');
   return h.join("");
 }
 // Overview: key findings and the per-criterion profile (INSIGHTS, insights.js)
@@ -813,7 +846,7 @@ function findingsCard(res) {
   if (!f.length) return "";
   return '<div class="card" id="svc-findings"><h2>Key findings</h2><ul class="findings">' +
     f.map(function (x) { return '<li data-finding="' + esc(x.key) + '">' + esc(x.text) + '</li>'; }).join("") +
-    '</ul><p class="muted small">Each line restates one stored number of this session, and nothing is measured again.</p></div>';
+    '</ul></div>';
 }
 // Ranking -> Robustness: the weight range in which the top model stays first
 function stabilityCard(res) {
@@ -874,35 +907,80 @@ function groupVal(kind, v) {
   if (v == null) return "—";
   return kind === "s" ? fmtTime(v) : kind === "mb" ? fmtMB(v) : kind === "usd" ? fmtUsd(v) : kind === "pct" ? fmtPct(v) : fmtNum(v);
 }
+// A run of a Size & agents group, on its Overview: the headline against the standard run (4-bit,
+// 4 agents), the change on each number, and every run of the group in one table (best marked).
+var GROUP_COLS = [["mean_latency_s", "Per flow", function (v) { return fmtTime(v); }, true],
+                  ["total_peak_mb", "GPU memory", function (v) { return gb(v); }, true],
+                  ["cost_per_1k_flows_usd", "Cost / 1,000", function (v) { return money(v); }, true],
+                  ["valid_rate", "Valid", function (v) { return fmtPct(v); }, false],
+                  ["accuracy", "Label match", function (v) { return fmtPct(v); }, false]];
+function isStdVariant(x) { return !x || !x.precision || (x.precision === "4bit" && +x.agents === 4); }
+function ratioWords(now, base, worse, better) {     // "2.7× slower", "as fast", "35% faster"
+  if (now == null || base == null || !base || !now) return null;
+  var r = now / base;
+  if (Math.abs(r - 1) < 0.05) return "about the same";
+  return r > 1 ? fmtNum(r, 1) + "× " + worse : fmtNum(base / now, 1) + "× " + better;
+}
+function groupHeadline(me, std) {
+  var a = me.metrics, b = std.metrics, out = [];
+  var t = ratioWords(a.mean_latency_s, b.mean_latency_s, "slower", "faster");
+  if (t) out.push(t === "about the same" ? "As fast as" : t + " than");
+  var c = a.cost_per_1k_flows_usd != null && b.cost_per_1k_flows_usd ? a.cost_per_1k_flows_usd / b.cost_per_1k_flows_usd : null;
+  var head = (out[0] || "Compared with") + " the standard run";
+  if (c != null) head += Math.abs(c - 1) < 0.05 ? " at the same cost" : c > 1 ? ", at " + fmtNum(c, 1) + "× the cost" : ", at " + fmtPct(c).replace(/\.0%$/, "%") + " of the cost";
+  if (a.valid_rate != null && b.valid_rate != null)
+    head += Math.abs(a.valid_rate - b.valid_rate) < 0.005 ? ", with the same valid answers" : ", with " + fmtPct(a.valid_rate) + " valid answers against " + fmtPct(b.valid_rate);
+  return head + ".";
+}
 function wireGroup(job, res) {
   var host = $("svc-changed-host"), id = job.job_id, exp = (res.session || {}).experiment;
   xpLoad(exp).then(function (runs) {
     if (SESSION.id !== id) return;
-    var me = runs.filter(function (r) { return r.session_id === id; })[0] || {}, v = (res.session || {}).variant || {};
-    var isStd = function (x) { return !x || !x.precision || (x.precision === "4bit" && +x.agents === 4); };
-    var std = runs.filter(function (r) { return r.session_id !== id && isStd(r.variant) && r.metrics && Object.keys(r.metrics).length; })[0];
-    var label = INSIGHTS.sizeAgents(v), total = exp.total || runs.length;
-    var head = '<h2>Run ' + exp.index + ' of ' + total + ' in Size &amp; agents: ' + esc(label) + '</h2>';
-    var body;
-    if (isStd(v)) {
-      body = '<p class="small" style="margin-top:0">This is the standard run (4-bit, 4 agents). The other ' + (total - 1) + ' runs measured the same alerts on the same GPU at other model sizes or numbers of agents.</p>';
-    } else if (!std) {
-      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total === 2 ? "run" : (total - 1) + " runs") + '. ' + (total === 2 ? "The other run is not" : "None of them is") + ' the standard 4-bit, 4-agent run, so the differences are shown side by side in Size &amp; agents.</p>';
-    } else {
-      var models = Object.keys(me.metrics || {});
-      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total === 2 ? "run" : (total - 1) + " runs") + '. Against the standard run (4-bit, 4 agents):</p>' +
-        '<div class="table-wrap"><table id="svc-group-table"><thead><tr>' + (models.length > 1 ? '<th>Model</th>' : "") + '<th>Measure</th><th class="num">This run</th><th class="num">Standard</th><th class="num">Change</th></tr></thead><tbody>' +
-        models.map(function (m) {
-          var a = me.metrics[m] || {}, b = (std.metrics || {})[m] || {};
-          return XP_ROWS.map(function (row, i) {
-            return '<tr>' + (models.length > 1 ? '<td class="mono">' + (i ? "" : esc(short(m))) + '</td>' : "") + '<td>' + row[1] + '</td><td class="num">' + groupVal(row[2], a[row[0]]) +
-              '</td><td class="num">' + groupVal(row[2], b[row[0]]) + '</td><td class="num">' + groupChange(a[row[0]], b[row[0]], row[3]) + '</td></tr>';
-          }).join("");
-        }).join("") + '</tbody></table></div>';
+    var model = ((res.per_model || [])[0] || {}).model, v = (res.session || {}).variant || {}, total = exp.total || runs.length;
+    var rows = runs.map(function (r) {
+      var keys = Object.keys(r.metrics || {}), m = (r.metrics || {})[model] || (r.metrics || {})[keys[0]];
+      return { r: r, me: r.session_id === id, m: m || null, label: INSIGHTS.sizeAgents(r.variant), std: isStdVariant(r.variant) };
+    });
+    var me = rows.filter(function (x) { return x.me; })[0], std = rows.filter(function (x) { return !x.me && x.std && x.m; })[0];
+    // the headline and the change on each number, against the standard run
+    if (me && me.m && std && !isStdVariant(v) && (res.per_model || []).length === 1) {
+      $("svc-headline").textContent = groupHeadline({ metrics: me.m }, { metrics: std.m });
+      [["mean_latency_s", "slower", "faster", fmtTime], ["total_peak_mb", "more", "less", gb], ["cost_per_1k_flows_usd", "more", "less", money]].forEach(function (k) {
+        var el = document.querySelector('#svc-tiles [data-kpi="' + k[0] + '"]'), w = ratioWords(me.m[k[0]], std.m[k[0]], k[1], k[2]);
+        if (!el || !w) return;
+        var up = me.m[k[0]] > std.m[k[0]] * 1.05, dn = me.m[k[0]] < std.m[k[0]] * 0.95;
+        el.innerHTML = '<span class="' + (up ? "kpi-up" : dn ? "kpi-dn" : "") + '">' + (up ? "▲ " : dn ? "▼ " : "") + esc(w === "about the same" ? "same as standard" : w.replace(/ (slower|faster|more|less)$/, "") + " vs " + k[3](std.m[k[0]])) + '</span>';
+      });
     }
-    host.innerHTML = '<div class="card" id="svc-group">' + head + body +
-      '<div class="actions"><a class="btn primary" href="#/session/' + enc(id) + '/variants">Compare all ' + total + ' runs</a>' +
-      '<span class="small muted" id="svc-group-pred" hidden></span></div></div>';     // predicted values: phase 2
+    // every run, best value of each column marked, bars relative to the largest
+    var cols = GROUP_COLS.filter(function (c) { return rows.some(function (x) { return x.m && x.m[c[0]] != null; }); });
+    var best = {};
+    cols.forEach(function (c) {
+      var vals = rows.map(function (x) { return x.m ? x.m[c[0]] : null; }).filter(function (x) { return x != null; });
+      best[c[0]] = vals.length ? (c[3] ? Math.min.apply(null, vals) : Math.max.apply(null, vals)) : null;
+      best[c[0] + ":max"] = Math.max.apply(null, vals.concat([1e-9]));
+    });
+    var isBest = function (x, c) { var v = x.m && x.m[c[0]]; return v != null && best[c[0]] != null && Math.abs(v - best[c[0]]) <= Math.abs(best[c[0]]) * 0.005 && rows.filter(function (y) { return y.m && y.m[c[0]] != null; }).length > 1; };
+    var names = function (c) { return rows.filter(function (x) { return isBest(x, c); }).map(function (x) { return x.me ? "this run" : x.label; }); };
+    var find = [], fast = names(cols[0] || GROUP_COLS[0]), cheap = cols.some(function (c) { return c[0] === "cost_per_1k_flows_usd"; }) ? names(GROUP_COLS[2]) : [];
+    if (fast.length === 1) find.push("Fastest" + (cheap.length === 1 && cheap[0] === fast[0] ? " and cheapest" : "") + ": " + fast[0] + ".");
+    if (cheap.length === 1 && cheap[0] !== fast[0]) find.push("Cheapest: " + cheap[0] + ".");
+    if (cols.some(function (c) { return c[0] === "accuracy"; })) { var acc = names(GROUP_COLS[4]); if (acc.length === 1) find.push("Best label match: " + acc[0] + "."); }
+    var eff = typeof xpEffects === "function" ? xpEffects(xpCells(runs), "mean_latency_s") : null;
+    if (eff && eff.lede) find.push(eff.lede);
+    var table = '<div class="table-wrap"><table id="svc-group-table"><thead><tr><th>Run</th>' + cols.map(function (c) { return '<th' + (c[3] !== false && c[0] !== "valid_rate" && c[0] !== "accuracy" ? "" : ' class="num"') + '>' + c[1] + '</th>'; }).join("") + '</tr></thead><tbody>' +
+      rows.map(function (x) {
+        var head = '<td>' + (x.me ? '<b>' + esc(x.label) + '</b> <span class="muted small">this run</span>' : x.m ? '<a href="#/session/' + enc(x.r.session_id) + '/overview">' + esc(x.label) + '</a>' : esc(x.label) + ' <span class="muted small">' + esc(String(x.r.status || "not finished").toLowerCase()) + '</span>') +
+          (x.std ? ' <span class="chip std">standard</span>' : "") + '</td>';
+        return '<tr' + (x.me ? ' class="me"' : "") + '>' + head + cols.map(function (c) {
+          var val = x.m ? x.m[c[0]] : null, mark = isBest(x, c) ? ' class="best"' : "";
+          if (c[0] === "valid_rate" || c[0] === "accuracy") return '<td class="num"><span' + mark + '>' + (val == null ? "—" : c[2](val)) + '</span></td>';
+          return '<td><span class="db"><span class="t"><i style="width:' + (val == null ? 0 : Math.max(2, 100 * val / best[c[0] + ":max"])).toFixed(1) + '%"></i></span><span class="num"><span' + mark + '>' + (val == null ? "—" : c[2](val)) + '</span></span></span></td>';
+        }).join("") + '</tr>';
+      }).join("") + '</tbody></table></div>';
+    host.innerHTML = '<div class="card" id="svc-group"><h2>The ' + total + ' runs' + infoI("The same alerts on the same GPU, only the model size and the number of agents change. Green marks the best value in each column. Bars are relative to the largest value.") + '</h2>' +
+      (find.length ? '<p class="rsec-a" id="svc-group-find">' + esc(find.join(" ")) + '</p>' : "") + table +
+      '<div class="actions"><a class="btn" href="#/session/' + enc(id) + '/variants">Size &amp; agents</a></div></div>';
     addExports(host);
   });
 }

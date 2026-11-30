@@ -735,6 +735,17 @@
   .rep-spread { margin: 0 6px 4px; }
   .finding-line { margin: 4px 0 10px; }
   .xp-chip { display: inline-block; margin-top: 4px; }
+  /* findings first (2026-11-30): data bars in table cells, best value, change on a KPI, the cost / label-match chart */
+  .db { display: grid; grid-template-columns: minmax(50px, 1fr) auto; gap: 8px; align-items: center; min-width: 140px; }
+  .db .t { display: block; height: 7px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+  .db .t i { display: block; height: 100%; background: var(--series-1); }
+  #svc-group tr.me td { background: color-mix(in srgb, var(--cta) 14%, transparent); }
+  #svc-group .best, .best { color: var(--success); font-weight: 700; }
+  .kpi-up { color: var(--danger, #b3261e); } .kpi-dn { color: var(--success); }
+  #svc-tiles .tile .w { font-variant-numeric: tabular-nums; }
+  svg.xp-trade { width: 100%; max-width: 560px; height: auto; display: block; }
+  svg.xp-trade .grid { stroke: var(--border); } svg.xp-trade .tick { font-size: 11px; fill: var(--muted); } svg.xp-trade .lbl { font-size: 11.5px; fill: var(--text); }
+  .rsec-a { font-weight: 600; }
   .across .ac-rows { display: grid; gap: 8px; margin: 10px 0; }
   .across .ac-row { display: grid; grid-template-columns: minmax(120px, 190px) 1fr minmax(90px, auto); gap: 10px; align-items: center; padding: 4px 6px; border-radius: 6px; }
   .across .ac-row.me { outline: 2px solid var(--accent); outline-offset: 1px; }

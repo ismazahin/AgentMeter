@@ -56,7 +56,7 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     log(!(await p.$('#svc-profile')) && !(await p.$('#svc-scorecard')) && (await p.$$('#svc-models-table tbody tr')).length === 2 &&
         (await p.$$('#svc-models-table .tgt-bar[data-crit="latency"]')).length === 2 && (await p.$$('#svc-models-table .tgt-bar[data-crit="tokens"]')).length === 2,
         'overview: one Scores table (no separate profile or scorecard), a target bar for latency and tokens per model');
-    log(!(await p.$('#svc-models-table .tgt-bar[data-crit="vram"]')) && /no working VRAM readings/.test(await p.textContent('#svc-scores')), 'overview: VRAM without readings has no bar, and the card says so');
+    log(!(await p.$('#svc-models-table .tgt-bar[data-crit="vram"]')) && /No working VRAM readings/.test(await p.getAttribute('#svc-scores h2 .info-i', 'data-tip')), 'overview: VRAM without readings has no bar, and the card says so');
     log(/Latency: 1\.00 of 1\.00/.test(await p.getAttribute('#svc-models-table .tgt-bar[data-crit="latency"]', 'aria-label')), 'overview: a target bar names its value');
     const grades = await p.$$eval('#svc-models-table [data-grade]', x => x.map(e => e.getAttribute('data-grade')));
     log(grades.includes('best') && grades.every(g => ['best', 'close', 'behind'].includes(g)), 'overview: each value graded best, close or behind (' + grades.length + ' grades)');
@@ -71,7 +71,7 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     await p.waitForSelector('#svc-changed');
     log(/No earlier session|Since the last run/.test(await p.textContent('#svc-changed')), 'overview: "Since the last run" card answers (no earlier run yet)');
     await tab(p, csv, 'ranking/robustness', '#rank-boot');
-    log((await p.$$('#rank-boot-bars .hbar')).length === 2 && (await p.$$('#rank-boot-table tbody tr')).length === 2 && /resampled 500 times/.test(await p.textContent('#rank-boot')),
+    log((await p.$$('#rank-boot-bars .hbar')).length === 2 && (await p.$$('#rank-boot-table tbody tr')).length === 2 && /resampled 500 times/.test(await p.getAttribute('#rank-boot h2 .info-i', 'data-tip')),
         'robustness: bootstrap — how often each model comes first (500 resamples)');
     await tab(p, csv, 'ranking/tradeoffs', '#frontier-plot svg');
     log((await p.$$('#frontier-plot circle')).length === 2 && (await p.$$('#rank-frontier-table tbody tr')).length === 2 && /on the frontier|beaten/.test(await hoverText(p, '#frontier-plot g[data-hover] circle')),

@@ -49,6 +49,80 @@ function xpCells(runs) {
   return out;
 }
 
+// What matters more: the change in one measure when only the model size changes (agents fixed),
+// against the change when only the number of agents changes (size fixed), between neighbouring levels.
+function xpEffects(cells, k) {
+  var m = xpMeasure(k), out = { size: [], agents: [] };
+  var models = cells.reduce(function (a, c) { if (a.indexOf(c.model) < 0) a.push(c.model); return a; }, []);
+  models.forEach(function (md) {
+    var mine = cells.filter(function (c) { return c.model === md && xpVal(c, k) != null; });
+    var sizes = XP_SIZES.filter(function (p) { return mine.some(function (c) { return c.precision === p; }); });
+    var ags = mine.reduce(function (a, c) { if (a.indexOf(c.agents) < 0) a.push(c.agents); return a; }, []).sort(function (a, b) { return a - b; });
+    var at = function (p, n) { return mine.filter(function (c) { return c.precision === p && c.agents === n; })[0]; };
+    ags.forEach(function (n) { for (var i = 1; i < sizes.length; i++) { var x = at(sizes[i - 1], n), y = at(sizes[i], n);
+      if (x && y) out.size.push({ label: XP_SIZE_LABEL[sizes[i - 1]] + " → " + XP_SIZE_LABEL[sizes[i]] + ", " + n + " agent" + (n === 1 ? "" : "s"), d: xpVal(y, k) - xpVal(x, k), r: xpVal(x, k) ? xpVal(y, k) / xpVal(x, k) : null, model: md }); } });
+    sizes.forEach(function (p) { for (var i = 1; i < ags.length; i++) { var x = at(p, ags[i - 1]), y = at(p, ags[i]);
+      if (x && y) out.agents.push({ label: ags[i - 1] + " → " + ags[i] + " agents, " + XP_SIZE_LABEL[p], d: xpVal(y, k) - xpVal(x, k), r: xpVal(x, k) ? xpVal(y, k) / xpVal(x, k) : null, model: md }); } });
+  });
+  if (!out.size.length || !out.agents.length) return null;
+  var span = function (l) { var a = l.map(function (x) { return Math.abs(x.d); }); return [Math.min.apply(null, a), Math.max.apply(null, a)]; };
+  var s1 = span(out.size), s2 = span(out.agents), f = function (v) { return xpFmt(v, k); };
+  var rng = function (r) { return r[0] === r[1] || f(r[0]) === f(r[1]) ? f(r[1]) : f(r[0]) + " to " + f(r[1]); };
+  // the verb follows the sign: all up "adds", all down "saves" (or "loses" for higher-is-better), mixed "changes it by"
+  var verb = function (l) { var up = l.every(function (x) { return x.d >= 0; }), dn = l.every(function (x) { return x.d <= 0; });
+    return up ? (m[4] ? "adds" : "gains") : dn ? (m[4] ? "saves" : "loses") : "changes it by"; };
+  var sizeWins = s1[1] >= s2[1];
+  out.lede = (sizeWins ? "Model size matters more" : "The number of agents matters more") + " for " + m[1].toLowerCase() + ". A larger model " + verb(out.size) + " " + rng(s1) +
+    ", more agents " + verb(out.agents) + " " + rng(s2) + ".";
+  out.max = Math.max(s1[1], s2[1]) || 1;
+  return out;
+}
+function xpEffectCard(cells) {
+  var k = XP.effect || "mean_latency_s", e = xpEffects(cells, k);
+  if (!e) return "";
+  var row = function (x, cls) {
+    var signed = (x.d > 0 ? "+" : x.d < 0 ? "−" : "") + xpFmt(Math.abs(x.d), k);
+    return '<div class="ac-row"><span class="small">' + esc(x.label) + '</span><span class="ac-track" aria-hidden="true"><i style="width:' + (100 * Math.abs(x.d) / e.max).toFixed(1) + '%;background:var(' + cls + ')"></i></span><span class="num small">' +
+      esc(signed + (x.r ? " · " + fmtNum(x.r, 1) + "×" : "")) + '</span></div>';
+  };
+  return '<div class="card across" id="xp-effect"><h2>What matters more, model size or number of agents?' + infoI("The change in one measure when only one setting changes and the other stays the same, measured on the same alerts and GPU.") + '</h2>' +
+    '<p class="rsec-a" id="xp-effect-lede">' + esc(e.lede) + '</p>' +
+    '<div class="xp-measures" role="group" aria-label="Measure">' + [["mean_latency_s", "Time per flow"], ["total_peak_mb", "GPU memory"], ["cost_per_1k_flows_usd", "Cost"], ["accuracy", "Label match"]].map(function (x) {
+      return '<button type="button" class="btn small-btn' + (x[0] === k ? " primary" : "") + '" data-xp-effect="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' +
+    '<div class="ac-rows">' + e.size.map(function (x) { return row(x, "--series-2"); }).join("") + e.agents.map(function (x) { return row(x, "--series-1"); }).join("") + '</div>' +
+    '<div class="legend"><span style="--c:var(--series-2)">Larger model</span><span style="--c:var(--series-1)">More agents</span></div></div>';
+}
+// Is the extra cost buying better answers? Each run: cost per 1,000 flows across, label match up.
+function xpTradeCard(cells, nFlows) {
+  var pts = cells.filter(function (c) { return c.m.cost_per_1k_flows_usd != null && c.m.accuracy != null; });
+  if (pts.length < 2) return "";
+  var W = 460, H = 240, L = 52, R = 16, T = 18, B = 40;
+  var xmax = Math.max.apply(null, pts.map(function (c) { return c.m.cost_per_1k_flows_usd; })) * 1.15 || 1;
+  var ymax = Math.min(1, Math.max(0.1, Math.ceil(Math.max.apply(null, pts.map(function (c) { return c.m.accuracy; })) * 10 + 1) / 10));
+  var X = function (v) { return L + (W - L - R) * v / xmax; }, Y = function (v) { return H - B - (H - T - B) * v / ymax; };
+  var cheap = pts.slice().sort(function (a, b) { return a.m.cost_per_1k_flows_usd - b.m.cost_per_1k_flows_usd; })[0];
+  var top = pts.slice().sort(function (a, b) { return b.m.accuracy - a.m.accuracy || a.m.cost_per_1k_flows_usd - b.m.cost_per_1k_flows_usd; })[0];
+  var lab = function (c) { return XP_SIZE_LABEL[c.precision] + ", " + c.agents; };
+  var lede;
+  if (top === cheap || top.m.accuracy <= cheap.m.accuracy + 1e-9) lede = "No. The cheapest run, " + lab(cheap) + " agents, matches the reference labels as often as any other.";
+  else {
+    var more = nFlows ? Math.round((top.m.accuracy - cheap.m.accuracy) * nFlows) : null;
+    lede = fmtNum(top.m.cost_per_1k_flows_usd / cheap.m.cost_per_1k_flows_usd, 1) + "× the cost (" + lab(top) + " agents against " + lab(cheap) + ") for " +
+      (more != null ? more + " more right label" + (more === 1 ? "" : "s") + " out of " + fmtNum(nFlows) : fmtNum((top.m.accuracy - cheap.m.accuracy) * 100, 0) + " more points of label match") + "." +
+      (nFlows && nFlows < 40 ? " Too few alerts to be sure." : "");
+  }
+  var g = [];
+  for (var t = 0; t <= ymax + 1e-9; t += ymax <= 0.5 ? 0.1 : 0.2) g.push('<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '" class="grid"/><text x="' + (L - 6) + '" y="' + (Y(t) + 4).toFixed(1) + '" text-anchor="end" class="tick">' + Math.round(t * 100) + '%</text>');
+  [0, 0.5, 1].forEach(function (f) { g.push('<text x="' + X(xmax * f).toFixed(1) + '" y="' + (H - B + 16) + '" text-anchor="middle" class="tick">$' + fmtNum(xmax * f, 2) + '</text>'); });
+  g.push('<text x="' + ((L + W - R) / 2) + '" y="' + (H - 6) + '" text-anchor="middle" class="tick">cost per 1,000 flows</text>');
+  pts.forEach(function (c) {
+    var me = c.sid === (SESSION.id || "");
+    g.push('<circle cx="' + X(c.m.cost_per_1k_flows_usd).toFixed(1) + '" cy="' + Y(c.m.accuracy).toFixed(1) + '" r="6" fill="' + (me ? "var(--cta)" : XP_COLOR[c.precision]) + '"><title>' + esc(lab(c) + " agents: " + money(c.m.cost_per_1k_flows_usd) + ", " + fmtPct(c.m.accuracy)) + '</title></circle>' +
+      '<text x="' + X(c.m.cost_per_1k_flows_usd).toFixed(1) + '" y="' + (Y(c.m.accuracy) - 10).toFixed(1) + '" text-anchor="middle" class="lbl">' + esc(lab(c)) + '</text>');
+  });
+  return '<div class="card" id="xp-trade"><h2>Is the extra cost buying better answers?' + infoI("Each dot is one run: its cost per 1,000 flows across, how often its label matches the reference label up. Up and to the left is better.") + '</h2>' +
+    '<p class="rsec-a" id="xp-trade-lede">' + esc(lede) + '</p><svg class="xp-trade" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(lede) + '">' + g.join("") + '</svg></div>';
+}
 function renderVariants(res) {
   var host = $("spanel-variants"), exp = res && res.session && res.session.experiment;
   if (!host || !exp) return;
@@ -70,6 +144,7 @@ function renderVariants(res) {
     (done < total ? "Runs still running or waiting appear here as they finish." : "") + '</p>' +
     ((exp.skipped || []).length ? '<p class="small warn-text">Not run: ' + esc(exp.skipped.map(function (x) { return short(x.model) + " at " + (XP_SIZE_LABEL[x.precision] || x.precision); }).join(", ")) + ', which do not fit this GPU\'s memory.</p>' : "") + '</div>');
   h.push('<div class="card" id="xp-changed"><h2>What changed</h2>' + xpChanged(cells, models, sizes, agents) + '</div>');
+  h.push(xpEffectCard(cells), xpTradeCard(cells, (res.session || {}).n_flows));
   h.push('<div class="card" id="xp-charts"><h2>' + esc(m[1]) + '</h2><div class="xp-measures" role="group" aria-label="Measure">' +
     XP_MEASURES.map(function (x) { return '<button type="button" class="btn small-btn' + (x[0] === XP.measure ? " primary" : "") + '" data-xp-measure="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>' +
     '<div class="xp-legend">' + sizes.map(function (p) { return '<span><i style="background:' + XP_COLOR[p] + '"></i>' + XP_SIZE_LABEL[p] + '</span>'; }).join("") +
@@ -78,6 +153,7 @@ function renderVariants(res) {
   h.push('<div class="card" id="xp-heat"><h2>Heatmap · ' + esc(m[1]) + '</h2><div class="xp-panels">' + models.map(function (md) { return '<div><h3 style="margin:10px 0 4px">' + esc(nick(md)) + '</h3>' + xpHeat(cells, md, sizes, agents, XP.measure) + '</div>'; }).join("") + '</div></div>');
   h.push('<div class="card" id="xp-table"><div class="row" style="margin-top:0;justify-content:space-between"><h2>Every run</h2><button type="button" class="btn small-btn" id="xp-csv">Download CSV</button></div>' + xpTable(cells, runs) + '</div>');
   host.innerHTML = h.join("");
+  host.querySelectorAll("[data-xp-effect]").forEach(function (b) { b.addEventListener("click", function () { XP.effect = b.getAttribute("data-xp-effect"); renderVariants(res); }); });
   host.querySelectorAll("[data-xp-measure]").forEach(function (b) { b.addEventListener("click", function () { XP.measure = b.getAttribute("data-xp-measure"); renderVariants(res); }); });
   $("xp-csv").addEventListener("click", function () { xpCsv(cells, exp.id); });
   // runs still waiting or running: look again, so the charts fill in as they finish

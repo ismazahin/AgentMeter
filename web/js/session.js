@@ -457,7 +457,7 @@ function renderSession(res, job) {
     '<span class="chip">' + fmtNum(s.n_flows) + ' flows</span><span class="chip">' + esc((s.source_type || "").toUpperCase()) + '</span>' +
     '<span class="chip">' + (s.accuracy_available ? "labelled" : "no reference labels") + '</span>' +
     (job.title && vs ? '<span class="chip">' + esc(vs) + '</span>' : "") +
-    (s.variant && !s.variant.standard ? '<span class="chip" title="Model size and number of agents of this run">' + esc(s.variant.label) + '</span>' : "") +
+    (s.variant && !s.variant.standard ? '<span class="chip" title="Model size and number of agents of this run">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>' : "") +
     (s.experiment ? '<a class="chip" href="#/session/' + enc(job.job_id) + '/variants" title="One of the runs compared in Size &amp; agents">Run ' + s.experiment.index + ' of ' + s.experiment.total + '</a>' : "") +
     '<button type="button" class="chip mono copy-id" data-copy="' + esc(job.job_id) + '" title="Copy the session id ' + esc(job.job_id) + '">ID ' +
       esc((/_([0-9a-f]{32})$/.exec(job.job_id) || [0, job.job_id])[1].slice(0, 8)) + '</button>' +
@@ -829,14 +829,15 @@ function sameSetup(id) {
 // A run compared in Size & agents: where it sits in its group and how it differs from the standard
 // run (4-bit, 4 agents) of the same group, which measured the same alerts on the same GPU. Earlier
 // sessions on the same flows would be other groups, so they are not the reference here.
-var XP_ROWS = [["mean_latency_s", "Latency per flow", "s", true], ["total_peak_mb", "Total GPU memory", "mb", true],
-               ["mean_tokens_per_flow", "Tokens per flow", "n", true], ["cost_per_1k_flows_usd", "Cost per 1,000 flows", "usd", true],
-               ["valid_rate", "Valid answers", "pct", false]];
-function groupChange(now, std, lowerBetter) {
+// [key, label, unit, words when higher / lower than the standard run]
+var XP_ROWS = [["mean_latency_s", "Latency per flow", "s", ["slower", "faster"]], ["total_peak_mb", "Total GPU memory", "mb", ["more", "less"]],
+               ["mean_tokens_per_flow", "Tokens per flow", "n", ["more", "fewer"]], ["cost_per_1k_flows_usd", "Cost per 1,000 flows", "usd", ["more", "less"]],
+               ["valid_rate", "Valid answers", "pct", ["higher", "lower"]]];
+function groupChange(now, std, words) {
   if (now == null || std == null || !std) return '<span class="muted">—</span>';
   var r = now / std;
   if (Math.abs(r - 1) < 0.05) return '<span class="muted">about the same</span>';
-  var word = r > 1 ? (lowerBetter ? "more" : "higher") : (lowerBetter ? "less" : "lower");
+  var word = r > 1 ? words[0] : words[1];
   return esc((r >= 1 ? fmtNum(r, 1) + "× " : fmtPct(1 - r) + " ") + word);
 }
 function groupVal(kind, v) {
@@ -850,13 +851,13 @@ function wireGroup(job, res) {
     var me = runs.filter(function (r) { return r.session_id === id; })[0] || {}, v = (res.session || {}).variant || {};
     var isStd = function (x) { return !x || !x.precision || (x.precision === "4bit" && +x.agents === 4); };
     var std = runs.filter(function (r) { return r.session_id !== id && isStd(r.variant) && r.metrics && Object.keys(r.metrics).length; })[0];
-    var label = v.label || "4-bit, 4 agents", total = exp.total || runs.length;
+    var label = INSIGHTS.sizeAgents(v), total = exp.total || runs.length;
     var head = '<h2>Run ' + exp.index + ' of ' + total + ' in Size &amp; agents: ' + esc(label) + '</h2>';
     var body;
     if (isStd(v)) {
       body = '<p class="small" style="margin-top:0">This is the standard run (4-bit, 4 agents). The other ' + (total - 1) + ' runs measured the same alerts on the same GPU at other model sizes or numbers of agents.</p>';
     } else if (!std) {
-      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total - 1) + ' run' + (total === 2 ? "" : "s") + '. None of them is the standard 4-bit, 4-agent run, so the differences are shown side by side in Size &amp; agents.</p>';
+      body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total - 1) + ' run' + (total === 2 ? "" : "s") + '. ' + (total === 2 ? "The other run is not" : "None of them is") + ' the standard 4-bit, 4-agent run, so the differences are shown side by side in Size &amp; agents.</p>';
     } else {
       var models = Object.keys(me.metrics || {});
       body = '<p class="small" style="margin-top:0">The same alerts, GPU and threshold as the other ' + (total - 1) + ' run' + (total === 2 ? "" : "s") + '. Against the standard run (4-bit, 4 agents):</p>' +

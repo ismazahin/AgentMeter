@@ -52,6 +52,11 @@
   // ---- Overview: key findings ------------------------------------------------------
   // Short sentences, each tied to one stored number. Order: the measured difference,
   // the tail, where the time goes, the agentic overhead, cost, accuracy (context).
+  // "16-bit, 1 agent" from a variant (sessions stored before the singular was fixed said "1 agents")
+  function sizeAgents(v) {
+    var n = +(v || {}).agents || 4, p = { "4bit": "4-bit", "8bit": "8-bit", "16bit": "16-bit" }[(v || {}).precision] || "4-bit";
+    return p + ", " + n + " agent" + (n === 1 ? "" : "s");
+  }
   function agTitle(a) { a = String(a || ""); return a.charAt(0).toUpperCase() + a.slice(1); }
   function keyFindings(res) {
     var out = [], rel = res.relative_comparison, pm = res.per_model || [];
@@ -859,7 +864,7 @@
     var cp = criteriaProfile(res), vv = (res.session || {}).variant;
     if (cp.rows.length && vv && vv.standard === false) {
       out["How does each model score on each criterion?"] = "Not graded. The score targets are set for the standard pipeline (4-bit, 4 agents), and this run is " +
-        String(vv.label || "another size") + ".";
+        sizeAgents(vv) + ".";
     } else if (cp.rows.length) {
       var crit = cp.criteria.filter(function (k) { return !cp.missing[k]; }), nm = cp.rows.length;
       var met = function (k) { return cp.rows.filter(function (r) { return r.scores[k] != null && r.scores[k] >= 0.999; }).length; };
@@ -1037,7 +1042,7 @@
     var hg = handoffGraph(res);
     if (hg && hg.per_model.length) {
       var hx = maxBy(hg.per_model, function (m) { return m.resent_tokens; }), hn = minBy(hg.per_model, function (m) { return m.resent_tokens; });
-      if (hx && hn) out["What do agents pass to each other?"] = "Each flow re-sends about " + int(hx.resent_tokens) + " tokens of earlier answers to later agents" +
+      if (hx && hn && ((res.agents || {}).agent_order || []).length > 1) out["What do agents pass to each other?"] = "Each flow re-sends about " + int(hx.resent_tokens) + " tokens of earlier answers to later agents" +
         (many && Math.round(hn.resent_tokens) !== Math.round(hx.resent_tokens) ? " with " + nick(hx.model) + " (" + int(hn.resent_tokens) + " with " + nick(hn.model) + ")" : "") + ".";
     }
     var pc = ((res.prompt_composition || {}).per_model || []);
@@ -1551,7 +1556,7 @@
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,
               latencyTrend: latencyTrend, gpuTimeline: gpuTimeline, runningAt: runningAt, repeatability: repeatability,
-              trends: trends, trendSeries: trendSeries, setupKey: setupKey, compareSetups: compareSetups, excludedFrom: excludedFrom, repeatSummary: repeatSummary, STABLE_WITHIN: STABLE_WITHIN, STABLE_BY: STABLE_BY, envChanges: envChanges, changeText: changeText, runStats: runStats, welch: welch, compareRuns: compareRuns, tTwoSided: tTwoSided, runEstimate: runEstimate, flowGuidance: flowGuidance, measuredCells: measuredCells, isStandard: isStandard, variantOf: variantOf, sampleSize: sampleSize, tabSummaries: tabSummaries, verdictVsScore: verdictVsScore, nick: nick, plainText: plainText, sectionAnswers: sectionAnswers };
+              trends: trends, trendSeries: trendSeries, setupKey: setupKey, compareSetups: compareSetups, excludedFrom: excludedFrom, repeatSummary: repeatSummary, STABLE_WITHIN: STABLE_WITHIN, STABLE_BY: STABLE_BY, envChanges: envChanges, changeText: changeText, runStats: runStats, welch: welch, compareRuns: compareRuns, tTwoSided: tTwoSided, runEstimate: runEstimate, flowGuidance: flowGuidance, sizeAgents: sizeAgents, measuredCells: measuredCells, isStandard: isStandard, variantOf: variantOf, sampleSize: sampleSize, tabSummaries: tabSummaries, verdictVsScore: verdictVsScore, nick: nick, plainText: plainText, sectionAnswers: sectionAnswers };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.INSIGHTS = api;
 })(typeof window !== "undefined" ? window : globalThis);

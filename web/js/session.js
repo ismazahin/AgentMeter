@@ -485,7 +485,8 @@ function triageOf(x) { return x.res ? acrossPick((x.res.triage || {}).per_model,
 function outcomeOf(x) {
   var t = triageOf(x);
   if (!t.n_attacks && !t.n_benign) return null;
-  var na = t.n_attacks || 0, nb = t.n_benign || 0, miss = t.missed_attacks || 0, fa = t.false_escalations || 0;
+  var cb = (t.confusion || {}).Dismiss;           // true priority Dismiss = benign: what each benign alert was answered as
+  var na = t.n_attacks || 0, nb = t.n_benign || 0, miss = t.missed_attacks || 0, fa = cb ? (cb.Escalate || 0) + (cb.Investigate || 0) : t.false_escalations || 0;
   return { caught: na - miss, missed: miss, fa: fa, tn: nb - fa, na: na, nb: nb, n: na + nb, t: t };
 }
 function outcomeBar(o) {
@@ -527,7 +528,7 @@ function classCard(list) {
   var zero = classes.filter(function (t) { var v = me.c[t]; return v && v.n && !v.ok; });
   var share = function (v) { return v && v.n ? v.ok / v.n : null; };
   var worst = classes.slice().sort(function (a, b) { return (share(me.c[a]) == null ? 2 : share(me.c[a])) - (share(me.c[b]) == null ? 2 : share(me.c[b])); })[0];
-  var lede = zero.length ? andJoin(zero) + ": 0 of " + (zero.length === 1 ? me.c[zero[0]].n : "each") + " right" + (cols.length > 1 ? " in " + (me.x.me ? "this run" : me.x.label) : "") + "."
+  var lede = zero.length ? andJoin(zero) + (zero.length === 1 ? ": 0 of " + me.c[zero[0]].n + " right" : ": none right") + (cols.length > 1 ? " in " + (me.x.me ? "this run" : me.x.label) : "") + "."
     : share(me.c[worst]) === 1 ? "Every class answered right." : "Weakest class: " + worst + ", " + me.c[worst].ok + " of " + me.c[worst].n + " right.";
   var cell = function (v) {
     if (!v || !v.n) return '<td class="num muted">—</td>';
@@ -548,7 +549,7 @@ function workloadBody() {
   var toA = ((q.Escalate || 0) + (q.Investigate || 0)) / n, fa = o.fa / n, miss = o.missed / n, real = Math.max(0, toA - fa);
   var hours = vol * toA * WORK.min / 60;
   var w = function (v) { return (100 * v).toFixed(1); };
-  return '<p class="rsec-a" id="wl-lede">' + esc(fmtNum(Math.round(vol * toA)) + " alerts a day to analysts, " + fmtNum(Math.round(vol * fa)) + " of them false alarms, about " + fmtNum(Math.round(hours)) + " analyst hours. " +
+  return '<p class="rsec-a" id="wl-lede">' + esc((WORK.label ? WORK.label + ": " : "") + fmtNum(Math.round(vol * toA)) + " alerts a day to analysts, " + fmtNum(Math.round(vol * fa)) + " of them false alarms, about " + fmtNum(Math.round(hours)) + " analyst hours. " +
       fmtNum(Math.round(vol * miss)) + " attacks dismissed unseen.") + '</p>' +
     '<span class="outbar"><span class="o-ok" style="width:' + w(real) + '%">' + (real >= 0.09 ? fmtNum(Math.round(vol * real)) : "") + '</span><span class="o-fa" style="width:' + w(fa) + '%">' + (fa >= 0.09 ? fmtNum(Math.round(vol * fa)) : "") +
       '</span><span class="o-miss" style="width:' + w(miss) + '%">' + (miss >= 0.09 ? fmtNum(Math.round(vol * miss)) : "") + '</span><span class="o-tn" style="width:' + w(Math.max(0, 1 - toA - miss)) + '%"></span></span>' +
@@ -556,7 +557,7 @@ function workloadBody() {
 }
 function workloadCard(res) {
   var list = sessionEntries(res), x = list[0];
-  WORK.o = x ? outcomeOf(x) : null;
+  WORK.o = x ? outcomeOf(x) : null; WORK.label = list.length > 1 && x ? x.label : "";
   if (!WORK.o || !(WORK.o.t.queue)) return "";
   return '<div class="card" id="rel-workload"><h2>How much work for analysts?' + infoI("Your daily volume times this run's share of escalate and investigate answers. It uses this run's mix of attacks and benign alerts. Real traffic usually has more benign alerts.") + '</h2>' +
     '<div class="row" style="margin-top:0;gap:12px;flex-wrap:wrap"><label class="small">Alerts a day <input id="wl-vol" type="number" min="1" step="1000" value="' + WORK.vol + '" style="width:110px"></label>' +
@@ -1124,7 +1125,7 @@ function wireGroup(job, res) {
     });
     var isBest = function (x, c) { var v = x.m && x.m[c[0]]; return v != null && best[c[0]] != null && Math.abs(v - best[c[0]]) <= Math.abs(best[c[0]]) * 0.005 && rows.filter(function (y) { return y.m && y.m[c[0]] != null; }).length > 1; };
     var names = function (c) { return rows.filter(function (x) { return isBest(x, c); }).map(function (x) { return x.me ? "this run" : x.label; }); };
-    var find = [], fast = names(cols[0] || GROUP_COLS[0]), cheap = cols.some(function (c) { return c[0] === "cost_per_1k_flows_usd"; }) ? names(GROUP_COLS[2]) : [];
+    var find = [], fast = cols.some(function (c) { return c[0] === "mean_latency_s"; }) ? names(GROUP_COLS[0]) : [], cheap = cols.some(function (c) { return c[0] === "cost_per_1k_flows_usd"; }) ? names(GROUP_COLS[2]) : [];
     if (fast.length === 1) find.push("Fastest" + (cheap.length === 1 && cheap[0] === fast[0] ? " and cheapest" : "") + ": " + fast[0] + ".");
     if (cheap.length === 1 && cheap[0] !== fast[0]) find.push("Cheapest: " + cheap[0] + ".");
     if (cols.some(function (c) { return c[0] === "accuracy"; })) { var acc = names(GROUP_COLS[4]); if (acc.length === 1) find.push("Best label match: " + acc[0] + "."); }

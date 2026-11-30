@@ -18,7 +18,8 @@
 #
 # Fields (facts):
 #   model                         the subject model id
-#   measured.peak_vram_mb         mean peak device VRAM per flow (MB); null on CPU/mock
+#   measured.peak_vram_mb         total GPU memory of the run (MB): loaded weights + working memory; the mean
+#                                 per-flow working peak when the total was not measured; null on CPU/mock
 #   measured.mean_latency_s       mean end-to-end latency per flow (s)
 #   measured.is_efficiency_winner true when the head-to-head verdict names this model
 #   measured.verdict              more_efficient | mixed | tie | single_model

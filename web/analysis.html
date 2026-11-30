@@ -2681,7 +2681,7 @@
     steps.push("<b>Test it against your own limits.</b> Enter your latency, memory and token limits in the What-if constraint filter to see whether it passes, without a new run.");
     // a run at another model size or number of agents is not graded: the targets are set for 4-bit, 4 agents
     var vr = ((d.session || {}).variant) || {};
-    if (vr.standard === false || (vr.precision && (vr.precision !== "4bit" || +vr.agents !== 4)))
+    if (vr.standard === false || (vr.precision && (vr.precision !== "4bit" || (+vr.agents || 4) !== 4)))
       box.innerHTML = "<div><h3>Where the score comes from</h3><p class='ds-lede'>" + esc(name) + " is not graded. This run is " + esc((vr.precision || "").replace("bit", "-bit") + ", " + vr.agents + " agent" + (+vr.agents === 1 ? "" : "s")) +
         ", and the score targets are set for 4-bit, 4 agents. Compare it with the other runs under Size &amp; agents.</p></div>" +
         "<div><h3>Before you deploy it</h3><ol class='ds-steps'>" + steps.filter(function (x) { return !/Treat|Compare it with the runner-up/.test(x); }).map(function (s) { return "<li><span>" + s + "</span></li>"; }).join("") + "</ol></div>";

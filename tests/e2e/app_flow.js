@@ -263,7 +263,7 @@ async function frameOf(p) {
   log(/no reference labels/.test(await p.textContent('#session-chips')) && !/Accuracy/.test(await p.textContent('#svc-models-table thead')), 'PCAP session: efficiency only, no accuracy column');
   await p.goto(BASE + '/app.html#/session/' + job2 + '/accuracy'); await p.waitForSelector('#spanel-reliability:not([hidden]) #rel-table');
   log(!/Reference-label check/.test(await p.textContent('#rel-table thead')), 'PCAP session: an old Accuracy link opens Output Reliability, without the reference-label check');
-  log(/single-model/.test(await p.textContent('#svc-headline')), 'PCAP 1-model session: headline says single-model run');
+  log(/takes .+ per flow/.test(await p.textContent('#svc-headline')), 'PCAP 1-model session: the headline is what it measured: ' + await p.textContent('#svc-headline'));
   await tab(p, 'performance', 'statistics');
   log(/single-model|two models/i.test(await p.textContent('#stats-effects-card')), 'PCAP 1-model session: effect sizes explain they need two models');
 

@@ -37,7 +37,7 @@ async function embedded(p, job, labelled, nModels, tag) {
   if (nModels < 2) {                                                // one model: nothing to rank, the embed opens under Performance
     await p.waitForSelector('#rank-one');
     log(!(await p.$('#analysis-frame:visible')), tag + ': one model, so Model Ranking says there is nothing to rank (no embedded score tables)');
-    await p.click('#stab-performance'); await p.click('#ssub-statistics');
+    await p.click('#stab-performance'); await p.click('#ssub-latency');
   }
   await p.waitForSelector('#analysis-frame');
   const fr = await (await p.$('#analysis-frame')).contentFrame();
@@ -56,6 +56,12 @@ async function embedded(p, job, labelled, nModels, tag) {
     const miss = await fr.$$eval('.acc-missing', (els, all) => els.filter(e => all || e.offsetParent !== null).map(e => e.textContent).join(' '), nModels < 2);   // one model: the score part is not on screen
     log(/not measured for unlabelled input/i.test(miss), tag + ': "accuracy not measured for unlabelled input"');
   }
+  if (nModels < 2) {                                                // one model: no model-against-model test is embedded
+    await p.click('#stab-performance'); await p.click('#ssub-statistics'); await p.waitForTimeout(400);
+    log(!(await fr.$$eval('[data-part="stats"].part-on', xs => xs.some(x => x.offsetParent))), tag + ': Performance › Statistics has no model-against-model test for one model');
+    await p.screenshot({ path: S + '/' + tag + '-detailed.png', fullPage: true });
+    return;
+  }
   await p.click('#stab-performance'); await p.click('#ssub-statistics');
   await fr.waitForFunction(() => [...document.querySelectorAll('[data-part="stats"].part-on')].some(x => x.offsetParent), null, { timeout: 10000 });
   log((await p.$$('#analysis-frame')).length === 1, tag + ': Performance › Statistics shows the embedded statistics (same page, no reload)');
@@ -73,9 +79,9 @@ async function embedded(p, job, labelled, nModels, tag) {
   // projection (its slider recomputes in the browser) and verdict agreement (2026-11-10)
   await p.goto(ORIGIN + '/app.html#/session/' + csvJob + '/reliability'); await p.waitForSelector('#spanel-reliability:not([hidden]) #rel-small', { timeout: 20000 });
   // fewer than 20 flows: the cards that need more are hidden behind one card that says why
-  log(await p.isHidden('#rel-accuracy-stats') && await p.isHidden('#rel-confusion') && await p.isHidden('#rel-soc') && /3 cards are hidden/.test(await p.textContent('#rel-small')) &&
-      !/Which classes/.test(await p.textContent('#spanel-reliability .report-toc')) && !!(await p.$('#triage-gate-small')) && !/Triage gate/.test(await p.textContent('#triage-table thead')),
-      'reliability (few flows): ranges, confusion and SOC projection hidden with the reason, no triage gate verdict');
+  log(await p.isHidden('#rel-accuracy-stats') && await p.isHidden('#rel-confusion') && await p.isHidden('#rel-soc') && /4 cards are hidden/.test(await p.textContent('#rel-small')) && await p.isHidden('#rel-workload') &&
+      !/mix up/.test(await p.textContent('#spanel-reliability .report-toc')) && !!(await p.$('#triage-gate-small')) && !/Triage gate/.test(await p.textContent('#triage-table thead')),
+      'reliability (few flows): ranges, confusion and SOC projection hidden with the reason, no triage gate verdict: ' + await p.textContent('#rel-small'));
   await p.click('#rel-small [data-show-small]');
   await p.waitForSelector('#rel-accuracy-stats:not([hidden])');
   log(!(await p.$('#rel-small')) && await p.isVisible('#rel-soc'), 'reliability: Show anyway shows them');

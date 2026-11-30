@@ -746,6 +746,25 @@
   svg.xp-trade { width: 100%; max-width: 560px; height: auto; display: block; }
   svg.xp-trade .grid { stroke: var(--border); } svg.xp-trade .tick { font-size: 11px; fill: var(--muted); } svg.xp-trade .lbl { font-size: 11.5px; fill: var(--text); }
   .rsec-a { font-weight: 600; }
+  .picks { display: grid; gap: 8px; margin: 6px 0 10px; }
+  .pick { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; font-size: 14px; }
+  .pdot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); } .pdot.warn { background: var(--warn-text, #b7791f); } .pdot.bad { background: var(--danger); }
+  :root { --o-ok: #1F8A4C; --o-miss: #C2362B; --o-fa: #D48A12; --o-tn: #6B7891; }
+  .outbar { display: flex; height: 24px; border-radius: 6px; overflow: hidden; background: var(--surface-2); font: 600 11.5px var(--font-sans, inherit); }
+  .outbar span { display: grid; place-items: center; color: #fff; min-width: 0; }
+  .o-ok { background: var(--o-ok); } .o-miss { background: var(--o-miss); } .o-fa { background: var(--o-fa); } .o-tn { background: var(--o-tn); }
+  .across .ac-row .outbar { height: 20px; }
+  #rel-classes-table td.hm { font-weight: 600; border: 2px solid var(--surface); border-radius: 6px; }
+  .hm-ok { background: var(--success-soft); color: var(--success); } .hm-bad { background: var(--danger-soft); color: var(--danger); } .hm-mid { background: var(--accent-soft); color: var(--accent-text); }
+  #rel-classes-table th.me { color: var(--text); }
+  .rng { position: relative; display: block; height: 20px; }
+  .rng .rg-ax { position: absolute; left: 0; right: 0; top: 9px; height: 2px; background: var(--surface-2); }
+  .rng .rg-bar { position: absolute; top: 6px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--series-1) 35%, transparent); }
+  .rng .rg-dot { position: absolute; top: 4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--series-1); }
+  .ac-row.me .rng .rg-dot { background: var(--cta); outline: 1px solid var(--text); }
+  .rng .rg-p95 { position: absolute; top: 2px; width: 2px; height: 16px; background: var(--text); }
+  .rng .rg-lim { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed var(--danger); }
+  #perf-gpus tr.me td, #rel-outcome .ac-row.me { background: color-mix(in srgb, var(--cta) 14%, transparent); }
   .across .ac-rows { display: grid; gap: 8px; margin: 10px 0; }
   .across .ac-row { display: grid; grid-template-columns: minmax(120px, 190px) 1fr minmax(90px, auto); gap: 10px; align-items: center; padding: 4px 6px; border-radius: 6px; }
   .across .ac-row.me { outline: 2px solid var(--accent); outline-offset: 1px; }

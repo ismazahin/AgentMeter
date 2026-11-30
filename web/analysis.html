@@ -676,7 +676,9 @@
   /* inside a session report: the same section look as the app (no box, a hairline above, serif question) */
   html.embed:has(body.solo), body.solo, body.solo .app, body.solo .main { background: transparent !important; }
   body.solo .panel[data-part] { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 28px 0 0; margin: 28px 0 0; }
-  body.solo .panel[data-part] > h2 { font-family: var(--serif); font-weight: 400; font-size: 23px; line-height: 1.25; }
+  /* inside the app: the app's type (Inter, equal-width digits), no serif headings or monospace numbers */
+  body.solo .panel[data-part] > h2 { font-family: var(--sans); font-weight: 650; font-size: 19px; line-height: 1.25; letter-spacing: 0; }
+  body.solo tbody td, body.solo .bar-v, body.solo .val { font-family: var(--sans); font-variant-numeric: tabular-nums; }
   body.solo .panel, body.solo .highlights { margin-left: 0; margin-right: 0; }
   body.solo .highlights { margin-bottom: 16px; }
   html.embed body { --sans: "Inter", "Aptos", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -2677,6 +2679,13 @@
         : "<b>" + (gap < 3 ? "Treat the lead as narrow." : "Compare it with the runner-up.") + "</b> " + esc(everyday(r2.model)) + " is next with " +
           (100 * r2.composite).toFixed(1) + " points, " + gap.toFixed(1) + " behind." + (gap < 3 ? " A gap this small can flip with other weights, so check the Robustness view." : "")); }
     steps.push("<b>Test it against your own limits.</b> Enter your latency, memory and token limits in the What-if constraint filter to see whether it passes, without a new run.");
+    // a run at another model size or number of agents is not graded: the targets are set for 4-bit, 4 agents
+    var vr = ((d.session || {}).variant) || {};
+    if (vr.standard === false || (vr.precision && (vr.precision !== "4bit" || +vr.agents !== 4)))
+      box.innerHTML = "<div><h3>Where the score comes from</h3><p class='ds-lede'>" + esc(name) + " is not graded. This run is " + esc((vr.precision || "").replace("bit", "-bit") + ", " + vr.agents + " agent" + (+vr.agents === 1 ? "" : "s")) +
+        ", and the score targets are set for 4-bit, 4 agents. Compare it with the other runs under Size &amp; agents.</p></div>" +
+        "<div><h3>Before you deploy it</h3><ol class='ds-steps'>" + steps.filter(function (x) { return !/Treat|Compare it with the runner-up/.test(x); }).map(function (s) { return "<li><span>" + s + "</span></li>"; }).join("") + "</ol></div>";
+    else
     box.innerHTML = "<div><h3>Where the score comes from</h3><p class='ds-lede'>" + lede + "</p>" + ledger + "</div>" +
       "<div><h3>Before you deploy it</h3><ol class='ds-steps'>" + steps.map(function (s) { return "<li><span>" + s + "</span></li>"; }).join("") + "</ol></div>";
   }

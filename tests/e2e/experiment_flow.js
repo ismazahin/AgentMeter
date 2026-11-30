@@ -99,8 +99,9 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     log(mx.length === 10 && mx[0] === 'Perceive' && mx[9] === 'Act' && /re-reads the most/.test(await p.textContent('#agents-handoffs')),
         'Agent Analysis (10 agents): a matrix of who re-reads whom, agents by name: ' + mx.join(', '));
     await p.goto(BASE + '/app.html#/session/' + id10 + '/recommendations');
-    await p.waitForFunction(() => /Fewer agents\. The 1-agent run of the same alerts/.test((document.getElementById('rec-group') || {}).textContent || ''), null, { timeout: 30000 });
-    log(true, 'Recommendations (10 agents): what the 1-agent run of the same alerts measured');
+    await p.waitForSelector('#rec-picks .pick', { timeout: 30000 });
+    log(/Which setup should I use/.test(await p.textContent('#rec-main h2')) && /Speed/.test(await p.textContent('#rec-picks')),
+        'Recommendations (10 agents): which setup to use, from the measured runs: ' + (await p.textContent('#rec-picks')).replace(/\s+/g, ' ').trim());
     await p.goto(BASE + '/app.html#/sessions');
     await p.waitForSelector('#sessions-table');
     log((await p.$$('#sessions-table .xp-chip')).length === 1 && /Size & agents: 6 runs/.test(await p.textContent('#sessions-table')),

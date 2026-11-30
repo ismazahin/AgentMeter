@@ -339,7 +339,7 @@ function acrossBar(w, me, txt) {
   return '<span class="ac-track" aria-hidden="true"><i style="width:' + Math.max(0, Math.min(100, w)).toFixed(1) + '%' + (me ? ";background:var(--accent)" : "") + '"></i></span><span class="num small">' + txt + '</span>';
 }
 function acrossCard(title, lede, body) {
-  return '<div class="card across" id="across-card"><h2>' + title + '</h2>' + (lede ? '<p class="small" style="margin-top:0">' + esc(lede) + '</p>' : "") + body + '</div>';
+  return '<div class="card across" id="across-card"><h2>' + title + '</h2>' + (lede ? '<p class="rsec-a">' + esc(lede) + '</p>' : "") + body + '</div>';
 }
 function acrossX(a, b) { return a && b ? fmtNum(a / b, 1) + " times" : null; }
 function acrossAgents(rows) {
@@ -385,15 +385,25 @@ function acrossPair(rows, vals) {        // the run with the fewest agents (smal
   return ok.length > 1 ? [ok[0], ok[ok.length - 1]] : null;
 }
 function acrossPerformance(rows) {
-  return acrossMetric(rows, "performance", "Across the " + rows.length + " runs: how fast is each?", function (r) {
-    var e = (acrossPick(r.res.per_model, r.model).efficiency || {}).end_to_end || {};
-    return e.mean_latency_s == null ? null : { bar: e.mean_latency_s, mean: e.mean_latency_s, p95: e.p95_latency_s };
-  }, function (v) { return fmtTime(v.mean) + (v.p95 != null ? " · p95 " + fmtTime(v.p95) : ""); }, function (rows, vals) {
-    var pr = acrossPair(rows, vals); if (!pr) return "";
-    var f = pr[0].v.mean <= pr[1].v.mean ? pr[0] : pr[1], s = f === pr[0] ? pr[1] : pr[0];
-    return "The " + f.r.label + " run is " + acrossX(s.v.mean, f.v.mean) + " faster per flow than " + s.r.label + "." +
-      (f.v.p95 != null && s.v.p95 != null ? " Its slowest 5% of flows take " + fmtTime(f.v.p95) + ", against " + fmtTime(s.v.p95) + "." : "");
-  });
+  var lim = (typeof userLimits === "function" && userLimits().max_p95_latency_s) || 10;
+  var data = rows.map(function (r) { var e = r.res ? (acrossPick(r.res.per_model, r.model).efficiency || {}).end_to_end || {} : {}; return { r: r, mean: e.mean_latency_s, p95: e.p95_latency_s }; });
+  var ok = data.filter(function (d) { return d.mean != null; });
+  if (!ok.length) return "";
+  var top = Math.max.apply(null, ok.map(function (d) { return d.p95 != null ? d.p95 : d.mean; }));
+  var showLim = lim <= top * 3, scale = (showLim ? Math.max(top, lim) : top) * 1.08;
+  var under = ok.filter(function (d) { return (d.p95 != null ? d.p95 : d.mean) <= lim; });
+  var lede = !showLim ? "Every run stays far under " + fmtTime(lim) + " on its slowest flows." :
+    under.length === ok.length ? "Every run stays under " + fmtTime(lim) + " on its slowest flows." :
+    !under.length ? "No run stays under " + fmtTime(lim) + " on its slowest flows." :
+    "Only " + andJoin(under.map(function (d) { return d.r.label; })) + " stay" + (under.length === 1 ? "s" : "") + " under " + fmtTime(lim) + " on the slowest flows.";
+  var pc = function (v) { return (100 * v / scale).toFixed(1); };
+  return acrossCard("Fast enough?" + infoI("Dot: the average time per flow. Bar end: the slowest 5% of flows (p95). Dashed line: your p95 limit (Recommendations, Your limits), 10 s when none is set."), lede,
+    '<div class="ac-rows">' + data.map(function (d) {
+      return '<div class="ac-row' + (d.r.me ? " me" : "") + '"><span>' + acrossRowHead(d.r, "performance") + '</span>' + (d.mean == null ? '<span></span>' :
+        '<span class="rng"><span class="rg-ax"></span>' + (d.p95 != null ? '<span class="rg-bar" style="left:' + pc(d.mean) + '%;width:' + (pc(d.p95) - pc(d.mean)).toFixed(1) + '%"></span><span class="rg-p95" style="left:' + pc(d.p95) + '%"></span>' : "") +
+        '<span class="rg-dot" style="left:' + pc(d.mean) + '%"></span>' + (showLim ? '<span class="rg-lim" style="left:' + pc(lim) + '%"></span>' : "") + '</span>') +
+        '<span class="num small">' + (d.mean == null ? "—" : fmtTime(d.mean) + (d.p95 != null ? " / " + fmtTime(d.p95) : "")) + '</span></div>';
+    }).join("") + '</div>');
 }
 function acrossReliability(rows) {
   return acrossMetric(rows, "reliability", "Across the " + rows.length + " runs: did every flow get a usable answer?", function (r) {
@@ -418,10 +428,18 @@ function acrossCost(rows) {
     return d.r.label + " costs " + acrossX(d.v.usd, c.v.usd) + " more per 1,000 flows than " + c.r.label + ", " + fmtUsd(d.v.usd) + " against " + fmtUsd(c.v.usd) + ", on the same GPU.";
   });
 }
+// the session's own cards, redrawn with one entry per run of the group
+function acrossSwap(id, html) { var el = $(id); if (el && html) { el.outerHTML = html; addExports($(id) ? $(id).parentNode : document); } }
 function wireAcross(res, job) {
   var id = job.job_id;
   acrossLoad(res, job).then(function (rows) {
     if (SESSION.id !== id || rows.length < 2) return;
+    acrossSwap("rel-outcome", outcomeCard(rows));
+    acrossSwap("rel-classes", classCard(rows));
+    acrossSwap("perf-gpus", gpuNeedCard(rows, true));
+    acrossSwap("cost-attack", attackCostCard(rows));
+    var ac = agentCountCard(rows);
+    if (ac) { var old = $("agents-remove"); if (old) old.remove(); if ($("agents-count")) acrossSwap("agents-count", ac); else { var h = $("across-agents"); if (h) h.insertAdjacentHTML("afterend", ac); } }
     [["agents", acrossAgents], ["performance", acrossPerformance], ["reliability", acrossReliability], ["cost", acrossCost]].forEach(function (k) {
       var host = $("across-" + k[0]);
       if (host) { host.innerHTML = k[1](rows); addExports(host); }

@@ -85,10 +85,10 @@ def test_key_findings_restate_stored_numbers():
     # the biggest efficiency win (accuracy is excluded: context only)
     assert f["gap"] == "The biggest measured gap is that model-b is 30% better on tokens per flow (p = 0.20)."
     # the widest p95 / median ratio: A 5/2 = 2.5x
-    assert f["tail"].startswith("On its slowest 5% of flows, model-a takes 2.5× its median time")
-    assert "25% of all tokens for model-b" in f["overhead"]
-    assert f["cost"].startswith("The cheapest to run is model-a at $0.0200 per 1,000 flows ($0.0500 for model-b)")
-    assert f["valid"] == "Output validity. model-b gave a usable answer for 95.0% of flows (2 without one). See Output Reliability."
+    assert f["tail"].startswith("model-a: the slowest 5% of flows take 2.5× the median")
+    assert f["overhead"] == "Earlier answers sent again are 25% of all tokens for model-b."
+    assert f["cost"] == "Cheapest: model-a, $0.0200 per 1,000 flows ($0.0500 for model-b)."
+    assert f["valid"] == "model-b: usable answers on 95.0% of flows (2 without one)."
     assert "accuracy" not in f and not any("ccura" in t for t in f.values())
 
 
@@ -100,10 +100,10 @@ def test_key_findings_merge_a_shared_slowest_step_and_report_ties():
     s["cost_energy"] = {"per_model": [{"model": A, "cost_per_1k_flows_usd": None, "cost_reason": "mock run"}]}
     out = call("keyFindings", s)
     agents = [x["text"] for x in out if x["key"] == "agent"]
-    assert agents == ["Where the time goes. The reason step is the slowest for every model (50% of each flow for model-a, 70% of each flow for model-b)."]
+    assert agents == ["Reason is the slowest step for every model (50% for model-a, 70% for model-b of each flow)."]
     f = {x["key"]: x["text"] for x in out}
     assert f["gap"] == "No efficiency metric separates the models beyond the tie range."
-    assert f["valid"] == "Output validity. Every model gave a usable answer for every flow."
+    assert f["valid"] == "Every model gave a usable answer on every flow."
     assert f["cost"] == "Cost and energy were not measured in this run (mock run)."
 
 

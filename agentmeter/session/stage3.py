@@ -155,6 +155,10 @@ def _facts(payload: dict, context: dict) -> list[dict[str, Any]]:
     env = payload.get("environment") or {}
     models = [m["model"] for m in payload.get("per_model") or []]
     hf_all = (context or {}).get("models") or {}
+    mem = {r.get("model"): r for r in ((payload.get("memory") or {}).get("per_model") or [])}
+    variant = (payload.get("session") or {}).get("variant") or {}
+    from .experiment import QUANT_TEXT, STANDARD_PRECISION
+    size = QUANT_TEXT.get(variant.get("precision") or STANDARD_PRECISION, QUANT_TEXT[STANDARD_PRECISION])
     out = []
     for pm in payload.get("per_model") or []:
         m = pm["model"]
@@ -162,7 +166,9 @@ def _facts(payload: dict, context: dict) -> list[dict[str, Any]]:
         hf = dict(hf_all.get(m) or {"status": "unavailable"})
         f: dict[str, Any] = {
             "model": m,
-            "measured.peak_vram_mb": e2e.get("mean_peak_vram_mb"),
+            # the whole GPU memory the run used (weights + working memory), the working peak when that is all there is
+            "measured.peak_vram_mb": (mem.get(m) or {}).get("total_peak_mb") if (mem.get(m) or {}).get("total_peak_mb") is not None else e2e.get("mean_peak_vram_mb"),
+            "measured.size": size,
             "measured.mean_latency_s": e2e.get("mean_latency_s"),
             "measured.verdict": verdict,
             "measured.is_efficiency_winner": bool(verdict == "more_efficient" and ev.get("model") == m),

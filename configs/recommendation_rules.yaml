@@ -67,7 +67,7 @@ rules:
     when:
       - {field: measured.peak_vram_mb, op: present}
       - {field: env.gpu_vram_total_mb, op: present}
-    note: "{model} ({hf.params_b} B parameters) peaked at {measured.peak_vram_mb:,.0f} MB of the {env.gpu_name}'s {env.gpu_vram_total_mb:,.0f} MB in 4-bit NF4: {derived.vram_headroom_mb:,.0f} MB ({derived.vram_headroom_pct:.0f}%) headroom."
+    note: "{model} ({hf.params_b} B parameters) peaked at {measured.peak_vram_mb:,.0f} MB of the {env.gpu_name}'s {env.gpu_vram_total_mb:,.0f} MB at {measured.size}: {derived.vram_headroom_mb:,.0f} MB ({derived.vram_headroom_pct:.0f}%) headroom."
     sources: [measured, session_gpu, huggingface]
 
   - id: model_age

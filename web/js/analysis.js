@@ -335,7 +335,7 @@ function wireProjection(res) {
           '</td><td class="num">' + (m.cost_per_day == null ? '<span class="muted">enter a GPU price</span>' : "$" + fmtNum(m.cost_per_day, 2)) + '</td><td class="num">' + (m.cost_per_month == null ? "—" : "$" + fmtNum(m.cost_per_month, 2)) +
           '</td><td class="num">' + (m.kwh_per_day == null ? '<span class="muted">not measured</span>' : fmtNum(m.kwh_per_day, 2) + " kWh") +
           '</td><td class="num">' + (m.co2_kg_per_day == null ? '<span class="muted">' + (m.kwh_per_day == null ? "needs measured energy" : "enter a grid value") + '</span>' : fmtNum(m.co2_kg_per_day, 2) + " kg") + '</td></tr>';
-      }).join("") + '</tbody></table></div><p class="muted small">Price: ' + (pj.price_source === "yours" ? "your figure, $" + pj.usd_per_hour + "/h" : pj.price_source === "stored" ? "the session\'s stored GPU price, $" + pj.usd_per_hour + "/h" : "none, so enter one above") +
+      }).join("") + '</tbody></table></div><p class="muted small">Price: ' + (pj.price_source === "yours" ? "your figure, $" + (+(+pj.usd_per_hour).toFixed(3)) + "/h" : pj.price_source === "stored" ? "the session\'s stored GPU price, $" + (+(+pj.usd_per_hour).toFixed(3)) + "/h" : "none, so enter one above") +
       '. Energy uses the measured Wh per 1,000 flows for the whole board. CO₂ is energy × grid carbon intensity. The default is 475 g/kWh, about the world average, so use your grid\'s value.</p>';
   }
   f.addEventListener("input", draw);
@@ -691,31 +691,28 @@ function refreshLimits() {
 }
 // Recommendations for a run compared in Size & agents: what the other runs of the same alerts
 // measured, one sentence each (fewer agents at the same size; the standard size at the same agents)
+// Which setup should I use? From the measured runs of the group: the fastest (and cheapest when the
+// same), the best label match (with how sure it is), and this run's place.
 function recGroupHtml(res, runs) {
-  var v = (res.session || {}).variant || {}, me = runs.filter(function (r) { return r.session_id === SESSION.id; })[0];
-  if (!me || !me.metrics) return "";
-  var vo = function (r) { var x = r.variant || {}; return { p: x.precision || "4bit", n: +x.agents || 4 }; }, mine = { p: v.precision || "4bit", n: +v.agents || 4 };
-  var done = runs.filter(function (r) { return r.session_id !== SESSION.id && r.metrics && Object.keys(r.metrics).length; });
-  var fewer = done.filter(function (r) { var o = vo(r); return o.p === mine.p && o.n < mine.n; }).sort(function (a, b) { return vo(a).n - vo(b).n; })[0];
-  var std = mine.p !== "4bit" ? done.filter(function (r) { var o = vo(r); return o.p === "4bit" && o.n === mine.n; })[0] : null;
-  var x = function (a, b) { return a && b ? fmtNum(a / b, 1) + " times" : null; };
-  var out = [];
-  Object.keys(me.metrics).forEach(function (m) {
-    var a = me.metrics[m] || {};
-    if (fewer && fewer.metrics[m]) {
-      var b = fewer.metrics[m], n = vo(fewer).n;
-      out.push('<b>Fewer agents.</b> The ' + n + '-agent run of the same alerts took ' + fmtTime(b.mean_latency_s) + ' per flow against ' + fmtTime(a.mean_latency_s) + ' here' +
-        (a.mean_latency_s > b.mean_latency_s ? ' (' + x(a.mean_latency_s, b.mean_latency_s) + ' faster)' : "") + ', used ' + fmtNum(b.mean_tokens_per_flow) + ' tokens against ' + fmtNum(a.mean_tokens_per_flow) +
-        (b.valid_rate != null && a.valid_rate != null ? ', and answered ' + fmtPct(b.valid_rate) + ' of flows against ' + fmtPct(a.valid_rate) + ' here' : "") + '.');
-    }
-    if (std && std.metrics[m]) {
-      var c = std.metrics[m];
-      out.push('<b>4-bit.</b> The 4-bit run with the same ' + mine.n + ' agent' + (mine.n === 1 ? "" : "s") + ' took ' + fmtTime(c.mean_latency_s) + ' per flow against ' + fmtTime(a.mean_latency_s) + ' here' +
-        (c.cost_per_1k_flows_usd != null && a.cost_per_1k_flows_usd != null ? ', at ' + fmtUsd(c.cost_per_1k_flows_usd) + ' per 1,000 flows against ' + fmtUsd(a.cost_per_1k_flows_usd) : "") +
-        (c.total_peak_mb != null && a.total_peak_mb != null ? ', with ' + fmtMB(c.total_peak_mb) + ' of GPU memory against ' + fmtMB(a.total_peak_mb) : "") + '.');
-    }
-  });
-  return out.map(function (t) { return '<p class="small">' + t + '</p>'; }).join("") + (out.length ? '<p class="small muted">Measured on these alerts and this GPU.</p>' : "");
+  var done = runs.filter(function (r) { return r.metrics && Object.keys(r.metrics).length; });
+  if (done.length < 2) return "";
+  var model = ((res.per_model || [])[0] || {}).model;
+  var m = function (r) { var k = Object.keys(r.metrics); return r.metrics[model] || r.metrics[k[0]] || {}; };
+  var lab = function (r) { return INSIGHTS.sizeAgents(r.variant) + (r.session_id === SESSION.id ? " (this run)" : ""); };
+  var by = function (k, hi) { return done.filter(function (r) { return m(r)[k] != null; }).sort(function (a, b) { return hi ? m(b)[k] - m(a)[k] : m(a)[k] - m(b)[k]; }); };
+  var fast = by("mean_latency_s")[0], cheap = by("cost_per_1k_flows_usd")[0], acc = by("accuracy", true), valid = by("valid_rate", true);
+  var n = (res.session || {}).n_flows, rows = [];
+  if (fast) rows.push(["ok", "<b>Speed" + (cheap === fast ? " and cost" : "") + ":</b> " + esc(lab(fast)), fmtTime(m(fast).mean_latency_s) + (cheap === fast && m(fast).cost_per_1k_flows_usd != null ? " · " + money(m(fast).cost_per_1k_flows_usd) + " / 1,000" : "")]);
+  if (cheap && cheap !== fast) rows.push(["ok", "<b>Cost:</b> " + esc(lab(cheap)), money(m(cheap).cost_per_1k_flows_usd) + " / 1,000"]);
+  if (acc.length && m(acc[0]).accuracy > m(acc[acc.length - 1]).accuracy) {
+    rows.push(["ok", "<b>Label match:</b> " + esc(lab(acc[0])), n ? Math.round(m(acc[0]).accuracy * n) + " of " + fmtNum(n) : fmtPct(m(acc[0]).accuracy)]);
+    if (n && n < 40) rows.push(["warn", fmtNum(n) + " alerts is too few to choose on label match", "40+ alerts"]);
+  }
+  var bad = valid.filter(function (r) { return m(r).valid_rate < 0.999; });
+  if (bad.length) rows.push(["bad", "<b>Fewer usable answers:</b> " + esc(bad.map(lab).join(", ")), fmtPct(m(bad[bad.length - 1]).valid_rate)]);
+  return '<div class="picks" id="rec-picks">' + rows.map(function (r) {
+    return '<div class="pick"><span class="pdot ' + r[0] + '"></span><span>' + r[1] + '</span><span class="num small">' + esc(r[2]) + '</span></div>';
+  }).join("") + '</div>';
 }
 // how to measure the same flows again: the same file, alerts prepared, alerts and classes triaged, threshold
 function reproSteps(res, job, nFlows) {
@@ -734,11 +731,10 @@ function recLimitsTab(res) {
   var vcut = vtext.search(/\.\s/), vhead = vcut > 0 ? vtext.slice(0, vcut + 1) : vtext, vrest = vcut > 0 ? vtext.slice(vcut + 2) : "";
   // one wording of the verdict: the Overview headline, with a link to the full verdict there
   var vline = rel && typeof headline === "function" ? headline(rel, res.per_model || []) + "." : vhead;
-  h.push('<div class="card"><h2>Measured verdict</h2><p class="verdict">' + esc(vline) + '</p>' +
-    '<p class="verdict-why"><a href="#/session/' + enc(SESSION.id || "") + '/overview" data-to-verdict>See the full verdict on Overview</a></p>' +
-    '<div id="rec-group"></div>' + (hint.text ? '<p class="small">' + ((res.session || {}).experiment ? "<b>Within this pipeline.</b> " : "") + esc(hint.text) + '</p>' : "") +
-    '<p class="muted small">Decision support, not a deployment sign-off.</p></div>');
   var exp = (res.session || {}).experiment;
+  h.push('<div class="card" id="rec-main"><h2>' + (exp ? "Which setup should I use?" : rel ? "Measured verdict" : "Where to save time") + '</h2>' +
+    (rel ? '<p class="verdict">' + esc(vline) + '</p><p class="verdict-why"><a href="#/session/' + enc(SESSION.id || "") + '/overview" data-to-verdict>See the full verdict on Overview</a></p>' : "") +
+    '<div id="rec-group"></div>' + (hint.text ? '<p class="small">' + (exp ? "<b>Within this pipeline.</b> " : "") + esc(hint.text) + '</p>' : "") + '</div>');
   if (exp && typeof xpLoad === "function") xpLoad(exp).then(function (runs) { var el = $("rec-group"); if (el) el.innerHTML = recGroupHtml(res, runs); });
   h.push(pickerCard(res), fitCard(res));
   if (dh) {
@@ -777,16 +773,24 @@ function recContextTab(res) {
   var s3 = res.recommendation_stage3, h = [], rel = res.relative_comparison;
   if (!s3) return '<div class="card"><p class="muted">This session predates the model-context rules.</p></div>';
   if (s3) {
+    var env = res.environment || {}, mem = {};
+    ((res.memory || {}).per_model || []).forEach(function (r) { mem[r.model] = r; });
+    var noteText = function (n) {
+      var r = mem[n.model] || {}, tot = env.gpu_vram_total_mb, used = r.total_peak_mb;
+      if (n.rule !== "vram_headroom" || used == null || !tot) return n.note;
+      return short(n.model) + " used " + fmtNum(used) + " MB of the " + gpuShort(env.gpu_name) + "'s " + fmtNum(tot) + " MB at " + quantText(res) +
+        ", leaving " + fmtNum(tot - used) + " MB (" + fmtNum(100 * (tot - used) / tot, 0) + "%).";
+    };
     var notes = (s3.notes || []).map(function (n) {
-      return '<li><span class="chip mono">' + esc(n.rule) + '</span> ' + esc(n.note) + ' <span class="muted small">(source ' + esc((n.sources || []).join(", ")) +
+      return '<li><span class="chip mono">' + esc(n.rule) + '</span> ' + esc(noteText(n)) + ' <span class="muted small">(source ' + esc((n.sources || []).join(", ")) +
         (n.fetched_at ? ', <a href="' + esc(n.source_url) + '" target="_blank" rel="noopener">Hugging Face</a>, fetched ' + esc(n.fetched_at) : "") + ')</span></li>';
     }).join("");
     var rows = (s3.rules || []).map(function (r) {
       return '<tr><td class="mono">' + esc(r.rule) + '</td><td class="mono">' + esc(short(r.model)) + '</td><td class="mono small">' + esc(r.condition) + '</td><td>' + esc(r.result) +
         (r.result === "no_data" ? ' <span class="muted small">(' + esc(r.detail) + ')</span>' : "") + '</td><td>' + esc((r.sources || []).join(", ")) + '</td><td class="mono small">' + esc(r.fetched_at || "—") + '</td></tr>';
     }).join("");
-    h.push('<div class="card" id="svc-stage3"><h2>Model context</h2><p><b>Measured verdict:</b> ' + esc(rel && typeof headline === "function" ? headline(rel, res.per_model || []) + "." : (s3.verdict || {}).text || "—") +
-      ' <a href="#/session/' + enc(SESSION.id || "") + '/overview">See it on Overview</a>. The notes below add context and never change it.</p>' +
+    h.push('<div class="card" id="svc-stage3"><h2>Model context</h2>' + (!rel ? "" : '<p><b>Measured verdict:</b> ' + esc(typeof headline === "function" ? headline(rel, res.per_model || []) + "." : (s3.verdict || {}).text || "—") +
+      ' <a href="#/session/' + enc(SESSION.id || "") + '/overview">See it on Overview</a>. The notes below add context and never change it.</p>') +
       (notes ? '<ul class="list" id="svc-stage3-notes">' + notes + '</ul>' : '<p class="muted" id="svc-stage3-notes">No context rule fired' +
         (s3.metadata_status === "ok" ? "" : ". The Hugging Face metadata was " + esc(s3.metadata_status) + ", so the metadata rules had no data") + '.</p>') +
       '<p class="muted small">' + esc(s3.framing || "") + ' Rule set: <span class="mono">' + esc(s3.rulebase || "") + '</span>.</p>' +

@@ -94,8 +94,8 @@
       return top && top.latency_share != null ? { model: m.model, agent: top.agent, share: top.latency_share } : null;
     }).filter(Boolean);
     if (tops.length > 1 && tops.every(function (x) { return x.agent === tops[0].agent; })) {
-      out.push({ key: "agent", text: "Where the time goes. The " + tops[0].agent + " step is the slowest for every model (" +
-        tops.map(function (x) { return pct(x.share, 0) + " of each flow for " + short(x.model); }).join(", ") + ")." });
+      out.push({ key: "agent", text: agTitle(tops[0].agent) + " is the slowest step for every model (" +
+        tops.map(function (x) { return pct(x.share, 0) + " for " + short(x.model); }).join(", ") + " of each flow)." });
     } else {
       tops.forEach(function (x) { out.push({ key: "agent", text: (tops.length > 1 ? short(x.model) + ": " : "") + agTitle(x.agent) + " takes " + pct(x.share, 0) + " of each flow." }); });
     }
@@ -1105,7 +1105,7 @@
     if (dm.length) {
       var dbest = maxBy(dm, function (m) { return m.passes; }), checked = dbest.cells.filter(function (c) { return c.result !== "no_data"; }).length;
       var allSame = dm.every(function (m) { return m.passes === dbest.passes; });
-      out["Which deployment setups does each model fit?"] = allSame ? (dbest.passes === checked ? "Every model fits all " : "Every model fits " + dbest.passes + " of the ") + checked + " setups that could be checked."
+      out["Which deployment setups does each model fit?"] = allSame ? ((df.models || []).length > 1 ? "Every model fits " : "It fits ") + (dbest.passes === checked ? "all " : dbest.passes + " of the ") + checked + " setups that could be checked."
         : nick(dbest.model) + " fits the most, " + dbest.passes + " of the " + checked + " setups that could be checked.";
     }
     Object.keys(out).forEach(function (k) { if (out[k] == null) delete out[k]; else out[k] = String(out[k]).replace(/\s+—\s+/g, ": "); });

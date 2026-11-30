@@ -304,7 +304,7 @@ function showSessionTab(tab) {
   if (subs) tablist(bar, function (x) { location.hash = base + t.tab + "/" + x.getAttribute("data-sub"); });
   var panel = $("spanel-" + t.tab);
   panel.querySelectorAll("[data-pane]").forEach(function (pn) { pn.hidden = pn.getAttribute("data-pane") !== (t.sub || "main"); });
-  showEmbed(EMBED_PARTS[key] || null, t.tab);
+  showEmbed(key === "performance/statistics" && oneModel(SESSION.res) ? null : EMBED_PARTS[key] || null, t.tab);
   if (t.tab === "agents") loadFlows();
   if (t.tab === "variants" && typeof renderVariants === "function") renderVariants(SESSION.res);
   tocSpy(t.tab);
@@ -475,6 +475,168 @@ document.addEventListener("click", function (ev) {
   if (g) g.remove();
   if (first) first.scrollIntoView({ block: "start" });
 });
+// ---------- findings first, phase 2: what happened to the alerts, per class, analyst work, GPUs needed ----------
+// Each takes a list of entries { label, me, res, model } so one card serves a session (one entry per
+// model) and a Size & agents group (one entry per run, filled in by wireAcross).
+function sessionEntries(res) {
+  return (res.per_model || []).map(function (m) { return { label: nick(m.model), me: (res.per_model || []).length === 1, res: res, model: m.model }; });
+}
+function triageOf(x) { return x.res ? acrossPick((x.res.triage || {}).per_model, x.model) : {}; }
+function outcomeOf(x) {
+  var t = triageOf(x);
+  if (!t.n_attacks && !t.n_benign) return null;
+  var na = t.n_attacks || 0, nb = t.n_benign || 0, miss = t.missed_attacks || 0, fa = t.false_escalations || 0;
+  return { caught: na - miss, missed: miss, fa: fa, tn: nb - fa, na: na, nb: nb, n: na + nb, t: t };
+}
+function outcomeBar(o) {
+  var seg = function (v, cls, txt) { var w = 100 * v / (o.n || 1); return v ? '<span class="' + cls + '" style="width:' + w.toFixed(1) + '%" title="' + esc(txt) + '">' + (w >= 9 ? fmtNum(v) : "") + '</span>' : ""; };
+  return '<span class="outbar" role="img" aria-label="' + esc(o.caught + " attacks caught, " + o.missed + " missed, " + o.fa + " false alarms, " + o.tn + " benign dismissed") + '">' +
+    seg(o.caught, "o-ok", o.caught + " attacks caught") + seg(o.missed, "o-miss", o.missed + " attacks missed") + seg(o.fa, "o-fa", o.fa + " false alarms") + seg(o.tn, "o-tn", o.tn + " benign dismissed") + '</span>';
+}
+var OUT_LEGEND = '<div class="legend"><span style="--c:var(--o-ok)">Attack caught</span><span style="--c:var(--o-miss)">Attack missed</span><span style="--c:var(--o-fa)">False alarm</span><span style="--c:var(--o-tn)">Benign, dismissed</span></div>';
+function outcomeCard(list) {
+  var rows = list.map(function (x) { return { x: x, o: x.res ? outcomeOf(x) : null }; }).filter(function (r) { return r.o || !r.x.res; });
+  if (!rows.some(function (r) { return r.o; })) return "";
+  var ok = rows.filter(function (r) { return r.o; }), me = ok.filter(function (r) { return r.x.me; })[0];
+  var lede;
+  if (ok.length === 1) { var o = ok[0].o; lede = o.caught + " of " + o.na + " attacks caught, " + o.missed + " missed, " + o.fa + " false alarm" + (o.fa === 1 ? "" : "s") + "."; }
+  else {
+    var best = ok.slice().sort(function (a, b) { return a.o.missed - b.o.missed || a.o.fa - b.o.fa; })[0];
+    lede = "Fewest attacks missed: " + best.x.label + ", " + best.o.missed + " of " + best.o.na + "." + (me && me !== best ? " This run misses " + me.o.missed + "." : "");
+  }
+  return '<div class="card across" id="rel-outcome"><h2>What happened to the alerts?' + infoI("Each alert ends one of four ways. Caught: an attack escalated or sent to investigate. Missed: an attack dismissed, so no analyst sees it. False alarm: a benign flow sent to an analyst.") + '</h2>' +
+    '<p class="rsec-a">' + esc(lede) + '</p><div class="ac-rows">' + rows.map(function (r) {
+      return '<div class="ac-row' + (r.x.me && rows.length > 1 ? " me" : "") + '"><span class="small"><b>' + esc(r.x.label) + '</b></span>' + (r.o ? outcomeBar(r.o) : '<span class="muted small">not finished</span>') +
+        '<span class="num small">' + (r.o ? r.o.missed + " missed" : "") + '</span></div>';
+    }).join("") + '</div>' + OUT_LEGEND + '</div>';
+}
+// right answers per true class, one column per model or run
+function classCounts(x) {
+  var pm = x.res ? acrossPick(x.res.per_model, x.model) : {}, cm = (pm.accuracy || {}).confusion;
+  if (!cm) return null;
+  var out = {};
+  Object.keys(cm).forEach(function (t) { var tot = 0; Object.keys(cm[t]).forEach(function (p) { tot += cm[t][p] || 0; }); out[t] = { ok: cm[t][t] || 0, n: tot }; });
+  return out;
+}
+function classCard(list) {
+  var cols = list.map(function (x) { return { x: x, c: classCounts(x) }; }).filter(function (k) { return k.c; });
+  if (!cols.length) return "";
+  var classes = [];
+  cols.forEach(function (k) { Object.keys(k.c).forEach(function (t) { if (classes.indexOf(t) < 0) classes.push(t); }); });
+  var me = cols.filter(function (k) { return k.x.me; })[0] || cols[0];
+  var zero = classes.filter(function (t) { var v = me.c[t]; return v && v.n && !v.ok; });
+  var share = function (v) { return v && v.n ? v.ok / v.n : null; };
+  var worst = classes.slice().sort(function (a, b) { return (share(me.c[a]) == null ? 2 : share(me.c[a])) - (share(me.c[b]) == null ? 2 : share(me.c[b])); })[0];
+  var lede = zero.length ? andJoin(zero) + ": 0 of " + (zero.length === 1 ? me.c[zero[0]].n : "each") + " right" + (cols.length > 1 ? " in " + (me.x.me ? "this run" : me.x.label) : "") + "."
+    : share(me.c[worst]) === 1 ? "Every class answered right." : "Weakest class: " + worst + ", " + me.c[worst].ok + " of " + me.c[worst].n + " right.";
+  var cell = function (v) {
+    if (!v || !v.n) return '<td class="num muted">—</td>';
+    var r = v.ok / v.n, cls = r >= 0.999 ? "hm-ok" : r === 0 ? "hm-bad" : "hm-mid";
+    return '<td class="num hm ' + cls + '">' + v.ok + '/' + v.n + '</td>';
+  };
+  return '<div class="card" id="rel-classes"><h2>Which classes does it get wrong?' + infoI("Right labels out of the alerts of each true class. With 2 alerts in a class, one mistake is half of them.") + '</h2>' +
+    '<p class="rsec-a">' + esc(lede) + '</p><div class="table-wrap"><table id="rel-classes-table"><thead><tr><th>Class</th>' + cols.map(function (k) { return '<th class="num' + (k.x.me && cols.length > 1 ? " me" : "") + '">' + esc(k.x.label) + '</th>'; }).join("") + '</tr></thead><tbody>' +
+    classes.map(function (t) { return '<tr><td>' + esc(t) + '</td>' + cols.map(function (k) { return cell(k.c[t]); }).join("") + '</tr>'; }).join("") + '</tbody></table></div></div>';
+}
+function andJoin(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
+// analyst work a day at your volume, from this run's answers (its own alert mix)
+var WORK = { vol: 10000, min: 2, res: null };
+function workloadBody() {
+  var o = WORK.o;
+  if (!o) return "";
+  var t = o.t, q = t.queue || {}, n = o.n || 1, vol = WORK.vol;
+  var toA = ((q.Escalate || 0) + (q.Investigate || 0)) / n, fa = o.fa / n, miss = o.missed / n, real = Math.max(0, toA - fa);
+  var hours = vol * toA * WORK.min / 60;
+  var w = function (v) { return (100 * v).toFixed(1); };
+  return '<p class="rsec-a" id="wl-lede">' + esc(fmtNum(Math.round(vol * toA)) + " alerts a day to analysts, " + fmtNum(Math.round(vol * fa)) + " of them false alarms, about " + fmtNum(Math.round(hours)) + " analyst hours. " +
+      fmtNum(Math.round(vol * miss)) + " attacks dismissed unseen.") + '</p>' +
+    '<span class="outbar"><span class="o-ok" style="width:' + w(real) + '%">' + (real >= 0.09 ? fmtNum(Math.round(vol * real)) : "") + '</span><span class="o-fa" style="width:' + w(fa) + '%">' + (fa >= 0.09 ? fmtNum(Math.round(vol * fa)) : "") +
+      '</span><span class="o-miss" style="width:' + w(miss) + '%">' + (miss >= 0.09 ? fmtNum(Math.round(vol * miss)) : "") + '</span><span class="o-tn" style="width:' + w(Math.max(0, 1 - toA - miss)) + '%"></span></span>' +
+    '<div class="legend"><span style="--c:var(--o-ok)">To analysts, real attack</span><span style="--c:var(--o-fa)">To analysts, false alarm</span><span style="--c:var(--o-miss)">Dismissed, but an attack</span><span style="--c:var(--o-tn)">Dismissed, benign</span></div>';
+}
+function workloadCard(res) {
+  var list = sessionEntries(res), x = list[0];
+  WORK.o = x ? outcomeOf(x) : null;
+  if (!WORK.o || !(WORK.o.t.queue)) return "";
+  return '<div class="card" id="rel-workload"><h2>How much work for analysts?' + infoI("Your daily volume times this run's share of escalate and investigate answers. It uses this run's mix of attacks and benign alerts. Real traffic usually has more benign alerts.") + '</h2>' +
+    '<div class="row" style="margin-top:0;gap:12px;flex-wrap:wrap"><label class="small">Alerts a day <input id="wl-vol" type="number" min="1" step="1000" value="' + WORK.vol + '" style="width:110px"></label>' +
+    '<label class="small">Minutes per alert <input id="wl-min" type="number" min="0.5" step="0.5" value="' + WORK.min + '" style="width:80px"></label></div><div id="wl-body">' + workloadBody() + '</div></div>';
+}
+document.addEventListener("input", function (ev) {
+  var id = ev.target && ev.target.id;
+  if (id === "wl-vol" || id === "wl-min") {
+    WORK[id === "wl-vol" ? "vol" : "min"] = Math.max(0, +ev.target.value || 0); if ($("wl-body")) $("wl-body").innerHTML = workloadBody();
+  }
+  if (id === "gpu-vol") { GPUN.vol = Math.max(1, +ev.target.value || 1); if ($("gpu-body")) $("gpu-body").innerHTML = gpuNeedBody(); }
+});
+// how many GPUs, and what a day costs, at your volume (one flow at a time on one GPU, as measured)
+var GPUN = { vol: 10000, list: [] };
+function gpuNeedBody() {
+  var vol = GPUN.vol, rows = GPUN.list.map(function (x) {
+    var e = x.res ? (acrossPick(x.res.per_model, x.model).efficiency || {}).end_to_end || {} : {}, c = x.res ? acrossPick((x.res.cost_energy || {}).per_model, x.model) : {};
+    var perDay = e.mean_latency_s ? 86400 / e.mean_latency_s : null;
+    return { x: x, perDay: perDay, gpus: perDay ? Math.max(1, Math.ceil(vol / perDay)) : null, day: c.cost_per_1k_flows_usd != null ? vol / 1000 * c.cost_per_1k_flows_usd : null };
+  });
+  var ok = rows.filter(function (r) { return r.gpus; });
+  if (!ok.length) return '<p class="muted small">Not measured.</p>';
+  var max = Math.max.apply(null, ok.map(function (r) { return r.perDay; }));
+  var best = ok.slice().sort(function (a, b) { return a.gpus - b.gpus || (a.day || 0) - (b.day || 0); })[0], me = ok.filter(function (r) { return r.x.me; })[0];
+  var lede = ok.length === 1 ? fmtNum(best.gpus) + " GPU" + (best.gpus === 1 ? "" : "s") + " for " + fmtNum(vol) + " alerts a day" + (best.day != null ? ", " + money(best.day) + " a day" : "") + "."
+    : best.x.label + " needs the fewest: " + fmtNum(best.gpus) + " GPU" + (best.gpus === 1 ? "" : "s") + (best.day != null ? ", " + money(best.day) + " a day" : "") + "." +
+      (me && me !== best ? " This run needs " + fmtNum(me.gpus) + (me.day != null ? ", " + money(me.day) + " a day" : "") + "." : "");
+  return '<p class="rsec-a" id="gpu-lede">' + esc(lede) + '</p><div class="table-wrap"><table id="gpu-need-table"><thead><tr><th>' + (GPUN.runs ? "Run" : "Model") + '</th><th>Flows a day per GPU</th><th class="num">GPUs</th><th class="num">Cost a day</th></tr></thead><tbody>' +
+    rows.map(function (r) {
+      return '<tr' + (r.x.me && rows.length > 1 ? ' class="me"' : "") + '><td>' + esc(r.x.label) + '</td><td>' + (r.perDay ? '<span class="db"><span class="t"><i style="width:' + (100 * r.perDay / max).toFixed(1) + '%"></i></span><span class="num">' + fmtNum(Math.round(r.perDay)) + '</span></span>' : "—") +
+        '</td><td class="num"><b>' + (r.gpus != null ? fmtNum(r.gpus) : "—") + '</b></td><td class="num">' + (r.day != null ? money(r.day) : "—") + '</td></tr>';
+    }).join("") + '</tbody></table></div>';
+}
+function gpuNeedCard(list, runs) {
+  GPUN.list = list; GPUN.runs = !!runs;
+  return '<div class="card" id="perf-gpus"><h2>How many GPUs for your volume?' + infoI("One GPU answers one flow at a time, as measured. Flows a day per GPU is 86,400 seconds divided by the time per flow. Change the volume to recalculate.") + '</h2>' +
+    '<div class="row" style="margin-top:0"><label class="small">Alerts a day <input id="gpu-vol" type="number" min="1" step="1000" value="' + GPUN.vol + '" style="width:110px"></label></div><div id="gpu-body">' + gpuNeedBody() + '</div></div>';
+}
+// cost of each attack the pipeline caught (escalated or sent to investigate): all GPU time over the catches
+function attackCostCard(list) {
+  var rows = list.map(function (x) {
+    var t = triageOf(x), c = x.res ? acrossPick((x.res.cost_energy || {}).per_model, x.model) : {};
+    return { x: x, per: t.cost_per_attack_caught_usd != null ? t.cost_per_attack_caught_usd * 1000 : null, flow: c.cost_per_1k_flows_usd, caught: t.n_attacks != null ? t.n_attacks - (t.missed_attacks || 0) : null, na: t.n_attacks };
+  });
+  var ok = rows.filter(function (r) { return r.per != null; });
+  if (!ok.length) return "";
+  var me = ok.filter(function (r) { return r.x.me; })[0] || ok[0], max = Math.max.apply(null, ok.map(function (r) { return r.per; }));
+  var lede = money(me.per) + " per 1,000 attacks caught" + (me.flow != null ? ", against " + money(me.flow) + " per 1,000 flows" : "") + "." +
+    (me.flow && me.per / me.flow >= 1.2 && me.na ? " " + fmtNum(me.per / me.flow, 1) + "× because " + (me.na - me.caught) + " of " + me.na + " attacks were missed and benign flows cost GPU time too." : "");
+  if (ok.length > 1) { var b = ok.slice().sort(function (a, c) { return a.per - c.per; })[0]; if (b !== me) lede += " Cheapest per attack caught: " + b.x.label + ", " + money(b.per) + "."; }
+  return '<div class="card across" id="cost-attack"><h2>What does each attack caught cost?' + infoI("The GPU cost of every flow, divided by the attacks the pipeline escalated or sent to investigate. Missed attacks and benign flows still cost GPU time.") + '</h2>' +
+    '<p class="rsec-a">' + esc(lede) + '</p>' + (ok.length > 1 ? '<div class="ac-rows">' + rows.map(function (r) {
+      return '<div class="ac-row' + (r.x.me ? " me" : "") + '"><span class="small"><b>' + esc(r.x.label) + '</b></span>' + (r.per != null ? acrossBar(100 * r.per / max, r.x.me, money(r.per) + " / 1,000 caught") : '<span></span><span class="muted small">—</span>') + '</div>';
+    }).join("") + '</div>' : "") + '</div>';
+}
+// What do more agents cost? Measured: the runs of the group at the same model size with fewer or more agents.
+function agentCountCard(rows) {
+  var by = {};
+  rows.forEach(function (r) {
+    if (!r.res) return;
+    var e = (acrossPick(r.res.per_model, r.model).efficiency || {}).end_to_end || {}, o = acrossPick((r.res.output_reliability || {}).per_model, r.model), ag = acrossPick((r.res.agents || {}).per_model, r.model);
+    (by[r.p] = by[r.p] || []).push({ r: r, n: r.n, t: e.mean_latency_s, valid: o.valid, nf: o.n_flows, resent: (ag.overhead || {}).handoff_share_of_total });
+  });
+  var sizes = Object.keys(by).filter(function (p) { return by[p].length > 1; });
+  if (!sizes.length) return "";
+  var ns = []; sizes.forEach(function (p) { by[p].sort(function (a, b) { return a.n - b.n; }); by[p].forEach(function (x) { if (ns.indexOf(x.n) < 0) ns.push(x.n); }); });
+  ns.sort(function (a, b) { return a - b; });
+  var parts = sizes.map(function (p) { var l = by[p], lo = l[0], hi = l[l.length - 1]; return { p: p, lo: lo, hi: hi, d: hi.t - lo.t }; });
+  var lo = ns[0], hi = ns[ns.length - 1];
+  var rs = []; parts.forEach(function (x) { [x.lo.resent, x.hi.resent].forEach(function (v) { if (v != null) rs.push(v); }); });
+  var lede = "From " + lo + " to " + hi + " agents: " + parts.map(function (x) { return (x.d >= 0 ? "+" : "−") + fmtTime(Math.abs(x.d)) + " per flow at " + XP_SIZE_LABEL[x.p]; }).join(", ") + "." +
+    (parts.some(function (x) { return x.lo.resent != null && x.hi.resent != null; }) ? " Re-sent context grows from " + fmtPct(Math.min.apply(null, parts.map(function (x) { return x.lo.resent || 0; }))) + " to " + fmtPct(Math.max.apply(null, parts.map(function (x) { return x.hi.resent || 0; }))) + " of tokens." : "");
+  return '<div class="card" id="agents-count"><h2>What do more agents cost?' + infoI("Measured, not estimated: the runs of this group at the same model size with a different number of agents, on the same alerts and GPU.") + '</h2>' +
+    '<p class="rsec-a">' + esc(lede) + '</p><div class="table-wrap"><table id="agents-count-table"><thead><tr><th>Size</th>' + ns.map(function (n) { return '<th class="num">' + n + ' agent' + (n === 1 ? "" : "s") + '</th>'; }).join("") +
+    '<th class="num">Change</th><th class="num">Valid answers</th></tr></thead><tbody>' + parts.map(function (x) {
+      var cell = function (n) { var c = by[x.p].filter(function (y) { return y.n === n; })[0]; return '<td class="num' + (c && c.r.me ? " best" : "") + '">' + (c && c.t != null ? fmtTime(c.t) : "—") + '</td>'; };
+      return '<tr><td>' + XP_SIZE_LABEL[x.p] + '</td>' + ns.map(cell).join("") + '<td class="num">' + (x.lo.t ? (x.d >= 0 ? "+" : "−") + fmtNum(100 * Math.abs(x.d) / x.lo.t, 0) + "%" : "—") + '</td><td class="num">' +
+        by[x.p].map(function (y) { return y.valid != null ? y.valid + "/" + y.nf : "—"; }).join(" · ") + '</td></tr>';
+    }).join("") + '</tbody></table></div></div>';
+}
 // Model Ranking of a one-model run: nothing to rank, so say so and point to where the comparisons are
 function oneModelRankCard(res, job) {
   var s = res.session || {}, base = "#/session/" + enc(job.job_id) + "/";
@@ -532,12 +694,12 @@ function renderSession(res, job) {
   $("stab-ranking").innerHTML = "Model Ranking" + (one ? ' <span class="tab-note">1 model</span>' : "");
   $("spanel-ranking").innerHTML = one ? pane("main", oneModelRankCard(res, job)) : lead("ranking") + pane("scores", '<div class="row" style="margin-top:0;justify-content:flex-end"><a class="btn primary" id="svc-evaluate" href="' + base +
       'recommendations/limits">Evaluate for my workload →</a></div>') + pane("weighting", weightsCard(res)) + pane("robustness", rankStabilityCard(res) + stabilityCard(res)) + pane("tradeoffs", frontierCard(res)) + pane("guide", "");
-  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", '<div class="across-host" id="across-reliability"></div>' + idsCard(res) + reliabilityCard(res) +
-    smallGate(res, [["confidence ranges", accuracyStatsCard(res)], ["a confusion matrix", confusionCard(res)], ["a SOC projection", socCard(res)]]) +
+  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", outcomeCard(sessionEntries(res)) + classCard(sessionEntries(res)) + '<div class="across-host" id="across-reliability"></div>' + reliabilityCard(res) + idsCard(res) +
+    smallGate(res, [["analyst work a day", workloadCard(res)], ["confidence ranges", accuracyStatsCard(res)], ["a confusion matrix", confusionCard(res)], ["a SOC projection", socCard(res)]]) +
     triageCard(res) + consistencyCard(res) + agreementCard(res) + failureCard(res));
-  $("spanel-performance").innerHTML = lead("performance") + pane("comparison", '<div class="across-host" id="across-performance"></div>' + (one ? "" : h2hCard(res))) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');
+  $("spanel-performance").innerHTML = lead("performance") + pane("comparison", '<div class="across-host" id="across-performance"></div>' + (one ? "" : h2hCard(res))) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", gpuNeedCard(sessionEntries(res)) + capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');
   $("spanel-agents").innerHTML = lead("agents") + pane("main", '<div class="across-host" id="across-agents"></div>' + agentsTab(res));
-  $("spanel-cost").innerHTML = lead("cost") + pane("main", '<div class="across-host" id="across-cost"></div>' + costCard(res) + energyEffCard(res) + gpuTimelineCard(res) + idleCard(res) + projectionCard(res) + priceCard(res) + correctCard(res));
+  $("spanel-cost").innerHTML = lead("cost") + pane("main", attackCostCard(sessionEntries(res)) + '<div class="across-host" id="across-cost"></div>' + costCard(res) + energyEffCard(res) + gpuTimelineCard(res) + idleCard(res) + projectionCard(res) + priceCard(res) + correctCard(res));
   $("spanel-recommendations").innerHTML = lead("recommendations") + pane("limits", recLimitsTab(res)) + pane("context", recContextTab(res)) + pane("guidance", "");
   $("spanel-data").innerHTML = pane("main", downloadsTab(res, job));
   ["overview", "ranking", "reliability", "performance", "agents", "cost", "recommendations", "data"].forEach(function (t) { reportify(t, res); });
@@ -1352,7 +1514,12 @@ function reliabilityCard(res) {
 function idsCard(res) {
   var d = res.ids;
   if (!d) return "";
-  var m = d.model || {}, i = d.ids || {}, lab = d.labelled;
+  var m = d.model || {}, i = d.ids || {}, lab = d.labelled, nRun = (res.session || {}).n_flows;
+  if (!d.sampled && d.n_alerts === d.n_flows_in && nRun != null && nRun < d.n_alerts) {
+    return '<div class="card" id="rel-ids"><h2>Where did the alerts come from?' + infoI("The IDS scored the upload and only the flows it flagged were prepared. Its detection rates cannot be measured on a set of alerts only.") + '</h2>' +
+      '<p class="rsec-a">' + esc(fmtNum(nRun) + " alerts triaged, picked from the " + fmtNum(d.n_alerts) + " the IDS flagged.") + '</p>' +
+      '<p class="small muted">IDS <span class="mono">' + esc(m.version || m.name || "—") + '</span>, threshold ' + fmtNum(d.threshold, 3) + '.</p></div>';
+  }
   var frac = function (n, rate) { return n == null ? '<span class="muted">—</span>' : fmtNum(n) + ' <span class="muted small">(' + fmtPct(rate) + ')</span>'; };
   var per1k = function (p) { return (p.time_s == null ? "—" : fmtTime(p.time_s)) + (p.cost_usd != null ? ', ' + fmtUsd(p.cost_usd) : "") + (p.energy_wh != null ? ', ' + fmtWh(p.energy_wh) : ""); };
   var head = '<p class="muted small" style="margin-top:0">' + esc(d.notes.roles) + '</p>' +

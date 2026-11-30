@@ -968,7 +968,8 @@
     var tri = ((res.triage || {}).per_model || []).filter(function (m) { return num(m.n_attacks); });
     if (tri.length) {
       var bm = minBy(tri, function (m) { return num(m.missed_attack_rate); }) || tri[0];
-      var gated = tri.filter(function (m) { return m.gate; }), passed = gated.filter(function (m) { return m.gate.passed === true; });
+      var few = num((res.session || {}).n_flows) != null && num(res.session.n_flows) < 20;      // the gate is checked from 20 flows (session.js SMALL_N)
+      var gated = few ? [] : tri.filter(function (m) { return m.gate; }), passed = gated.filter(function (m) { return m.gate.passed === true; });
       out["What would an analyst have to do?"] = (many ? nick(bm.model) + " misses the fewest attacks: " : "It misses ") + bm.missed_attacks + " of " + bm.n_attacks + " would be dismissed." +
         (gated.length ? " " + (passed.length ? names(passed.map(function (m) { return m.model; })) + (passed.length > 1 ? " pass" : " passes") : (gated.length > 1 ? "No model passes" : "It does not pass")) + " the triage gate." : "");
       var soc = tri.map(function (m) { return socProjection(m, 0.99, 10000); }).filter(Boolean);

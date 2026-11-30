@@ -273,10 +273,20 @@ function loadSessionCP(id, tab) {
   fromWorker(0);
 }
 function rememberedTab() { try { return localStorage.getItem("agentmeter.sessionTab") || "overview"; } catch (e) { return "overview"; } }
+// A one-model run has nothing to rank and no second model to put head to head: Model Ranking is one
+// page, and Performance's first view shows the runs of its group or the attack classes instead.
+function oneModel(res) { return !!res && (res.per_model || []).length < 2; }
+function subsFor(k) {
+  var subs = SECTIONS[k].subs, res = SESSION.res;
+  if (!subs || !oneModel(res)) return subs;
+  if (k === "ranking") return null;
+  if (k === "performance") return subs.map(function (x) { return x[0] === "comparison" ? [x[0], (res.session || {}).experiment ? "Across runs" : "By attack class"] : x; });
+  return subs;
+}
 function parseTab(tab) {
   var parts = String(tab || "overview").split("/"), k = LEGACY_TAB[parts[0]] || parts[0];
   if (!SECTIONS[k]) k = "overview";
-  var subs = SECTIONS[k].subs, sub = null;
+  var subs = subsFor(k), sub = null;
   if (subs) sub = subs.some(function (x) { return x[0] === parts[1]; }) ? parts[1] : (SUB_MEMORY[k] || subs[0][0]);
   return { tab: k, sub: sub };
 }
@@ -286,7 +296,7 @@ function showSessionTab(tab) {
   try { localStorage.setItem("agentmeter.sessionTab", key); } catch (e) { /* not remembered */ }
   sessionTabs.forEach(function (x) { x.setAttribute("href", base + x.getAttribute("data-tab")); });
   selectTab(sessionTabs, $("stab-" + t.tab));
-  var bar = $("session-subtabs"), subs = SECTIONS[t.tab].subs;
+  var bar = $("session-subtabs"), subs = subsFor(t.tab);
   bar.hidden = !subs;
   bar.innerHTML = subs ? subs.map(function (x) {
     return '<a role="tab" href="' + base + t.tab + "/" + x[0] + '" id="ssub-' + x[0] + '" data-sub="' + x[0] + '" aria-selected="' + (x[0] === t.sub) + '" tabindex="' + (x[0] === t.sub ? 0 : -1) + '">' + esc(x[1]) + '</a>';
@@ -317,7 +327,7 @@ var SECTION_Q = {
   "Head-to-head": "Which model is faster, and by how much?", "IDS → LLM triage": "How did the IDS and the LLM split the work?",
   "Latency distribution": "How fast is each model?", "Latency over the run": "Does it slow down during the run?",
   "Measured verdict": "Which model should I deploy?", "Model context": "What is known about these models?",
-  "Per model": "Each model at a glance", "Pipeline timeline for one flow": "One flow, step by step",
+  "Per model": "Each model at a glance", "Scores": "How does each model score?", "Pipeline timeline for one flow": "One flow, step by step",
   "Project to your workload": "What would my volume cost?", "Prompt size and latency": "Do bigger prompts make it slower?",
   "SAW weights": "How much does each criterion count?", "Scorecard": "How do the models compare, criterion by criterion?",
   "Time per agent by attack class": "Which attack classes take longest, agent by agent?", "Token budgets": "Are the token budgets right?",
@@ -388,7 +398,7 @@ function reportify(tab, res) {
         el.title = full; tn.nodeValue = nick(full); el.classList.add("model-name");
       });
       plainNodes(card, MODELS);
-      items.push({ id: card.id, q: tab === "overview" && !items.length ? "The verdict" : q });
+      if (!card.hidden) items.push({ id: card.id, q: tab === "overview" && !items.length ? "The verdict" : q });
     });
     var key = tab + "/" + pn.getAttribute("data-pane");
     if (EMBED_PARTS[key]) items.push({ id: "embed-host", q: EMBED_TITLE[key] || "More detail" });
@@ -430,6 +440,40 @@ document.addEventListener("click", function (ev) {
   if (!a) return;
   ev.preventDefault(); tocGo(a.getAttribute("data-toc"));
 });
+// Cards whose numbers need at least SMALL_N flows to mean anything. Below it they are hidden behind
+// one card that says why, with a button that shows them anyway.
+var SMALL_N = 20;
+function isSmall(res) { var n = ((res || {}).session || {}).n_flows; return n != null && n < SMALL_N; }
+function andList(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " or " + a[a.length - 1]; }
+function smallGate(res, cards) {
+  var have = cards.filter(function (c) { return c[1]; });
+  if (!isSmall(res) || !have.length) return have.map(function (c) { return c[1]; }).join("");
+  var n = res.session.n_flows;
+  return '<div class="card sg-gate" id="rel-small"><h2>Too few flows for some checks</h2><p class="small" style="margin-top:0">' +
+      (have.length === 1 ? "One card is" : have.length + " cards are") + ' hidden. ' + fmtNum(n) + ' flow' + (n === 1 ? " is" : "s is") + ' too few for ' + andList(have.map(function (c) { return c[0]; })) +
+      '. With so few flows these numbers can swing a lot from one run to the next. They show from ' + SMALL_N + ' flows.</p>' +
+    '<div class="actions"><button type="button" class="btn" data-show-small>Show anyway</button></div></div>' +
+    have.map(function (c) { return c[1].replace(/^<div class="card/, '<div hidden data-small class="card'); }).join("");
+}
+document.addEventListener("click", function (ev) {
+  var b = ev.target.closest && ev.target.closest("[data-show-small]");
+  if (!b) return;
+  var root = b.closest("[data-pane]") || document;
+  root.querySelectorAll("[data-small]").forEach(function (c) { c.hidden = false; });
+  var g = b.closest(".sg-gate"), first = root.querySelector("[data-small]");
+  if (g) g.remove();
+  if (first) first.scrollIntoView({ block: "start" });
+});
+// Model Ranking of a one-model run: nothing to rank, so say so and point to where the comparisons are
+function oneModelRankCard(res, job) {
+  var s = res.session || {}, base = "#/session/" + enc(job.job_id) + "/";
+  return '<div class="card" id="rank-one"><h2>Nothing to rank in this run</h2><p style="margin-top:0">This run tested one model, ' + esc(short((res.per_model[0] || {}).model)) + ', so there is no ranking. ' +
+      (s.experiment ? "To compare model sizes and numbers of agents, open <b>Size &amp; agents</b>. " : "") +
+      'To compare it with other models on the same GPU, open the <b>Leaderboard</b>.</p>' +
+    '<div class="actions">' + (s.experiment ? '<a class="btn primary" href="' + base + 'variants">Size &amp; agents</a>' : "") +
+      '<a class="btn' + (s.experiment ? "" : " primary") + '" href="#/compare?a=' + enc(job.job_id) + '">On the Leaderboard</a>' +
+      '<a class="btn" id="svc-evaluate" href="' + base + 'recommendations/limits">Does it fit my limits?</a></div></div>';
+}
 function pane(name, html) { return '<div data-pane="' + name + '"' + (name === "main" ? "" : " hidden") + '>' + html + '</div>'; }
 // The takeaway at the top of a tab (A + C): the answer in large type, why it matters in a plain
 // sentence, then each model ranked with a bar (the best one marked). Bars are relative to the largest.
@@ -474,11 +518,14 @@ function renderSession(res, job) {
   var lead = function (k) { return takeaway(SUM[k], k); };
   LC = {};                                         // line charts of this session (wired after render)
   $("spanel-overview").innerHTML = pane("main", overviewTab(res) + '<div class="card" id="svc-rep-line" hidden></div>' + notesCard(job));
-  $("spanel-ranking").innerHTML = lead("ranking") + pane("scores", '<div class="row" style="margin-top:0;justify-content:flex-end"><a class="btn primary" id="svc-evaluate" href="' + base +
+  var one = oneModel(res);
+  $("stab-ranking").innerHTML = "Model Ranking" + (one ? ' <span class="tab-note">1 model</span>' : "");
+  $("spanel-ranking").innerHTML = one ? pane("main", oneModelRankCard(res, job)) : lead("ranking") + pane("scores", '<div class="row" style="margin-top:0;justify-content:flex-end"><a class="btn primary" id="svc-evaluate" href="' + base +
       'recommendations/limits">Evaluate for my workload →</a></div>') + pane("weighting", weightsCard(res)) + pane("robustness", rankStabilityCard(res) + stabilityCard(res)) + pane("tradeoffs", frontierCard(res)) + pane("guide", "");
-  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", '<div class="across-host" id="across-reliability"></div>' + idsCard(res) + reliabilityCard(res) + accuracyStatsCard(res) + confusionCard(res) +
-    triageCard(res) + socCard(res) + consistencyCard(res) + agreementCard(res) + failureCard(res));
-  $("spanel-performance").innerHTML = lead("performance") + pane("comparison", '<div class="across-host" id="across-performance"></div>' + h2hCard(res)) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');
+  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", '<div class="across-host" id="across-reliability"></div>' + idsCard(res) + reliabilityCard(res) +
+    smallGate(res, [["confidence ranges", accuracyStatsCard(res)], ["a confusion matrix", confusionCard(res)], ["a SOC projection", socCard(res)]]) +
+    triageCard(res) + consistencyCard(res) + agreementCard(res) + failureCard(res));
+  $("spanel-performance").innerHTML = lead("performance") + pane("comparison", '<div class="across-host" id="across-performance"></div>' + (one ? "" : h2hCard(res))) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');
   $("spanel-agents").innerHTML = lead("agents") + pane("main", '<div class="across-host" id="across-agents"></div>' + agentsTab(res));
   $("spanel-cost").innerHTML = lead("cost") + pane("main", '<div class="across-host" id="across-cost"></div>' + costCard(res) + energyEffCard(res) + gpuTimelineCard(res) + idleCard(res) + projectionCard(res) + priceCard(res) + correctCard(res));
   $("spanel-recommendations").innerHTML = lead("recommendations") + pane("limits", recLimitsTab(res)) + pane("context", recContextTab(res)) + pane("guidance", "");
@@ -649,7 +696,7 @@ function tiles(res) {
   if (res.ids) t.push('<div class="tile" data-metric="ids"><div class="k">IDS gate</div><div class="v">' + fmtPct(res.ids.llm_calls_saved_share) + ' saved</div><div class="w">' +
     esc(res.ids.sampled ? fmtNum(res.ids.n_alerts) + " of " + fmtNum(res.ids.n_flows_in) + " flows flagged, " + fmtNum(res.ids.n_triaged) + " triaged"
       : fmtNum(res.ids.n_alerts) + " of " + fmtNum(res.ids.n_flows_in) + " flows sent to the LLM") + '</div></div>');
-  var tg = ((res.triage || {}).per_model || []).filter(function (m) { return m.gate; });
+  var tg = isSmall(res) ? [] : ((res.triage || {}).per_model || []).filter(function (m) { return m.gate; });
   if (tg.length) {
     var pass = tg.filter(function (m) { return effGate(m).passed === true; }), fail = tg.filter(function (m) { return effGate(m).passed === false; });
     t.push('<div class="tile" data-metric="gate"><div class="k">Triage gate</div><div class="v">' + (pass.length + fail.length ? pass.length + " of " + tg.length + " pass" : "not checked") + '</div><div class="w">' +
@@ -708,19 +755,37 @@ function overviewTab(res) {
       (real ? 'GPU ' + esc(env.gpu_name || "unknown") + ', NVIDIA driver ' + esc(env.driver_version || "—") + ', CUDA ' + esc(env.cuda_runtime_version || "—") + ', ' + esc(variantText(res)) + (env.engine === "vllm" ? ', vLLM engine (continuous batching, so per-agent working VRAM and time-to-first-token are not measured with it)' : env.engine ? ", " + esc(env.engine) + " engine" : "") + ', one model at a time.'
         : 'MOCK provider. It is a fixed heuristic, not a language model. It shows the flow, and the numbers are not model measurements.') + '</p>' +
       (rel && cmp ? '<p class="small muted" id="svc-absolute"><b>Absolute SAW</b> against the fixed score targets. ' + esc(cmp.statement) + '</p>' : "") + '</details></div>');
-  h.push(gpuHealthCard(res), findingsCard(res), scorecardCard(res), '<div id="svc-changed-host"></div>', profileCard(res));
+  h.push(gpuHealthCard(res), findingsCard(res), '<div id="svc-changed-host"></div>');
   var tip = function (t) { return '<span class="info-i" tabindex="0" title="' + esc(t) + '" aria-label="' + esc(t) + '">i</span>'; };
-  var rows = pm.map(function (m) {
+  var many = pm.length > 1, sc = window.INSIGHTS ? INSIGHTS.scorecard(res) : null, pr = window.INSIGHTS ? INSIGHTS.criteriaProfile(res) : null;
+  var grade = function (dim, i) {                  // "best", "close" or "behind" against the best model of this session
+    if (!many || !sc) return "";
+    var d = sc.dims.filter(function (x) { return x.key === dim; })[0], c = d && d.cells[i];
+    return !c || c.grade === "no_data" ? "" : ' <span class="chip grade ' + GRADE[c.grade][1] + '" data-grade="' + c.grade + '">' + GRADE[c.grade][0] + '</span>';
+  };
+  var target = function (crit, model) {            // the criterion against the study target: 1.00 meets it
+    if (!pr) return "";
+    var r = pr.rows.filter(function (x) { return x.model === INSIGHTS.bare(model); })[0], v = r && r.scores[crit];
+    if (pr.missing[crit] || v == null) return "";
+    var t = CRIT_LABEL[crit] + ": " + v.toFixed(2) + " of 1.00 (the target)";
+    return '<span class="tgt-bar" data-crit="' + crit + '" role="img" aria-label="' + esc(t) + '" title="' + esc(t) + '"><i style="width:' + Math.min(100, 100 * v).toFixed(0) + '%"></i></span>';
+  };
+  var rows = pm.map(function (m, i) {
     var e = m.efficiency.end_to_end, c = ce[m.model] || {};
-    return '<tr><td class="mono">' + esc(m.model) + extraTag(m.model) + '</td><td class="num"' + limAttr("max_mean_latency_s", e.mean_latency_s) + '>' + fmtTime(e.mean_latency_s) + '</td><td class="num"' + limAttr("max_p95_latency_s", e.p95_latency_s) + '>' + fmtTime(e.p95_latency_s) +
-      '</td><td class="num">' + fmtNum(e.mean_tokens_per_flow) + '</td><td class="num">' + fmtMB(e.mean_peak_vram_mb) +
-      '</td><td class="num"' + limAttr("max_peak_vram_mb", (mm[m.model] || {}).total_peak_mb) + '>' + ((mm[m.model] || {}).total_peak_mb != null ? fmtMB(mm[m.model].total_peak_mb) : '<span class="muted">' + esc((mm[m.model] || {}).status || "—") + '</span>') +
-      '</td><td class="num"' + limAttr("max_cost_per_1k_flows_usd", c.cost_per_1k_flows_usd) + '>' + (c.cost_per_1k_flows_usd != null ? fmtUsd(c.cost_per_1k_flows_usd) : '<span class="muted">' + esc(c.cost_status || "—") + '</span>') +
+    return '<tr><td class="mono">' + esc(m.model) + extraTag(m.model) + '</td><td class="num"' + limAttr("max_mean_latency_s", e.mean_latency_s) + '>' + fmtTime(e.mean_latency_s) + grade("mean_latency_s", i) + target("latency", m.model) +
+      '</td><td class="num"' + limAttr("max_p95_latency_s", e.p95_latency_s) + '>' + fmtTime(e.p95_latency_s) + grade("p95_latency_s", i) +
+      '</td><td class="num">' + fmtNum(e.mean_tokens_per_flow) + grade("tokens", i) + target("tokens", m.model) + '</td><td class="num">' + fmtMB(e.mean_peak_vram_mb) + target("vram", m.model) +
+      '</td><td class="num"' + limAttr("max_peak_vram_mb", (mm[m.model] || {}).total_peak_mb) + '>' + ((mm[m.model] || {}).total_peak_mb != null ? fmtMB(mm[m.model].total_peak_mb) + grade("memory_mb", i) : '<span class="muted">' + esc((mm[m.model] || {}).status || "—") + '</span>') +
+      '</td><td class="num"' + limAttr("max_cost_per_1k_flows_usd", c.cost_per_1k_flows_usd) + '>' + (c.cost_per_1k_flows_usd != null ? fmtUsd(c.cost_per_1k_flows_usd) + grade("cost_per_1k", i) : '<span class="muted">' + esc(c.cost_status || "—") + '</span>') +
       '</td><td class="num">' + (c.wh_per_flow != null ? fmtWh(c.wh_per_flow) : '<span class="muted">' + esc(c.energy_status || "—") + '</span>') + '</td>' +
-      '<td class="num">' + (vr[m.model] ? fmtPct(vr[m.model].valid_rate) : '<span class="muted">—</span>') + '</td>' +
+      '<td class="num">' + (vr[m.model] ? fmtPct(vr[m.model].valid_rate) + grade("valid_rate", i) : '<span class="muted">—</span>') + '</td>' +
       '<td class="num">' + esc(sawE(m).composite_100) + ' <span class="muted">' + esc(sawE(m).tier) + '</span></td></tr>';
   }).join("");
-  h.push('<div class="card"><h2>Per model</h2><p class="muted small" id="lim-note" hidden style="margin-top:0">Values are coloured <span class="over-limit">over</span> or <span class="in-limit">within</span> your limits, which you set under Recommendations → Does a model fit your limits?</p><div class="table-wrap"><table id="svc-models-table"><thead><tr><th>Model</th><th class="num">Latency / flow</th><th class="num">p95</th><th class="num">Tokens / flow</th>' +
+  var noVram = pr && pr.missing.vram;
+  h.push('<div class="card" id="svc-scores"><h2>Scores</h2><p class="muted small" style="margin-top:0">' +
+      (many ? 'Each value is marked <b>best</b> (within ' + (sc ? sc.band * 100 : 5) + '% of the best model), <b>close</b> (within 25%) or <b>behind</b>. ' : "") +
+      'The bar under latency, tokens and working VRAM shows the value against the study target, and a full bar meets it.' + (noVram ? " This run has no working VRAM readings, so that bar is missing." : "") + '</p>' +
+      '<p class="muted small" id="lim-note" hidden style="margin-top:0">Values are coloured <span class="over-limit">over</span> or <span class="in-limit">within</span> your limits, which you set under Recommendations → Does a model fit your limits?</p><div class="table-wrap"><table id="svc-models-table"><thead><tr><th>Model</th><th class="num">Latency / flow</th><th class="num">p95</th><th class="num">Tokens / flow</th>' +
     '<th class="num">Working VRAM' + tip("The memory the agent calls add, without the model weights") + '</th><th class="num">Total peak VRAM' + tip("Model weights + working memory") + '</th>' +
     '<th class="num">Cost / 1k flows</th><th class="num">Energy / flow</th>' +
     '<th class="num">Valid answers' + tip("Share of flows with a usable answer (see Output Reliability)") + '</th><th class="num">SAW (efficiency)</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
@@ -749,25 +814,6 @@ function findingsCard(res) {
   return '<div class="card" id="svc-findings"><h2>Key findings</h2><ul class="findings">' +
     f.map(function (x) { return '<li data-finding="' + esc(x.key) + '">' + esc(x.text) + '</li>'; }).join("") +
     '</ul><p class="muted small">Each line restates one stored number of this session, and nothing is measured again.</p></div>';
-}
-function profileCard(res) {
-  if (!window.INSIGHTS) return "";
-  var pr = INSIGHTS.criteriaProfile(res), names = pr.rows.map(function (r) { return r.model; });
-  if (!pr.rows.length) return "";
-  var body = pr.criteria.map(function (k) {
-    return '<div class="prof-row" data-crit="' + k + '"><span class="lbl">' + CRIT_LABEL[k] + (pr.missing[k] ? '<small>no readings</small>' : "") + '</span><div class="prof-bars">' +
-      pr.rows.map(function (r, i) {
-        var v = r.scores[k], na = pr.missing[k] || v == null;
-        var txt = short(r.model) + ", " + CRIT_LABEL[k] + ": " + (na ? "not measured" : v.toFixed(2) + " of 1.00 (target)");
-        return '<div class="ibar' + (na ? " na" : "") + '" tabindex="0" data-hover="' + esc(txt) + '" aria-label="' + esc(txt) + '"><span class="track"><span class="fill" style="--c:' + modelColor(r.model) + ';width:' + (na ? 0 : Math.min(100, 100 * v)) + '%"></span><span class="tgt" style="left:100%"></span></span><span class="val">' + (na ? "n/a" : v.toFixed(2)) + '</span></div>';
-      }).join("") + '</div></div>';
-  }).join("");
-  return '<div class="card" id="svc-profile"><h2>Criteria profile</h2><p class="muted small" style="margin-top:0">Each criterion scored against the study target: 1.00 (dashed line) meets the target. These are the three inputs of the SAW score (efficiency only).</p>' +
-    legendHtml(names) + '<div class="prof" role="group" aria-label="Criteria profile">' + body + '</div>' +
-    '<details class="info"><summary>Show as table</summary><div class="table-wrap"><table id="svc-profile-table"><thead><tr><th>Model</th>' +
-    pr.criteria.map(function (k) { return '<th class="num">' + CRIT_LABEL[k] + '</th>'; }).join("") + '</tr></thead><tbody>' +
-    pr.rows.map(function (r) { return '<tr><td class="mono">' + esc(r.model) + '</td>' + pr.criteria.map(function (k) { return '<td class="num">' + (pr.missing[k] || r.scores[k] == null ? "—" : r.scores[k].toFixed(3)) + '</td>'; }).join("") + '</tr>'; }).join("") +
-    '</tbody></table></div></details></div>';
 }
 // Ranking -> Robustness: the weight range in which the top model stays first
 function stabilityCard(res) {
@@ -798,22 +844,6 @@ function stabilityCard(res) {
 // ---------- Analysis expansion, phase 1: scorecard, what changed, frontier, rank stability ----------
 var GRADE = { best: ["best", "ok"], close: ["close", ""], behind: ["behind", "warn"], no_data: ["no data", ""] };
 function fmtUnit(u, v) { return v == null ? "—" : u === "s" ? fmtTime(v) : u === "MB" ? fmtMB(v) : u === "USD" ? fmtUsd(v) : u === "share" ? fmtPct(v) : u === "Wh" ? fmtWh(v) : fmtNum(v); }
-function scorecardCard(res) {
-  if (!window.INSIGHTS || (res.per_model || []).length < 1) return "";
-  var sc = INSIGHTS.scorecard(res);
-  var head = '<tr><th>Model</th>' + sc.dims.map(function (d) { return '<th class="num">' + esc(d.label) + '</th>'; }).join("") + '</tr>';
-  var body = sc.models.map(function (m, i) {
-    return '<tr><td class="mono">' + esc(short(m)) + '</td>' + sc.dims.map(function (d) {
-      var c = d.cells[i], g = GRADE[c.grade];
-      var rel = c.grade === "no_data" || c.grade === "best" || sc.models.length < 2 ? "" :
-        ' <span class="muted small">' + (d.key === "valid_rate" ? "−" + fmtNum(c.gap * 100, 1) + " pts" : "+" + fmtNum(c.gap * 100, 0) + "%") + '</span>';
-      return '<td class="num" data-grade="' + c.grade + '">' + fmtUnit(d.unit, c.value) + rel + (sc.models.length > 1 && c.grade !== "no_data" ? ' <span class="chip ' + g[1] + '">' + g[0] + '</span>' : "") + '</td>';
-    }).join("") + '</tr>';
-  }).join("");
-  return '<div class="card" id="svc-scorecard"><h2>Scorecard</h2><p class="muted small" style="margin-top:0">Each model against the best of this session. <b>best</b> = within ' + (sc.band * 100) +
-    '% of the best, <b>close</b> = within 25% (validity: 5 points), <b>behind</b> = further. Lower is better except valid answers.</p>' +
-    '<div class="table-wrap"><table id="svc-scorecard-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div></div>';
-}
 // the other sessions on the same flows, GPU and settings (shared by "What changed" and "Repeatability")
 var SAME_SETUP = {};
 function sameSetup(id) {
@@ -1293,7 +1323,7 @@ function effGate(m) {
 function triageCard(res) {
   var t = res.triage;
   if (!t || !t.per_model || !t.per_model.length) return "";
-  var P = t.priorities, pm = t.per_model;
+  var P = t.priorities, pm = t.per_model, small = isSmall(res);
   var q = function (m, p) { return fmtNum(m.queue[p]) + ' <span class="muted small">(' + fmtPct(m.queue_share[p]) + ')</span>'; };
   var frac = function (n, rate) { return n == null ? '<span class="muted">—</span>' : fmtNum(n) + ' <span class="muted small">(' + fmtPct(rate) + ')</span>'; };
   var G = { missed_attack_rate: "missed attacks", false_escalation_rate: "false escalations", valid_rate: "valid answers" };
@@ -1304,10 +1334,10 @@ function triageCard(res) {
     if (g.passed === false) return '<span class="chip bad">✗ ' + esc(g.failed.map(function (k) { return G[k] || k; }).join(", ")) + '</span>';
     return '<span class="chip">not checked</span>';
   };
-  var head = '<th>Model</th><th>Triage gate</th>' + P.map(function (p) { return '<th class="num">' + esc(p) + '</th>'; }).join("") +
+  var head = '<th>Model</th>' + (small ? "" : '<th>Triage gate</th>') + P.map(function (p) { return '<th class="num">' + esc(p) + '</th>'; }).join("") +
     (t.labelled ? '<th class="num">Missed attacks</th><th class="num">False escalations</th><th class="num">Priority right</th><th class="num">Cost per attack caught</th><th class="num">Energy per attack caught</th>' : "");
   var rows = pm.map(function (m) {
-    return '<tr><td class="mono">' + esc(short(m.model)) + '</td><td>' + gateCell(m) + '</td>' + P.map(function (p) { return '<td class="num">' + q(m, p) + '</td>'; }).join("") +
+    return '<tr><td class="mono">' + esc(short(m.model)) + '</td>' + (small ? "" : '<td>' + gateCell(m) + '</td>') + P.map(function (p) { return '<td class="num">' + q(m, p) + '</td>'; }).join("") +
       (t.labelled ? '<td class="num">' + frac(m.missed_attacks, m.missed_attack_rate) + '</td><td class="num">' + frac(m.false_escalations, m.false_escalation_rate) +
         '</td><td class="num">' + fmtPct(m.priority_accuracy) + '</td><td class="num">' + fmtUsd(m.cost_per_attack_caught_usd) + '</td><td class="num">' + fmtWh(m.wh_per_attack_caught) + '</td>' : "") + '</tr>';
   }).join("");
@@ -1316,7 +1346,8 @@ function triageCard(res) {
     var s = sv[c];
     return '<li>' + esc(c) + ' → <b>' + esc(t.policy[c]) + '</b>' + (s ? ', severity <b>' + esc(s.level) + '</b> <span class="muted">(' + esc(s.classtype) + ', priority ' + s.priority + ')</span>' : "") + '</li>';
   }).join("");
-  var gl = t.gate ? '<p class="small">Triage gate. A model is recommended only if missed attacks ≤ ' + fmtPct(t.gate.max_missed_attack_rate) + ', false escalations ≤ ' + fmtPct(t.gate.max_false_escalation_rate) +
+  var gl = t.gate && small ? '<p class="small muted" id="triage-gate-small">The triage gate (pass or fail on missed attacks and false escalations) is checked from ' + SMALL_N + ' flows. This run has ' + fmtNum(res.session.n_flows) + '.</p>'
+    : t.gate ? '<p class="small">Triage gate. A model is recommended only if missed attacks ≤ ' + fmtPct(t.gate.max_missed_attack_rate) + ', false escalations ≤ ' + fmtPct(t.gate.max_false_escalation_rate) +
     ' and valid answers ≥ ' + fmtPct(t.gate.min_valid_rate) + '. <span class="muted">Basis: ' + esc(t.gate.basis) + '.</span></p>' : "";
   return '<div class="card" id="rel-triage"><h2>Triage</h2><p class="muted small" style="margin-top:0">What an analyst would have to do with each model\'s answers, which is escalate now, investigate or dismiss. ' +
       'The priority comes from the policy table below, not from the model. This is context for the efficiency results and does not change the score or the ranking.</p>' +
@@ -1767,7 +1798,7 @@ function expName(card, ext) {
 }
 function tableCsv(t) {
   var q = function (v) { v = String(v).replace(/\s+/g, " ").trim(); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  return Array.prototype.map.call(t.rows, function (r) { return Array.prototype.map.call(r.cells, function (c) { return q(c.textContent); }).join(","); }).join("\n") + "\n";
+  return Array.prototype.map.call(t.rows, function (r) { return Array.prototype.map.call(r.cells, function (c) { var x = c.querySelector(".grade") ? c.cloneNode(true) : c; if (x !== c) x.querySelectorAll(".grade").forEach(function (g) { g.remove(); }); return q(x.textContent); }).join(","); }).join("\n") + "\n";
 }
 // ---- thesis-ready figures: every chart as SVG (vector) or PNG, with a caption under it ----
 var FIG_SEL = ".lc svg, .ho svg, svg.frontier, svg.trend, .hbars";

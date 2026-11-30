@@ -50,7 +50,7 @@ async function grab(p, click) {
     // no Run again: the session offers a New benchmark (a fresh upload of the same file)
     await p.goto(BASE + '/app.html#/session/' + j1); await p.waitForSelector('#session-again:not([hidden])');
     log((await p.textContent('#session-again')).trim() === 'New benchmark' && (await p.getAttribute('#session-again', 'href')) === '#/new' &&
-        /upload the same file and pick the same number of flows/.test(await p.textContent('#session-again-note')), 'the session offers New benchmark, with how to compare like for like');
+        /upload the same file and triage the same alerts/.test(await p.textContent('#session-again-note')), 'the session offers New benchmark, with how to compare like for like');
     await p.goto(BASE + '/app.html#/new/models?set=' + encodeURIComponent(set));
     await p.waitForFunction(() => document.querySelector('#wiz-data-chip').textContent === 'Ready', null, { timeout: 30000 });
 

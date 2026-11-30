@@ -34,9 +34,14 @@ async function embedded(p, job, labelled, nModels, tag) {
   await p.goto(ORIGIN + '/?session=' + job);                        // an old "View full analysis" link
   await p.waitForFunction(j => location.pathname === '/app.html' && location.hash === '#/session/' + j + '/detailed', job, { timeout: 15000 });
   log(true, tag + ': old /?session= link redirects to the app\'s Detailed-analysis tab');
+  if (nModels < 2) {                                                // one model: nothing to rank, the embed opens under Performance
+    await p.waitForSelector('#rank-one');
+    log(!(await p.$('#analysis-frame:visible')), tag + ': one model, so Model Ranking says there is nothing to rank (no embedded score tables)');
+    await p.click('#stab-performance'); await p.click('#ssub-statistics');
+  }
   await p.waitForSelector('#analysis-frame');
   const fr = await (await p.$('#analysis-frame')).contentFrame();
-  await fr.waitForSelector('#saw-body tr', { timeout: 20000 });
+  await fr.waitForSelector('#saw-body tr', { timeout: 20000, state: 'attached' });
   log((await fr.$$('#saw-body tr')).length === nModels, tag + ': embedded Overview ranks the session\'s ' + nModels + ' model(s)');
   log(/Session analysis \(non-validated\)/.test(await fr.textContent('#ov-title')), tag + ': labelled Session analysis (non-validated)');
   const cls = await fr.evaluate(() => [document.body.classList.contains('no-accuracy'), document.body.classList.contains('eff-view')]);
@@ -48,7 +53,7 @@ async function embedded(p, job, labelled, nModels, tag) {
     log(miss === 0, tag + ': nothing reads "accuracy not measured" on labelled data');
   }
   if (!labelled) {
-    const miss = await fr.$$eval('.acc-missing', els => els.filter(e => e.offsetParent !== null).map(e => e.textContent).join(' '));
+    const miss = await fr.$$eval('.acc-missing', (els, all) => els.filter(e => all || e.offsetParent !== null).map(e => e.textContent).join(' '), nModels < 2);   // one model: the score part is not on screen
     log(/not measured for unlabelled input/i.test(miss), tag + ': "accuracy not measured for unlabelled input"');
   }
   await p.click('#stab-performance'); await p.click('#ssub-statistics');
@@ -66,7 +71,14 @@ async function embedded(p, job, labelled, nModels, tag) {
   const csvJob = await session(p, REPO + '/data/sample_csv/cicids2017_sample.csv', 10, [0, 3], 0.05);
   // Output Reliability: accuracy ranges + model-vs-model test, confusion matrices, the realistic SOC
   // projection (its slider recomputes in the browser) and verdict agreement (2026-11-10)
-  await p.goto(ORIGIN + '/app.html#/session/' + csvJob + '/reliability'); await p.waitForSelector('#spanel-reliability:not([hidden]) #rel-accuracy-stats', { timeout: 20000 });
+  await p.goto(ORIGIN + '/app.html#/session/' + csvJob + '/reliability'); await p.waitForSelector('#spanel-reliability:not([hidden]) #rel-small', { timeout: 20000 });
+  // fewer than 20 flows: the cards that need more are hidden behind one card that says why
+  log(await p.isHidden('#rel-accuracy-stats') && await p.isHidden('#rel-confusion') && await p.isHidden('#rel-soc') && /3 cards are hidden/.test(await p.textContent('#rel-small')) &&
+      !/Which classes/.test(await p.textContent('#spanel-reliability .report-toc')) && !!(await p.$('#triage-gate-small')) && !/Triage gate/.test(await p.textContent('#triage-table thead')),
+      'reliability (few flows): ranges, confusion and SOC projection hidden with the reason, no triage gate verdict');
+  await p.click('#rel-small [data-show-small]');
+  await p.waitForSelector('#rel-accuracy-stats:not([hidden])');
+  log(!(await p.$('#rel-small')) && await p.isVisible('#rel-soc'), 'reliability: Show anyway shows them');
   log((await p.$$('#acc-ci-table tbody tr')).length === 2 && (await p.$$('#acc-pairs-table tbody tr')).length === 1 && !!(await p.$('#acc-ci-table .ci-dot')),
       'reliability: accuracy with a 95% range per model, and one model-vs-model test');
   log((await p.$$('#rel-confusion .cm-model')).length === 2 && (await p.$$('#rel-confusion .cm-diag')).length > 0, 'reliability: a confusion matrix per model');

@@ -52,19 +52,22 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     await tab(p, csv, 'overview', '#svc-findings');
     const f = await p.$$eval('#svc-findings li', ls => ls.map(l => l.getAttribute('data-finding')));
     log(['gap', 'tail', 'agent', 'overhead', 'cost', 'valid'].every(k => f.includes(k)) && !f.includes('accuracy'), 'overview: key findings cover gap, tail, agent, overhead, cost, validity — no accuracy (' + f.join(',') + ')');
-    log((await p.$$('#svc-profile .prof-row')).length === 3 && (await p.$$('#svc-profile .prof-row[data-crit="latency"] .ibar')).length === 2 && !(await p.$('#svc-profile .prof-row[data-crit="accuracy"]')),
-        'overview: criteria profile has the 3 efficiency criteria x 2 models');
-    log(/no readings/.test(await p.textContent('#svc-profile .prof-row[data-crit="vram"]')), 'overview: VRAM without readings is labelled, not drawn as a score');
-    log(/Latency: 1\.00 of 1\.00/.test(await hoverText(p, '#svc-profile .prof-row[data-crit="latency"] .ibar')), 'overview: hovering a profile bar shows its value');
-    log((await p.$$('#svc-profile-table tbody tr')).length === 2, 'overview: profile has a table view');
+    // one table: values, a grade against the best model, the bar against the study target
+    log(!(await p.$('#svc-profile')) && !(await p.$('#svc-scorecard')) && (await p.$$('#svc-models-table tbody tr')).length === 2 &&
+        (await p.$$('#svc-models-table .tgt-bar[data-crit="latency"]')).length === 2 && (await p.$$('#svc-models-table .tgt-bar[data-crit="tokens"]')).length === 2,
+        'overview: one Scores table (no separate profile or scorecard), a target bar for latency and tokens per model');
+    log(!(await p.$('#svc-models-table .tgt-bar[data-crit="vram"]')) && /no working VRAM readings/.test(await p.textContent('#svc-scores')), 'overview: VRAM without readings has no bar, and the card says so');
+    log(/Latency: 1\.00 of 1\.00/.test(await p.getAttribute('#svc-models-table .tgt-bar[data-crit="latency"]', 'aria-label')), 'overview: a target bar names its value');
+    const grades = await p.$$eval('#svc-models-table [data-grade]', x => x.map(e => e.getAttribute('data-grade')));
+    log(grades.includes('best') && grades.every(g => ['best', 'close', 'behind'].includes(g)), 'overview: each value graded best, close or behind (' + grades.length + ' grades)');
+    const scoresCsv = await p.$eval('#svc-models-table', t => tableCsv(t));
+    log(!/\bbest\b|\bbehind\b/.test(scoresCsv.split('\n').slice(1).join('\n')), 'overview: the CSV export holds the values without the grade words');
     await tab(p, pcap, 'overview', '#svc-findings');
-    log(!(await texts(p, '#svc-findings li')).some(t => /ccuracy/.test(t)) && (await p.$$('#svc-profile .prof-row')).length === 3,
-        'overview (PCAP): no accuracy finding; the same 3 efficiency criteria');
+    log(!(await texts(p, '#svc-findings li')).some(t => /ccuracy/.test(t)) && !(await p.$('#svc-models-table [data-grade]')) && (await p.$$('#svc-models-table .tgt-bar')).length === 2,
+        'overview (PCAP, 1 model): no accuracy finding, no grades with nothing to compare, target bars still shown');
 
     // Analysis expansion, phase 1 — scorecard, what changed, rank stability, efficiency frontier
-    await tab(p, csv, 'overview', '#svc-scorecard');
-    log((await p.$$('#svc-scorecard-table tbody tr')).length === 2 && (await p.$$('#svc-scorecard-table thead th')).length === 7 &&
-        (await p.$$('#svc-scorecard-table td[data-grade="best"]')).length >= 1, 'overview: scorecard grades each model on 6 dimensions');
+    await tab(p, csv, 'overview', '#svc-models-table');
     await p.waitForSelector('#svc-changed');
     log(/No earlier session|Since the last run/.test(await p.textContent('#svc-changed')), 'overview: "Since the last run" card answers (no earlier run yet)');
     await tab(p, csv, 'ranking/robustness', '#rank-boot');
@@ -115,8 +118,12 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     const stab = await texts(p, '#svc-stability .stab-text');
     log(/no readings/i.test(stab[1]) && stab.every(t => /tie|stays first|no readings/i.test(t)), 'robustness: every strip says who stays first, a tie, or no readings');
     log((await p.$$('#svc-stability-table tbody tr')).length === 3, 'robustness: table view');
-    await tab(p, pcap, 'ranking/robustness', '#svc-stability');
-    log(/Single-model run/.test(await p.textContent('#svc-stability')), 'robustness (1 model): says there is no ranking to change');
+    await tab(p, pcap, 'ranking/robustness', '#rank-one');
+    log(await p.isHidden('#session-subtabs') && /nothing to rank/i.test(await p.textContent('#spanel-ranking')) && /1 model/.test(await p.textContent('#stab-ranking')) &&
+        !!(await p.$('#rank-one a[href^="#/compare?a="]')) && !(await p.$('#svc-stability')), 'ranking (1 model): one page that says why and links to the Leaderboard, no sub-views');
+    await tab(p, pcap, 'performance/comparison', '#ssub-comparison');
+    log((await p.textContent('#ssub-comparison')).trim() === 'By attack class' && !(await p.$('#svc-relative-table')) && !/Single-model run/.test(await p.textContent('#spanel-performance')),
+        'performance (1 model): no head-to-head, the first view is by attack class');
 
     // Output Reliability (replaces the accuracy view): usable answers, failures, a reference-label check
     await tab(p, csv, 'reliability', '#rel-table');

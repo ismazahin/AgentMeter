@@ -168,8 +168,9 @@ async function frameOf(p) {
   log(await p.isVisible('#svc-dl-pdf') && await p.isVisible('#session-compare'), 'Download PDF + Compare buttons');
   await tab(p, 'overview');
   log(/is more efficient than|Mixed result|tied on efficiency/.test(await p.textContent('#svc-headline')), 'Overview: one-line headline: ' + await p.textContent('#svc-headline'));
-  log((await p.$$('#svc-tiles .tile')).length === 6 && !!(await p.$('#svc-tiles .tile[data-metric="ids"]')), 'Overview: 6 tiles (latency, VRAM, tokens, valid answers, triage gate, IDS gate)');
-  log(/pass|not checked/.test(await p.textContent('#svc-tiles .tile[data-metric="gate"]')), 'Overview: the triage gate tile');
+  const nFlows = Number((/(\d+) flows/.exec(chips) || [0, 0])[1]);
+  log((await p.$$('#svc-tiles .tile')).length === (nFlows >= 20 ? 6 : 5) && !!(await p.$('#svc-tiles .tile[data-metric="ids"]')), 'Overview: tiles for latency, VRAM, tokens, valid answers, IDS gate, and the triage gate from 20 flows (' + nFlows + ' flows)');
+  log(nFlows >= 20 ? /pass|not checked/.test(await p.textContent('#svc-tiles .tile[data-metric="gate"]')) : !(await p.$('#svc-tiles .tile[data-metric="gate"]')), 'Overview: the triage gate tile only from 20 flows');
   log(await p.isHidden('#svc-verdict') && !!(await p.textContent('#svc-verdict')), 'Overview: the full verdict sentence is one click away (collapsed)');
   await p.click('#svc-full-verdict summary');
   log(await p.isVisible('#svc-verdict'), 'Overview: "Show full verdict" opens it');
@@ -269,7 +270,7 @@ async function frameOf(p) {
   // 7. no reuse: the session page offers a New benchmark; uploading the SAME file with the same number
   // of flows gives the same prepared set fingerprint -> a like-for-like pair on the same setup
   await p.goto(BASE + '/app.html#/session/' + job1); await p.waitForSelector('#session-again:not([hidden])');
-  log((await p.getAttribute('#session-again', 'href')) === '#/new' && /upload the same file and pick the same number of flows/.test(await p.textContent('#session-again-note')),
+  log((await p.getAttribute('#session-again', 'href')) === '#/new' && /upload the same file and triage the same alerts/.test(await p.textContent('#session-again-note')),
       'the session page offers New benchmark, with how to compare like for like');
   const job3 = await wizardUpload(p, REPO + '/data/sample_csv/cicids2017_sample.csv', 10, [1, 3]);
   await p.waitForFunction(id => location.hash.indexOf('#/session/' + id) === 0, job3, { timeout: 180000 });

@@ -501,7 +501,7 @@ function postParts() {
 // embedded analysis page; marker: whether this viewer sees the admin-only ✦
 function postExplanation() {
   var f = $("analysis-frame"), e = SESSION.expl;
-  if (!f || !EMBED.loaded || !e) return;
+  if (!f || !EMBED.loaded || !e || (f.getAttribute("data-session") || SESSION.id) !== SESSION.id) return;    // another run's views: not this session's text
   var mark = !CP || (typeof isAdmin === "function" && isAdmin());
   f.contentWindow.postMessage({ type: "agentmeter-embed-explanation", session: SESSION.id,
     sections: { deployment: (e.sections || {}).deployment || "", optimisation: (e.sections || {}).optimisation || "" },
@@ -512,8 +512,11 @@ window.addEventListener("message", function (ev) {
   if (ev.origin !== embedOrigin() || !ev.data || !f || ev.source !== f.contentWindow) return;
   if (ev.data.type === "agentmeter-embed-height") f.style.height = Math.max(120, Math.min(30000, +ev.data.height || 0)) + "px";
   // the embedded analysis page (same origin with a control plane) asks for the stored results
-  if (ev.data.type === "agentmeter-embed-ready" && ev.data.session === SESSION.id && SESSION.res)
-    f.contentWindow.postMessage({ type: "agentmeter-embed-results", session: SESSION.id, results: SESSION.res }, embedOrigin());
+  // (this session's, or another run of its Size & agents group picked above the views)
+  if (ev.data.type === "agentmeter-embed-ready") {
+    var sid = ev.data.session, run = sid === SESSION.id ? SESSION.res : typeof ACROSS !== "undefined" && ACROSS.cache ? ACROSS.cache[sid] : null;
+    if (run) f.contentWindow.postMessage({ type: "agentmeter-embed-results", session: sid, results: run }, embedOrigin());
+  }
 });
 
 // Agents tab

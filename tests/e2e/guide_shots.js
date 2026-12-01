@@ -84,10 +84,6 @@ async function waitFor(fn, ms) { const end = Date.now() + ms; while (Date.now() 
   await p.goto(APP + '/app.html#/session/' + std.session_id + '/overview'); await p.waitForSelector('#run-bar [data-run-toggle]', { timeout: 60000 });
   await p.waitForTimeout(2500);
   await shot('05-overview', null);
-  await p.goto(APP + '/app.html#/session/' + std.session_id + '/performance/latency'); await p.waitForSelector('#stats-depth [data-pick-run]', { timeout: 60000 });
-  await p.locator('#stats-depth').scrollIntoViewIfNeeded(); await shot('06-pick-run', '#stats-depth');
-  await p.goto(APP + '/app.html#/session/' + std.session_id + '/variants'); await p.waitForSelector('#xp-effect', { timeout: 60000 });
-  await shot('07-size-agents-tab', null);
   // 5. Leaderboard, Cost planner
   await p.goto(APP + '/app.html#/leaderboard?tab=setup&kind=setups'); await p.waitForSelector('#lb-sg-table tbody tr, #lb-sg-matrix tbody tr', { timeout: 60000 });
   await shot('08-leaderboard', null);

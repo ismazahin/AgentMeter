@@ -336,7 +336,13 @@ async function frameOf(p) {
 
   // How to use: a sidebar page; its contents links scroll within the page; the tips come back
   await p.click('.sidenav-account a[data-nav="help"]'); await p.waitForSelector('#view-help:not([hidden])');
-  log(await p.$$eval('#help-tabs-table tbody tr', r => r.length) === 8 && await p.getAttribute('.sidenav-account a[data-nav="help"]', 'aria-current') === 'page', 'How to use: opens from the sidebar and covers all 8 session tabs');
+  log(await p.$$eval('#help-tabs-table tbody tr', r => r.length) === 9 && await p.getAttribute('.sidenav-account a[data-nav="help"]', 'aria-current') === 'page', 'How to use: opens from the sidebar and covers all 9 session tabs');
+  log((await p.$$('#view-help .help-step')).length === 8 && (await p.$$('#view-help .help-step img')).length === 8 &&
+      (await p.$$eval('#view-help .help-step img', ims => ims.map(i => i.getAttribute('src')))).every(x => /^assets\/guide\/\d\d-[a-z-]+\.png$/.test(x)),
+      'How to use: 8 steps, each with a real screen');
+  await p.locator('#help-run .help-zoom-btn').scrollIntoViewIfNeeded(); await p.click('#help-run .help-zoom-btn');
+  await p.waitForFunction(() => document.getElementById('help-zoom').open && document.getElementById('help-zoom-img').complete && document.getElementById('help-zoom-img').naturalWidth > 1000);
+  log(true, 'How to use: a screen opens larger, the image loads'); await p.click('#help-zoom-close');
   await p.evaluate(() => localStorage.setItem('agentmeter.guide.home', '1'));
   await p.click('.help-toc a[href="#help-faq"]'); await p.waitForTimeout(400);
   const helpHash = await p.evaluate(() => location.hash);

@@ -20,9 +20,16 @@ $("help-guides-reset").addEventListener("click", function () {
 // in-page links of the guide scroll instead of changing the route
 $("view-help").addEventListener("click", function (e) {
   var a = e.target.closest('a[href^="#help-"]'); if (!a) return;
-  e.preventDefault(); var t = $(a.getAttribute("href").slice(1)); if (t) { t.scrollIntoView({ behavior: "smooth", block: "start" }); t.setAttribute("tabindex", "-1"); t.focus({ preventScroll: true }); }
+  e.preventDefault(); var t = $(a.getAttribute("href").slice(1)); if (t && t.tagName === "DETAILS") t.open = true; if (t) { t.scrollIntoView({ behavior: "smooth", block: "start" }); t.setAttribute("tabindex", "-1"); t.focus({ preventScroll: true }); }
 });
 $("session-guide-hide").addEventListener("click", function () { guideHide("session"); });
+// How to use: a screenshot opens larger
+$("view-help").addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-zoom]"); if (!b) return;
+  $("help-zoom-img").src = b.getAttribute("data-zoom"); $("help-zoom-img").alt = b.querySelector("img").alt;
+  $("help-zoom").showModal(); $("help-zoom-close").focus();
+});
+$("help-zoom").addEventListener("click", function (e) { if (e.target === this) this.close(); });
 // Home: a greeting with what needs you now, four numbers about your work, the latest result in one
 // sentence, what to pick up, and the recent sessions grouped like the Sessions list.
 function homeGreeting() {

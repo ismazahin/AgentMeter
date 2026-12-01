@@ -850,6 +850,36 @@
   .tag-chip { cursor: pointer; font-size: 12px; padding: 2px 8px; }
   span.tag-chip { cursor: default; }
   .help-toc { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .help-toc a b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: var(--surface); font-size: 11px; margin-right: 6px; }
+  .help-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 24px; align-items: start; }
+  .help-step.flip { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+  .help-step.flip .help-txt { order: 2; }
+  @media (max-width: 900px) { .help-step, .help-step.flip { grid-template-columns: 1fr; } .help-step.flip .help-txt { order: 0; } }
+  .help-k { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .help-txt h2 { margin: 4px 0 0; }
+  .help-txt > p { margin: 8px 0 0; color: var(--muted-2); }
+  .help-keys { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+  .help-keys li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-size: 14px; }
+  .help-tip { margin: 14px 0 0; font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); }
+  .hpin { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #e0622e; color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1; }
+  .help-shot { position: relative; margin: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+  .help-shot.crop { aspect-ratio: 2560 / 1408; }
+  .help-zoom-btn { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+  .help-zoom-btn img { display: block; width: 100%; height: auto; }
+  .help-shot.crop .help-zoom-btn img { height: 100%; object-fit: cover; object-position: top; }
+  .help-zoom-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .hring { position: absolute; border: 2.5px solid #e0622e; border-radius: 6px; box-shadow: 0 0 0 3px rgb(224 98 46 / .18); pointer-events: none; }
+  .hring .hpin { position: absolute; left: 0; top: 0; transform: translate(-55%, -55%); box-shadow: 0 0 0 3px #fff, 0 3px 10px rgb(0 0 0 / .25); }
+  .help-demo-note { margin: 0 0 16px; }
+  details.help-ref > summary { cursor: pointer; list-style: none; }
+  details.help-ref > summary::-webkit-details-marker { display: none; }
+  details.help-ref > summary h2 { display: inline; }
+  details.help-ref > summary::after { content: "Show"; float: right; font-size: 13px; color: var(--accent-text); font-weight: 600; margin-top: 6px; }
+  details.help-ref[open] > summary::after { content: "Hide"; }
+  dialog.help-zoom { width: min(1400px, 96vw); max-height: 94vh; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  dialog.help-zoom::backdrop { background: rgb(0 0 0 / .6); }
+  dialog.help-zoom form { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+  dialog.help-zoom img { display: block; width: 100%; height: auto; border-radius: 6px; }
   .help-toc a { min-height: 32px; display: inline-flex; align-items: center; }
   .help-dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; }
   .help-dl dt { font-weight: 700; }
@@ -1682,33 +1712,49 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
   <section id="view-help" class="view" hidden aria-labelledby="h-help">
     <div class="page-head"><div>
       <h1 id="h-help">How to use AgentMeter</h1>
-      <p>AgentMeter measures how efficiently open LLMs run a 4-agent SOC triage pipeline on your own network flows. It measures speed, GPU memory, tokens, cost and energy. Classifying the flows is the workload the agents perform, not what is being evaluated, so the output is only checked for validity.</p>
+      <p>From a file of network flows to a model you can trust, in six steps. Each step shows the real screen. AgentMeter measures what the work costs (time, GPU memory, tokens, money, energy), and checks that every answer is usable.</p>
     </div></div>
     <nav class="card help-toc" aria-label="On this page">
-      <a href="#help-run">Run a benchmark</a><a href="#help-read">Read a session</a><a href="#help-tabs">What each tab answers</a>
-      <a href="#help-manage">Sessions, Compare, Leaderboard</a><a href="#help-terms">Key terms</a><a href="#help-faq">Common questions</a>
+      <a href="#help-run"><b>1</b>Upload</a><a href="#help-models"><b>2</b>Pick models</a><a href="#help-watch"><b>3</b>Run</a><a href="#help-read"><b>4</b>Read the results</a>
+      <a href="#help-compare"><b>5</b>Compare and plan</a><a href="#help-tidy"><b>6</b>Keep it tidy</a>
+      <a href="#help-tabs">What each tab answers</a><a href="#help-method">Methodology</a><a href="#help-terms">Key terms</a><a href="#help-faq">Common questions</a>
     </nav>
-    <div class="card" id="help-run">
-      <h2>1. Run a benchmark</h2>
-      <ol class="guide-steps">
-        <li><b>Upload.</b> Open <a href="#/new">New Benchmark</a> and upload a CSV of flows (CIC-IDS2017 or another CICFlowMeter export, with a <span class="mono">Label</span> column for the reference-label check) or a PCAP, and choose how many flows the benchmark samples. The file is prepared on the GPU machine. If a benchmark is running there, your upload is saved and waits, and it is prepared as soon as the benchmark ends, so preparing never changes a reading. Each upload starts one benchmark.</li>
-        <li><b>Preparing and your data.</b> The data is prepared and the IDS scores every flow. Then you see what is in it, the alerts, what the IDS caught and missed (labelled CSV), a threshold to try, and the projected LLM cost. <b>Continue</b> when the GPU server is running.</li>
-        <li><b>Models.</b> Pick one to four open models. Every model runs at the same model size on the same GPU, one at a time, so the numbers are comparable. The wizard estimates time and cost from earlier runs.</li>
-        <li><b>Run.</b> The session page shows live progress. If the GPU is busy, your run is queued and starts by itself. With a Telegram chat in Settings you get a message when it finishes. You can leave the page, and the run continues on the GPU server. Stop it from the same page if needed.</li>
-      </ol>
-      <p class="muted small">No GPU connected? The app says so in the sidebar. Uploading and preparing data, the IDS results and old sessions still work. To run a benchmark, the GPU server must be running first.</p>
+    <div class="card help-step" id="help-run">
+      <div class="help-txt"><span class="help-k">Step 1</span><h2>Upload your flows</h2><p>A CSV of CICFlowMeter flows, with labels if you have them, or a PCAP.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Browse or drop the file. It is checked at once: flows, columns, labels.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>How many alerts to prepare. Start with 50 to 100.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Continue. The file is prepared on the GPU server.</span></li></ol></div>
+      <figure class="help-shot"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/01-upload.png" aria-label="Show this screen larger: Upload your flows"><img src="assets/guide/01-upload.png" alt="New benchmark, Upload step: a file chosen, the number of alerts, Continue" loading="lazy" width="2560" height="1720"></button><span class="hring" style="left:49.7%;top:51.2%;width:9.4%;height:5.1%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:22.9%;top:76.3%;width:10.5%;height:5.6%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:23%;top:89%;width:7.7%;height:5.1%" aria-hidden="true"><span class="hpin">3</span></span></figure>
     </div>
-    <div class="card" id="help-read">
-      <h2>2. Read a session</h2>
-      <ol class="guide-steps">
-        <li>Start at <b>Overview</b>: the headline says which model is more efficient, the tiles give the main numbers, and <b>Key findings</b> lists what stands out.</li>
-        <li>Each tab opens with a one-line summary. Sub-tabs (such as <i>Latency</i> or <i>Statistics</i>) go one level deeper.</li>
-        <li>Hover or tap a chart for exact values. Tables download as CSV and charts as PNG from the buttons under each card. The full report is in <b>Data &amp; Exports</b>.</li>
-        <li>Add a note or tags on the Overview tab, or a short note straight from the <a href="#/sessions">Sessions</a> list, so you remember why you ran it.</li>
-      </ol>
+    <div class="card help-step flip" id="help-models">
+      <div class="help-txt"><span class="help-k">Step 2</span><h2>Pick the models</h2><p>You can pick while your data is still preparing.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Your data, preparing. It turns Ready by itself.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>Tick 1 to 4 models. They run one after another on the same GPU.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Optional: compare model sizes and numbers of agents.</span></li></ol></div>
+      <figure class="help-shot"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/02-models.png" aria-label="Show this screen larger: Pick the models"><img src="assets/guide/02-models.png" alt="Models and settings: the data preparing, two models ticked" loading="lazy" width="2560" height="1720"></button><span class="hring" style="left:21.4%;top:24.2%;width:75.4%;height:13.6%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:23%;top:53.2%;width:35.7%;height:5.4%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:23%;top:95%;width:72%;height:5%" aria-hidden="true"><span class="hpin">3</span></span></figure>
     </div>
+    <div class="card help-step" id="help-setups">
+      <div class="help-txt"><span class="help-k">Step 2, optional</span><h2>Compare sizes and agents</h2><p>Every combination is its own run on the same alerts, so the comparison is fair.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Model size. 4-bit is the standard, 8-bit and 16-bit need more GPU memory.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>Number of agents. 4 is the standard.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>How many runs that makes.</span></li></ol></div>
+      <figure class="help-shot"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/03-size-agents.png" aria-label="Show this screen larger: Compare sizes and agents"><img src="assets/guide/03-size-agents.png" alt="Compare model sizes and number of agents: 4-bit and 8-bit, 2 and 4 agents ticked" loading="lazy" width="1844" height="644"></button><span class="hring" style="left:1.6%;top:39%;width:26.5%;height:10.3%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:1.6%;top:60%;width:44.7%;height:10%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:1.6%;top:88%;width:68%;height:5.4%" aria-hidden="true"><span class="hpin">3</span></span></figure>
+    </div>
+    <div class="card help-step flip" id="help-watch">
+      <div class="help-txt"><span class="help-k">Step 3</span><h2>Watch it run</h2><p>You can close the page. The run goes on, and Telegram can tell you when it ends.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Which run, which model, how many flows are done.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>Stop it if you picked the wrong thing.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Live: each stage, the GPU and the latest flow.</span></li></ol></div>
+      <figure class="help-shot crop"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/04-progress.png" aria-label="Show this screen larger: Watch it run"><img src="assets/guide/04-progress.png" alt="A run in progress: run 1 of 4, Stop benchmark, live telemetry" loading="lazy" width="2560" height="1720"></button><span class="hring" style="left:23%;top:45.9%;width:41%;height:3.7%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:23%;top:55.5%;width:11.6%;height:6.2%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:21.4%;top:67%;width:75.4%;height:32%" aria-hidden="true"><span class="hpin">3</span></span></figure>
+    </div>
+    <div class="card help-step" id="help-read">
+      <div class="help-txt"><span class="help-k">Step 4</span><h2>Read the results</h2><p>Every tab opens with its answer. The (i) buttons explain a card.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>The tabs: speed, reliability, cost, agents, recommendations.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>With several setups: show or hide models and setups here. Every tab follows.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>The answer, in one line.</span></li></ol><p class="help-tip">A card about one run has a run picker under its heading. Pick a run once and every such card switches to it.</p></div>
+      <figure class="help-shot crop"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/05-overview.png" aria-label="Show this screen larger: Read the results"><img src="assets/guide/05-overview.png" alt="A session: tabs, the run bar with models and setups, the headline" loading="lazy" width="2560" height="1720"></button><span class="hring" style="left:21.2%;top:37.7%;width:75.5%;height:5%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:21.4%;top:45.7%;width:75.4%;height:12.9%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:43%;top:62.3%;width:36.5%;height:4.5%" aria-hidden="true"><span class="hpin">3</span></span></figure>
+    </div>
+    <div class="card help-step flip" id="help-compare">
+      <div class="help-txt"><span class="help-k">Step 5</span><h2>Compare setups fairly</h2><p>Leaderboard, By setup, Size &amp; agents. Only runs on the same alerts, GPU and settings are compared.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Models ranks models. Size &amp; agents compares one model's setups.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>What is the same in this comparison.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Rank by time, memory, tokens, cost or energy.</span></li></ol></div>
+      <figure class="help-shot crop"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/08-leaderboard.png" aria-label="Show this screen larger: Compare setups fairly"><img src="assets/guide/08-leaderboard.png" alt="Leaderboard, Size and agents: one comparison, what is the same, the measures" loading="lazy" width="2560" height="1720"></button><span class="hring" style="left:21.2%;top:36.5%;width:14.1%;height:5.1%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:49.2%;top:52%;width:43%;height:4.1%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:49.2%;top:71.2%;width:41.4%;height:5%" aria-hidden="true"><span class="hpin">3</span></span></figure>
+    </div>
+    <div class="card help-step" id="help-plan">
+      <div class="help-txt"><span class="help-k">Step 5</span><h2>Plan the cost</h2><p>The Cost planner turns what you measured into GPUs and dollars a day.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Plan from each model's standard run, or from a size and agents comparison.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>One GPU price for every row, so the comparison is fair.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Fastest and Cheapest go only to setups with usable answers.</span></li></ol></div>
+      <figure class="help-shot crop"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/09-planner.png" aria-label="Show this screen larger: Plan the cost"><img src="assets/guide/09-planner.png" alt="Cost planner planning from a size and agents comparison at one price" loading="lazy" width="2560" height="1720"></button><span class="hring" style="left:41%;top:34.4%;width:18.3%;height:5.4%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:61.6%;top:33.9%;width:10.5%;height:7.2%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:39.6%;top:71.8%;width:5%;height:2.3%" aria-hidden="true"><span class="hpin">3</span></span></figure>
+    </div>
+    <div class="card help-step flip" id="help-tidy">
+      <div class="help-txt"><span class="help-k">Step 6</span><h2>Keep it tidy</h2><p>Sessions lists every run. Rename it, add a note, or delete it.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Tick the sessions you no longer need. A Size &amp; agents row stands for all its runs.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>Delete them in one go, after one confirmation.</span></li></ol></div>
+      <figure class="help-shot crop"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/10-sessions.png" aria-label="Show this screen larger: Keep it tidy"><img src="assets/guide/10-sessions.png" alt="Sessions with one row ticked and the Delete bar" loading="lazy" width="2560" height="1720"></button><span class="hring" style="left:24.2%;top:43.6%;width:1.6%;height:2.9%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:82.6%;top:63.5%;width:11.4%;height:5.2%" aria-hidden="true"><span class="hpin">2</span></span></figure>
+    </div>
+    <p class="muted small help-demo-note">The screens above are the real app on demo data, without a GPU, so they show a Demo mode banner and simulated times.</p>
+    <dialog id="help-zoom" class="help-zoom" aria-label="Screen, larger"><form method="dialog"><button type="submit" class="btn small-btn" id="help-zoom-close">Close</button></form><img id="help-zoom-img" alt=""></dialog>
     <div class="card" id="help-tabs">
-      <h2>3. What each tab answers</h2>
+      <h2>What each tab answers</h2>
       <div class="table-wrap"><table id="help-tabs-table"><thead><tr><th>Tab</th><th>The question it answers</th></tr></thead><tbody>
         <tr><td>Overview</td><td>Which model is more efficient, by how much, and what should I know before trusting it?</td></tr>
         <tr><td>Model Ranking</td><td>How do the models score overall (SAW), and does the order hold if I care about different things?</td></tr>
@@ -1717,24 +1763,25 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
         <tr><td>Agent Analysis</td><td>Which agent (by default Perceive, Reason, Decide, Act) uses the time and tokens, what each one passes on, and what did they say for a given flow?</td></tr>
         <tr><td>Cost &amp; Energy</td><td>What would it cost per 1,000 flows and per day at my volume, and how much energy does it use?</td></tr>
         <tr><td>Recommendations</td><td>Does a model fit my latency, memory and budget limits, and what should I do next?</td></tr>
+        <tr><td>Size &amp; agents</td><td>What does a larger model or more agents change, on the same alerts? (a session that is part of a size and agents comparison)</td></tr>
         <tr><td>Data &amp; Exports</td><td>Where are the PDF report, the raw results and the per-flow outputs?</td></tr>
       </tbody></table></div>
       <p class="small" id="help-charts"><b>Reading the charts.</b> On <i>GPU over the run</i> (Cost &amp; Energy), hover any chart to read power, utilisation and memory at that moment together with the flow and agent that were running. Drag across a chart to zoom all of them, and double-click to zoom out. <i>Inspect data</i> under a chart shows the numbers behind it, and <i>Chart data (CSV)</i> downloads them. The limits you enter under Recommendations are drawn as threshold lines and colour the values that break them. Compare models (on the Leaderboard) and Consistency share a Model and Pipeline filter. In Settings, you can be alerted on Telegram when a finished run got worse than its usual range on the same setup.</p>
     </div>
-    <div class="card" id="help-manage">
-      <h2>4. Sessions, Leaderboard, Consistency and the Cost planner</h2>
+    <details class="card help-ref" id="help-manage">
+      <summary><h2>Sessions, Leaderboard, Consistency and the Cost planner</h2></summary>
       <ul class="guide-steps">
         <li><a href="docs/" target="_blank" rel="noopener">API documentation</a> describes every endpoint of the control plane, the GPU backend and the data preparation service (who may call it, its parameters and answers). The services AgentMeter calls (Hugging Face, Telegram, Vast.ai, Supabase) are described in <code>docs/INTEGRATIONS.md</code>.</li>
         <li><b>Every benchmark starts from a new upload.</b> To measure the same flows again, upload the same file and pick the same number of flows: preparation is repeatable, so the fingerprint matches and the sessions land on the same setup. Uploads you have not benchmarked yet are under <a href="#/new">New benchmark › Your uploads</a> for 7 days.</li>
         <li><a href="#/gpu">GPU &amp; Queue</a> (click the GPU status chip in the sidebar) shows the GPU server right now, with live utilisation, memory, power and temperature, the run on it with its progress, the runs waiting in order, what just finished, and when a new file would be prepared.</li>
-        <li><a href="#/sessions">Sessions</a> lists every run. Search by text, filter by tag, open a session, add a note, or delete a finished session (with an account).</li>
-        <li><a href="#/planner">Cost planner</a> projects each model's GPU time, cost and energy for a daily number of alerts, from its latest real benchmark on that GPU. No GPU needed.</li>
-        <li><a href="#/leaderboard">Leaderboard</a> ranks models, in three tabs. <b>By setup</b> lists the setups (the same flows, GPU and settings) and ranks the models of the one you pick. Under the ranking, <b>Why this order</b> shows where each model earned its score: points for speed, GPU memory and tokens. <b>Overall</b> counts how often each model ranks first across setups. <b>Consistency</b> shows whether the same model on the same setup gives the same result each run.</li>
+        <li><a href="#/sessions">Sessions</a> lists every run. Search by text, filter by tag, open a session, add a note, or delete finished sessions (with an account), several at once by ticking them.</li>
+        <li><a href="#/planner">Cost planner</a> projects each model's GPU time, cost and energy for a daily number of alerts, from its latest real benchmark on that GPU, or each setup of one size and agents comparison at one GPU price per hour. No GPU needed.</li>
+        <li><a href="#/leaderboard">Leaderboard</a> ranks models, in three tabs. <b>By setup</b> lists the setups (the same flows, GPU and settings) and ranks the models of the one you pick. Its <b>Size &amp; agents</b> view compares one model's sizes and numbers of agents on the same alerts, at one GPU price, without the SAW score. Under the ranking, <b>Why this order</b> shows where each model earned its score: points for speed, GPU memory and tokens. <b>Overall</b> counts how often each model ranks first across setups. <b>Consistency</b> shows whether the same model on the same setup gives the same result each run.</li>
         <li><a href="#/trends">Consistency</a> (a tab of Leaderboard) answers "do you get the same result twice?". Each model that ran two or more times on the same setup gets a card: its runs as dots against a green band, the band being the same result (within 10% for speed, 5% for tokens and GPU memory). <b>Steady</b>: every run inside the band. <b>Varies</b>: runs fall outside it. <b>Changed recently</b>: the latest run left the usual spread of three or more earlier runs. Models run once are listed below the cards, to run again.</li>
       </ul>
-    </div>
-    <div class="card" id="help-method">
-      <h2>Methodology, or how every number is measured and judged</h2>
+    </details>
+    <details class="card help-ref" id="help-method">
+      <summary><h2>Methodology, or how every number is measured and judged</h2></summary>
       <p class="small muted" style="margin-top:0">The rules AgentMeter applies everywhere, in one place, so a result can be checked by hand.</p>
       <h3>What is held equal (a "setup")</h3>
       <p class="small">Results are only compared when three things match. These are the <b>prepared set</b> (the exact flows, identified by the SHA-256 hash of the prepared files), the <b>GPU</b>, and the <b>settings</b> (model size, number of agents, token caps, engine and the agent pipeline, identified by a settings fingerprint). Every model then answers exactly the same flows on the same hardware, so a difference belongs to the model.</p>
@@ -1760,9 +1807,9 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
       </ul>
       <h3>What is never done</h3>
       <p class="small">No number is invented. Demo runs have no GPU, so they show no energy, memory or price instead of simulated ones. Stored scores never change after a session ends, and re-ranking with other weights is a view only.</p>
-    </div>
-    <div class="card" id="help-terms">
-      <h2>5. Key terms</h2>
+    </details>
+    <details class="card help-ref" id="help-terms">
+      <summary><h2>Key terms</h2></summary>
       <dl class="help-dl">
         <dt>Flow</dt><dd>One network connection summarised as features (duration, packets, bytes, flags…). Each flow goes through the pipeline once.</dd>
         <dt>Prepared set</dt><dd>The sampled, cleaned flows from one upload. Reusing it keeps two runs on exactly the same data.</dd>
@@ -1774,9 +1821,9 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
         <dt>4-bit NF4</dt><dd>The standard model size, so a 7B model fits on one GPU and all models are measured the same way. 8-bit and 16-bit runs are compared in a session's Size &amp; agents tab.</dd>
         <dt>Demo (mock)</dt><dd>A run without a real model, to try the app. Its numbers are not measurements.</dd>
       </dl>
-    </div>
+    </details>
     <div class="card" id="help-faq">
-      <h2>6. Common questions</h2>
+      <h2>Common questions</h2>
       <details class="info"><summary>Is AgentMeter a threat detector?</summary><p class="small">No. Triaging the flows is the realistic SOC workload the agents perform. Each flow gets a class and a priority of Escalate, Investigate or Dismiss, which comes from the session's policy table and not the model. AgentMeter measures what that work costs (time, GPU memory, tokens, money, energy). The answers are checked for validity and their triage (missed attacks, false escalations, the analyst queue) is shown as context in Output Reliability, so a fast but unusable pipeline is never called efficient. Neither changes the efficiency score. Without labels (a PCAP) the reference-label check is skipped, and everything else works.</p></details>
       <details class="info"><summary>Why does my result say "could not be tested" or "tie"?</summary><p class="small">With few flows, a difference can be noise. Performance → Statistics shows how many flows you need for a clear answer.</p></details>
       <details class="info"><summary>Why are cost or energy "not measured"?</summary><p class="small">Cost needs the GPU's hourly price, which is the live Vast.ai price or <span class="mono">AGENTMETER_GPU_USD_PER_HOUR</span> on the GPU server. Energy needs the GPU's power reading, which some cloud GPUs do not expose. Demo runs measure neither.</p></details>

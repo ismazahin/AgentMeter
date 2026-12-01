@@ -51,7 +51,9 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForFunction(() => /^#\/new\/run\//.test(location.hash), null, { timeout: 30000 });
     await p.waitForFunction(() => /Run \d of 6/.test(document.querySelector('#svc-job-phase').textContent), null, { timeout: 60000 });
     log(true, 'the watch page names the run: ' + await p.textContent('#svc-job-phase'));
-    await p.waitForFunction(() => /\/variants$/.test(location.hash), null, { timeout: 300000 });
+    await p.waitForFunction(() => /^#\/session\/[^/]+$/.test(location.hash) || /^#\/session\/[^/]+\/overview$/.test(location.hash), null, { timeout: 300000 });
+    log(true, 'after the last run the group opens on Overview');
+    await p.evaluate(() => { location.hash = location.hash.replace(/\/overview$/, '') + '/variants'; });
     await p.waitForSelector('#xp-charts svg', { timeout: 60000 });
     log(await p.isVisible('#stab-variants'), 'the session shows the Size & agents tab');
     log(/6 of 6 runs finished/.test(await p.textContent('#xp-head')), 'every run finished: ' + (await p.textContent('#xp-head')).trim().slice(0, 60));
@@ -156,8 +158,8 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForSelector('#sessions-table');
     log((await p.$$('#sessions-table .xp-chip')).length === 1 && /Size & agents: 6 runs/.test(await p.textContent('#sessions-table')),
         'the Sessions list shows the 6 runs as one experiment row');
-    log(/\/variants$/.test(await p.$eval('#sessions-table .xp-chip', e => e.closest('tr').querySelector('a[data-open]').getAttribute('href'))),
-        'the experiment row opens the comparison');
+    log(/^#\/session\/[^/]+$/.test(await p.$eval('#sessions-table .xp-chip', e => e.closest('tr').querySelector('a[data-open]').getAttribute('href'))),
+        'the experiment row opens its Overview');
     // Leaderboard: standard setups by default, each labelled; the others behind Model size / Agents
     await p.evaluate(() => { try { localStorage.removeItem('agentmeter.lbf'); } catch (e) {} });
     await p.goto(BASE + '/app.html#/leaderboard?tab=setup');

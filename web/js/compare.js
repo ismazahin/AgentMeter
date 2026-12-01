@@ -412,7 +412,7 @@ function sgPanel(g) {
     notes.push("A setup with fewer usable answers than the others (more than 5 points below the best) is not named best.");
   if (g.left_out.length) notes.push(g.left_out.length + " run" + (g.left_out.length === 1 ? " of this group is" : "s of this group are") + " left out: the GPU, data or number of alerts differs.");
   return h + notes.map(function (n) { return '<p class="notice warn small sg-note">' + esc(n) + '</p>'; }).join("") +
-    '<div class="actions" style="margin-top:14px"><a class="btn" href="#/session/' + enc(g.sessions[0]) + '/variants">Open the group page</a></div>';
+    '<div class="actions" style="margin-top:14px"><a class="btn" href="#/session/' + enc(g.sessions[0]) + '">Open the group page</a></div>';
 }
 function gpuShortName(n) { return String(n || "GPU").replace(/^NVIDIA\s+(GeForce\s+)?/i, ""); }
 function lbHiddenNote() {

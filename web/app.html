@@ -748,7 +748,7 @@
   #svc-group .best, .best { color: var(--success); font-weight: 700; }
   .kpi-up { color: var(--danger, #b3261e); } .kpi-dn { color: var(--success); }
   #svc-tiles .tile .w { font-variant-numeric: tabular-nums; }
-  svg.xp-trade { width: 100%; max-width: 560px; height: auto; display: block; }
+  svg.xp-trade { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
   svg.xp-trade .grid { stroke: var(--border); } svg.xp-trade .tick { font-size: 11px; fill: var(--muted); } svg.xp-trade .lbl { font-size: 11.5px; fill: var(--text); }
   .rsec-a { font-weight: 600; }
   /* the run bar and per-run lanes (2026-12-01): one colour per setup, models by name */
@@ -1065,7 +1065,9 @@
   .xp-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
   .xp-legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; }
   .xp-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-  .xp-panels > div { max-width: 560px; min-width: 0; }
+  .xp-panels > div { min-width: 0; }
+  .xp-panels svg { max-width: 980px; margin: 0 auto; }
+  table.xp-hm { width: 100%; }
   .xp-panels svg { width: 100%; height: auto; display: block; }
   #xp-cells td.mono, #xp-cells td:nth-child(2) { white-space: nowrap; }
   .xp-panels svg text { fill: var(--muted); font-size: 10px; }

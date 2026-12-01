@@ -86,7 +86,7 @@ function homeLatest(all, last) {
     var rk = INSIGHTS.rankSetups(g, "latency_s", g.models[0]).rows.filter(function (r) { return r.place != null; }), best = rk.filter(function (r) { return r.best; });
     var cheap = INSIGHTS.rankSetups(g, "cost_per_1k_usd", g.models[0]).rows.filter(function (r) { return r.best; });
     var both = best.length === 1 && cheap.length === 1 && cheap[0].session_id === best[0].session_id;
-    box.innerHTML = head(g.name + " · " + g.n_setups + " setups", nick(g.models[0]) + ", " + fmtNum(g.n_flows) + " alerts, " + String(g.gpu).replace(/^NVIDIA\s+(GeForce\s+)?/i, "") + ", " + fmtDate(g.at), "#/session/" + enc(last.session_id) + "/variants") +
+    box.innerHTML = head(g.name + " · " + g.n_setups + " setups", nick(g.models[0]) + ", " + fmtNum(g.n_flows) + " alerts, " + String(g.gpu).replace(/^NVIDIA\s+(GeForce\s+)?/i, "") + ", " + fmtDate(g.at), "#/session/" + enc(last.session_id)) +
       '<p class="home-answer" id="home-headline">' + esc(best.length === 1 ? lab(best[0]) + " is the fastest" + (both ? " and cheapest" : "") + ", " + fmtTime(best[0].latency_s) + " per flow." : "The setups are close on time per flow.") + '</p>' +
       lanes(rk.map(function (r, i) { return { label: lab(r), v: r.latency_s, best: r.best, sw: '<i class="sw" style="background:var(--ag-' + (i % 10 + 1) + ')"></i>' }; })) +
       '<p class="small muted" style="margin:10px 0 0">Time per flow, same alerts and GPU.</p>';
@@ -96,7 +96,7 @@ function homeLatest(all, last) {
       var r = INSIGHTS.rankSetups(g, "latency_s", md).rows.filter(function (x) { return x.best; })[0];
       return r ? { md: md, r: r } : null;
     }).filter(Boolean).sort(function (x, y) { return x.r.latency_s - y.r.latency_s; });
-    box.innerHTML = head(g.name + " · " + g.n_setups + " setups", g.models.map(nick).join(", ") + ", " + fmtNum(g.n_flows) + " alerts, " + String(g.gpu).replace(/^NVIDIA\s+(GeForce\s+)?/i, "") + ", " + fmtDate(g.at), "#/session/" + enc(last.session_id) + "/variants") +
+    box.innerHTML = head(g.name + " · " + g.n_setups + " setups", g.models.map(nick).join(", ") + ", " + fmtNum(g.n_flows) + " alerts, " + String(g.gpu).replace(/^NVIDIA\s+(GeForce\s+)?/i, "") + ", " + fmtDate(g.at), "#/session/" + enc(last.session_id)) +
       '<p class="home-answer" id="home-headline">' + esc(!tops.length ? "No time per flow was measured." :
         tops.length > 1 && tops[1].r.latency_s <= tops[0].r.latency_s * 1.1 ? "The models are about as fast at their fastest setups, " + fmtTime(tops[0].r.latency_s) + " per flow." :
         nick(tops[0].md) + " at " + lab(tops[0].r) + " is the fastest, " + fmtTime(tops[0].r.latency_s) + " per flow.") + '</p>' +
@@ -154,7 +154,7 @@ function loadHome() {
     var rows = groupExperiments(all.slice()).slice(0, 5);
     $("home-recent").hidden = !rows.length;
     $("home-sessions").innerHTML = '<div class="home-list" id="home-sessions-list">' + rows.map(function (s) {
-      var href = s._seen ? "#/session/" + enc(s.session_id) + "/variants" : "#/session/" + enc(s.session_id);
+      var href = "#/session/" + enc(s.session_id);
       return '<a class="home-item" href="' + href + '" data-open="' + esc(s.session_id) + '"><span><b>' + esc(homeName(s)) + '</b>' + (s._seen ? ' <span class="chip">' + s._seen + ' setups</span>' : "") +
         '<span class="sub">' + esc([(s.models || []).map(nick).join(", "), fmtNum(s.n_flows) + " flows", fmtDate(s.finished_at || s.created_at)].filter(Boolean).join(", ")) + '</span></span>' + statusChip(s.status) + '</a>';
     }).join("") + '</div>';

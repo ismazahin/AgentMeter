@@ -459,7 +459,7 @@ function xpRunsText(s) {
 }
 function sessionLink(row) {
   var running = row.status === "Running";
-  if (row._seen) return '<a href="#/session/' + enc(row.session_id) + '/variants" data-open="' + esc(row.session_id) + '">Compare runs</a>';
+  if (row._seen) return '<a href="#/session/' + enc(row.session_id) + '" data-open="' + esc(row.session_id) + '">Open</a>';
   return '<a href="#/session/' + enc(row.session_id) + '" data-open="' + esc(row.session_id) + '">' + (running ? "Watch" : "Open") + '</a>';
 }
 // ---------- row actions: one visible action per row, the rest in a "More actions" menu ----------

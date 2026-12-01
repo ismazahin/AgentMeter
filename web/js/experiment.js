@@ -96,7 +96,7 @@ function xpEffectCard(cells) {
 function xpTradeCard(cells, nFlows) {
   var pts = cells.filter(function (c) { return c.m.cost_per_1k_flows_usd != null && c.m.accuracy != null; });
   if (pts.length < 2) return "";
-  var W = 460, H = 240, L = 52, R = 16, T = 18, B = 40;
+  var W = 760, H = 280, L = 52, R = 16, T = 18, B = 40;
   var xmax = Math.max.apply(null, pts.map(function (c) { return c.m.cost_per_1k_flows_usd; })) * 1.15 || 1;
   var ymax = Math.min(1, Math.max(0.1, Math.ceil(Math.max.apply(null, pts.map(function (c) { return c.m.accuracy; })) * 10 + 1) / 10));
   var X = function (v) { return L + (W - L - R) * v / xmax; }, Y = function (v) { return H - B - (H - T - B) * v / ymax; };
@@ -140,6 +140,7 @@ function renderVariants(res) {
   var sizes = XP_SIZES.filter(function (p) { return cells.some(function (c) { return c.precision === p; }); });
   var agents = cells.reduce(function (a, c) { if (a.indexOf(c.agents) < 0) a.push(c.agents); return a; }, []).sort(function (a, b) { return a - b; });
   var m = xpMeasure(XP.measure);
+  XP.wide = models.length === 1;                    // one model: its chart takes the card's width
   var h = [];
   h.push('<div class="card" id="xp-head"><h2>Model size and number of agents</h2><p class="small muted" style="margin-top:0">' +
     esc(done + " of " + total + " runs finished" + (runs.length < XP.runs.length ? ", " + runs.length + " shown" : "")) + '. Every run used the same flows, the same IDS threshold and the same GPU; only the model size and the number of agents change. ' +
@@ -167,7 +168,7 @@ function renderVariants(res) {
 }
 
 function xpChart(cells, model, sizes, agents, k) {
-  var W = 320, H = 190, L = 44, R = 12, T = 12, B = 34;
+  var W = XP.wide ? 760 : 320, H = XP.wide ? 240 : 190, L = 44, R = 12, T = 12, B = 34;
   var pts = cells.filter(function (c) { return c.model === model && xpVal(c, k) != null; });
   if (!pts.length) return '<p class="small muted">No ' + esc(xpMeasure(k)[1].toLowerCase()) + ' reading for this model.</p>';
   var max = Math.max.apply(null, pts.map(function (c) { return xpVal(c, k); })) * 1.12 || 1;

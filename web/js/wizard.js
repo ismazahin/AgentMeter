@@ -812,7 +812,7 @@ function nextExperimentRun(job, token) {
     var first = jobs[0] || job;
     setTimeout(function () {
       if (token !== pollToken) return;
-      location.hash = next ? "#/new/run/" + enc(next.job_id) : "#/session/" + enc(first.job_id) + "/variants";
+      location.hash = next ? "#/new/run/" + enc(next.job_id) : "#/session/" + enc(first.job_id);
     }, 1500);
   });
 }

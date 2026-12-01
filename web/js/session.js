@@ -305,7 +305,7 @@ function showSessionTab(tab) {
   var panel = $("spanel-" + t.tab);
   panel.querySelectorAll("[data-pane]").forEach(function (pn) { pn.hidden = pn.getAttribute("data-pane") !== (t.sub || "main"); });
   showEmbed(key === "performance/statistics" && oneModel(SESSION.res) ? null : EMBED_PARTS[key] || null, t.tab);
-  if (t.tab === "agents") loadFlows(typeof PICKRUNS !== "undefined" && PICKRUNS.runs.indexOf(PICK["flows-card"]) >= 0 ? PICK["flows-card"] : null);
+  if (t.tab === "agents") loadFlows(typeof PICKRUNS !== "undefined" && PICKRUNS.runs.length > 1 ? pickedRun(PICKRUNS.runs) : null);
   if (t.tab === "variants" && typeof renderVariants === "function") renderVariants(SESSION.res);
   tocSpy(t.tab);
   var want = (parseHash().q || {}).sec;                    // a link to a section: open it there
@@ -720,13 +720,13 @@ function renderSession(res, job) {
   document.title = $("h-session").textContent + " | AgentMeter";
   $("stab-variants").hidden = !s.experiment;
   if ($("run-bar")) $("run-bar").hidden = true;
-  if (typeof PICKRUNS !== "undefined") { PICKRUNS = { runs: [], of: {} }; PICK = {}; }      // run pickers belong to one group          // shown again by renderAcross for a run of a group                        // the comparison of an experiment's runs
+  if (typeof PICKRUNS !== "undefined") { PICKRUNS = { runs: [], of: {} }; PICK = { run: null }; }      // run pickers belong to one group          // shown again by renderAcross for a run of a group                        // the comparison of an experiment's runs
   $("session-chips").innerHTML = '<span class="chip ' + (real ? "ok" : "warn") + '">' + (real ? "GPU: " + esc(env.gpu_name || "unknown") : "Demo (no GPU)") + '</span>' +
     '<span class="chip">' + fmtNum(s.n_flows) + ' flows</span><span class="chip">' + esc((s.source_type || "").toUpperCase()) + '</span>' +
     '<span class="chip">' + (s.accuracy_available ? "labelled" : "no reference labels") + '</span>' +
     (job.title && vs ? '<span class="chip">' + esc(vs) + '</span>' : "") +
-    (s.variant && !s.variant.standard ? '<span class="chip" title="Model size and number of agents of this run">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>' : "") +
-    (s.experiment ? '<a class="chip" href="#/session/' + enc(job.job_id) + '/variants" title="One of the runs compared in Size &amp; agents">Run ' + s.experiment.index + ' of ' + s.experiment.total + '</a>' : "") +
+    (s.experiment ? '<a class="chip" id="chip-setups" href="#/session/' + enc(job.job_id) + '/variants" title="The same alerts at several model sizes and numbers of agents">' + s.experiment.total + ' setups</a>'
+      : s.variant && !s.variant.standard ? '<span class="chip" title="Model size and number of agents of this run">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>' : "") +
     '<button type="button" class="chip mono copy-id" data-copy="' + esc(job.job_id) + '" title="Copy the session id ' + esc(job.job_id) + '">ID ' +
       esc((/_([0-9a-f]{32})$/.exec(job.job_id) || [0, job.job_id])[1].slice(0, 8)) + '</button>' +
     (job.owner ? '<span class="chip" title="Started by">' + esc(job.owner) + '</span>' : "");
@@ -774,6 +774,7 @@ function explPath(job) {
 }
 function loadExplanation(job) {
   SESSION.expl = null;
+  if (((SESSION.res || {}).session || {}).experiment) return;      // it describes one run: not shown on a group page
   var path = explPath(job), id = job.job_id;
   var got = function (r) {
     if (SESSION.id !== id) return;
@@ -958,8 +959,7 @@ function caveatItems(cav) {
   }
   return items;
 }
-// Overview of a one-model run: four numbers. The change against the standard run of its Size &
-// agents group is filled in by wireGroup (data-kpi).
+// Overview of a one-model run: four numbers.
 function gb(mb) { return mb == null ? "—" : fmtNum(mb / 1024, 1) + " GB"; }
 function money(v) { return v == null ? "—" : "$" + fmtNum(v, v >= 0.1 ? 2 : v >= 0.01 ? 3 : 4); }
 function kpiTiles(res) {
@@ -1103,106 +1103,10 @@ function sameSetup(id) {
   });
   return SAME_SETUP[id];
 }
-// A run compared in Size & agents: where it sits in its group and how it differs from the standard
-// run (4-bit, 4 agents) of the same group, which measured the same alerts on the same GPU. Earlier
-// sessions on the same flows would be other groups, so they are not the reference here.
-// [key, label, unit, words when higher / lower than the standard run]
-var XP_ROWS = [["mean_latency_s", "Latency per flow", "s", ["slower", "faster"]], ["total_peak_mb", "Total GPU memory", "mb", ["more", "less"]],
-               ["mean_tokens_per_flow", "Tokens per flow", "n", ["more", "fewer"]], ["cost_per_1k_flows_usd", "Cost per 1,000 flows", "usd", ["more", "less"]],
-               ["valid_rate", "Valid answers", "pct", ["higher", "lower"]]];
-function groupChange(now, std, words) {
-  if (now == null || std == null || !std) return '<span class="muted">—</span>';
-  var r = now / std;
-  if (Math.abs(r - 1) < 0.05) return '<span class="muted">about the same</span>';
-  var word = r > 1 ? words[0] : words[1];
-  return esc((r >= 1 ? fmtNum(r, 1) + "× " : fmtPct(1 - r) + " ") + word);
-}
-function groupVal(kind, v) {
-  if (v == null) return "—";
-  return kind === "s" ? fmtTime(v) : kind === "mb" ? fmtMB(v) : kind === "usd" ? fmtUsd(v) : kind === "pct" ? fmtPct(v) : fmtNum(v);
-}
-// A run of a Size & agents group, on its Overview: the headline against the standard run (4-bit,
-// 4 agents), the change on each number, and every run of the group in one table (best marked).
-var GROUP_COLS = [["mean_latency_s", "Per flow", function (v) { return fmtTime(v); }, true],
-                  ["total_peak_mb", "GPU memory", function (v) { return gb(v); }, true],
-                  ["cost_per_1k_flows_usd", "Cost / 1,000", function (v) { return money(v); }, true],
-                  ["valid_rate", "Valid", function (v) { return fmtPct(v); }, false],
-                  ["accuracy", "Label match", function (v) { return fmtPct(v); }, false]];
-function isStdVariant(x) { return !x || !x.precision || (x.precision === "4bit" && +x.agents === 4); }
-function ratioWords(now, base, worse, better) {     // "2.7× slower", "as fast", "35% faster"
-  if (now == null || base == null || !base || !now) return null;
-  var r = now / base;
-  if (Math.abs(r - 1) < 0.05) return "about the same";
-  return r > 1 ? fmtNum(r, 1) + "× " + worse : fmtNum(base / now, 1) + "× " + better;
-}
-function groupHeadline(me, std) {
-  var a = me.metrics, b = std.metrics, out = [];
-  var t = ratioWords(a.mean_latency_s, b.mean_latency_s, "slower", "faster");
-  if (t) out.push(t === "about the same" ? "As fast as" : t + " than");
-  var c = a.cost_per_1k_flows_usd != null && b.cost_per_1k_flows_usd ? a.cost_per_1k_flows_usd / b.cost_per_1k_flows_usd : null;
-  var head = (out[0] || "Compared with") + " the standard run";
-  if (c != null) head += Math.abs(c - 1) < 0.05 ? " at the same cost" : c > 1 ? ", at " + fmtNum(c, 1) + "× the cost" : ", at " + fmtPct(c).replace(/\.0%$/, "%") + " of the cost";
-  if (a.valid_rate != null && b.valid_rate != null)
-    head += Math.abs(a.valid_rate - b.valid_rate) < 0.005 ? ", with the same valid answers" : ", with " + fmtPct(a.valid_rate) + " valid answers against " + fmtPct(b.valid_rate);
-  return head + ".";
-}
-function wireGroup(job, res) {
-  var host = $("svc-changed-host"), id = job.job_id, exp = (res.session || {}).experiment;
-  if ((res.per_model || []).length > 1) return;          // several models: the model x setup matrix (renderAcross)
-  xpLoad(exp).then(function (runs) {
-    if (SESSION.id !== id) return;
-    var model = ((res.per_model || [])[0] || {}).model, v = (res.session || {}).variant || {}, total = exp.total || runs.length;
-    var rows = runs.map(function (r) {
-      var keys = Object.keys(r.metrics || {}), m = (r.metrics || {})[model] || (r.metrics || {})[keys[0]];
-      return { r: r, me: r.session_id === id, m: m || null, label: INSIGHTS.sizeAgents(r.variant), std: isStdVariant(r.variant) };
-    });
-    var me = rows.filter(function (x) { return x.me; })[0], std = rows.filter(function (x) { return !x.me && x.std && x.m; })[0];
-    // the headline and the change on each number, against the standard run
-    if (me && me.m && std && !isStdVariant(v) && (res.per_model || []).length === 1) {
-      $("svc-headline").textContent = groupHeadline({ metrics: me.m }, { metrics: std.m });
-      [["mean_latency_s", "slower", "faster", fmtTime], ["total_peak_mb", "more", "less", gb], ["cost_per_1k_flows_usd", "more", "less", money]].forEach(function (k) {
-        var el = document.querySelector('#svc-tiles [data-kpi="' + k[0] + '"]'), w = ratioWords(me.m[k[0]], std.m[k[0]], k[1], k[2]);
-        if (!el || !w) return;
-        var up = me.m[k[0]] > std.m[k[0]] * 1.05, dn = me.m[k[0]] < std.m[k[0]] * 0.95;
-        el.innerHTML = '<span class="' + (up ? "kpi-up" : dn ? "kpi-dn" : "") + '">' + (up ? "▲ " : dn ? "▼ " : "") + esc(w === "about the same" ? "same as standard" : w.replace(/ (slower|faster|more|less)$/, "") + " vs " + k[3](std.m[k[0]])) + '</span>';
-      });
-    }
-    // every run, best value of each column marked, bars relative to the largest
-    var cols = GROUP_COLS.filter(function (c) { return rows.some(function (x) { return x.m && x.m[c[0]] != null; }); });
-    var best = {};
-    cols.forEach(function (c) {
-      var vals = rows.map(function (x) { return x.m ? x.m[c[0]] : null; }).filter(function (x) { return x != null; });
-      best[c[0]] = vals.length ? (c[3] ? Math.min.apply(null, vals) : Math.max.apply(null, vals)) : null;
-      best[c[0] + ":max"] = Math.max.apply(null, vals.concat([1e-9]));
-    });
-    var isBest = function (x, c) { var v = x.m && x.m[c[0]]; return v != null && best[c[0]] != null && Math.abs(v - best[c[0]]) <= Math.abs(best[c[0]]) * 0.005 && rows.filter(function (y) { return y.m && y.m[c[0]] != null; }).length > 1; };
-    var names = function (c) { return rows.filter(function (x) { return isBest(x, c); }).map(function (x) { return x.me ? "this run" : x.label; }); };
-    var find = [], fast = cols.some(function (c) { return c[0] === "mean_latency_s"; }) ? names(GROUP_COLS[0]) : [], cheap = cols.some(function (c) { return c[0] === "cost_per_1k_flows_usd"; }) ? names(GROUP_COLS[2]) : [];
-    if (fast.length === 1) find.push("Fastest" + (cheap.length === 1 && cheap[0] === fast[0] ? " and cheapest" : "") + ": " + fast[0] + ".");
-    if (cheap.length === 1 && cheap[0] !== fast[0]) find.push("Cheapest: " + cheap[0] + ".");
-    if (cols.some(function (c) { return c[0] === "accuracy"; })) { var acc = names(GROUP_COLS[4]); if (acc.length === 1) find.push("Best label match: " + acc[0] + "."); }
-    var eff = typeof xpEffects === "function" ? xpEffects(xpCells(runs), "mean_latency_s") : null;
-    if (eff && eff.lede) find.push(eff.lede);
-    var table = '<div class="table-wrap"><table id="svc-group-table"><thead><tr><th>Run</th>' + cols.map(function (c) { return '<th' + (c[3] !== false && c[0] !== "valid_rate" && c[0] !== "accuracy" ? "" : ' class="num"') + '>' + c[1] + '</th>'; }).join("") + '</tr></thead><tbody>' +
-      rows.map(function (x) {
-        var head = '<td>' + (x.me ? '<b>' + esc(x.label) + '</b> <span class="muted small">this run</span>' : x.m ? '<a href="#/session/' + enc(x.r.session_id) + '/overview">' + esc(x.label) + '</a>' : esc(x.label) + ' <span class="muted small">' + esc(String(x.r.status || "not finished").toLowerCase()) + '</span>') +
-          (x.std ? ' <span class="chip std">standard</span>' : "") + '</td>';
-        return '<tr' + (x.me ? ' class="me"' : "") + '>' + head + cols.map(function (c) {
-          var val = x.m ? x.m[c[0]] : null, mark = isBest(x, c) ? ' class="best"' : "";
-          if (c[0] === "valid_rate" || c[0] === "accuracy") return '<td class="num"><span' + mark + '>' + (val == null ? "—" : c[2](val)) + '</span></td>';
-          return '<td><span class="db"><span class="t"><i style="width:' + (val == null ? 0 : Math.max(2, 100 * val / best[c[0] + ":max"])).toFixed(1) + '%"></i></span><span class="num"><span' + mark + '>' + (val == null ? "—" : c[2](val)) + '</span></span></span></td>';
-        }).join("") + '</tr>';
-      }).join("") + '</tbody></table></div>';
-    host.innerHTML = '<div class="card" id="svc-group"><h2>The ' + total + ' runs' + infoI("The same alerts on the same GPU, only the model size and the number of agents change. Green marks the best value in each column. Bars are relative to the largest value.") + '</h2>' +
-      (find.length ? '<p class="rsec-a" id="svc-group-find">' + esc(find.join(" ")) + '</p>' : "") + table +
-      '<div class="actions"><a class="btn" href="#/session/' + enc(id) + '/variants">Size &amp; agents</a></div></div>';
-    addExports(host);
-  });
-}
 function wireChanged(job, res) {
   var host = $("svc-changed-host"), id = job.job_id;
   if (!host || !window.INSIGHTS) return;
-  if (res && (res.session || {}).experiment) { wireGroup(job, res); return; }
+  if (res && (res.session || {}).experiment) return;          // a group page: drawn from the selected runs (groupPage)
   sameSetup(id).then(function (d) {
     if (SESSION.id !== id) return;
     var wc = d.merged ? INSIGHTS.whatChanged(d.merged, id) : { models: [] };

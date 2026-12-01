@@ -116,7 +116,7 @@ function xpTradeCard(cells, nFlows) {
   [0, 0.5, 1].forEach(function (f) { g.push('<text x="' + X(xmax * f).toFixed(1) + '" y="' + (H - B + 16) + '" text-anchor="middle" class="tick">$' + fmtNum(xmax * f, 2) + '</text>'); });
   g.push('<text x="' + ((L + W - R) / 2) + '" y="' + (H - 6) + '" text-anchor="middle" class="tick">cost per 1,000 flows</text>');
   pts.forEach(function (c) {
-    var me = c.sid === (SESSION.id || "");
+    var me = false;
     g.push('<circle cx="' + X(c.m.cost_per_1k_flows_usd).toFixed(1) + '" cy="' + Y(c.m.accuracy).toFixed(1) + '" r="6" fill="' + (me ? "var(--cta)" : XP_COLOR[c.precision]) + '"><title>' + esc(lab(c) + " agents: " + money(c.m.cost_per_1k_flows_usd) + ", " + fmtPct(c.m.accuracy)) + '</title></circle>' +
       '<text x="' + X(c.m.cost_per_1k_flows_usd).toFixed(1) + '" y="' + (Y(c.m.accuracy) - 10).toFixed(1) + '" text-anchor="middle" class="lbl">' + esc(lab(c)) + '</text>');
   });
@@ -132,7 +132,9 @@ function renderVariants(res) {
     xpLoad(exp).then(function (runs) { XP.runs = runs; renderVariants(res); });
     return;
   }
-  var runs = XP.runs, cells = xpCells(runs), total = exp.total || runs.length;
+  var runs = XP.runs, total = exp.total || runs.length;
+  if (RUNSEL.rows && RUNSEL.id === exp.id) runs = runs.filter(function (s) { var v = s.variant || {}; return !RUNSEL.off["s:" + (v.precision || "4bit") + "/" + (+v.agents || 4)]; });
+  var cells = xpCells(runs).filter(function (c) { return !RUNSEL.rows || RUNSEL.id !== exp.id || !RUNSEL.off["m:" + c.model]; });
   var done = runs.filter(function (s) { return s.status === "Done" || s.status === "Demo"; }).length;
   var models = cells.reduce(function (a, c) { if (a.indexOf(c.model) < 0) a.push(c.model); return a; }, []);
   var sizes = XP_SIZES.filter(function (p) { return cells.some(function (c) { return c.precision === p; }); });
@@ -140,7 +142,7 @@ function renderVariants(res) {
   var m = xpMeasure(XP.measure);
   var h = [];
   h.push('<div class="card" id="xp-head"><h2>Model size and number of agents</h2><p class="small muted" style="margin-top:0">' +
-    esc(done + " of " + total + " runs finished") + '. Every run used the same flows, the same IDS threshold and the same GPU; only the model size and the number of agents change. ' +
+    esc(done + " of " + total + " runs finished" + (runs.length < XP.runs.length ? ", " + runs.length + " shown" : "")) + '. Every run used the same flows, the same IDS threshold and the same GPU; only the model size and the number of agents change. ' +
     (done < total ? "Runs still running or waiting appear here as they finish." : "") + '</p>' +
     ((exp.skipped || []).length ? '<p class="small warn-text">Not run: ' + esc(exp.skipped.map(function (x) { return short(x.model) + " at " + (XP_SIZE_LABEL[x.precision] || x.precision); }).join(", ")) + ', which do not fit this GPU\'s memory.</p>' : "") + '</div>');
   h.push('<div class="card" id="xp-changed"><h2>What changed</h2>' + xpChanged(cells, models, sizes, agents) + '</div>');
@@ -440,7 +442,8 @@ var RUNCARDS = [["agents-handoffs", function (r) { return handoffCard(r); }], ["
                 ["rel-consistency", function (r) { return consistencyCard(r); }], ["rel-agreement", function (r) { return agreementCard(r); }], ["rel-failures", function (r) { return failureCard(r); }],
                 ["rel-workload", function (r) { return workloadCard(r); }], ["rel-accuracy-stats", function (r) { return accuracyStatsCard(r); }],
                 ["rel-confusion", function (r) { return confusionCard(r); }], ["rel-soc", function (r) { return socCard(r); }],
-                ["svc-stage3", function (r) { return recContextTab(r); }]];
+                ["svc-stage3", function (r) { return recContextTab(r); }],
+                ["cap-card", function (r) { return capacityCard(r); }], ["cold-start", function (r) { return coldStartCard(r); }]];
 function fromAgentsTab(id) {             // one card of Agent Analysis, drawn for another run
   return function (r) { var d = document.createElement("div"); d.innerHTML = agentsTab(r); var c = d.querySelector("#" + id); return c ? c.outerHTML : ""; };
 }
@@ -449,13 +452,15 @@ function addRunPick(id) {                 // the picker under a detail card's he
   var el = $(id), runs = PICKRUNS.runs, h2 = el && el.querySelector("h2");
   if (!h2 || runs.length < 2) return;   // (a form: the picker goes under its heading too)
   var old = el.querySelector(".run-pick"); if (old) old.remove();
-  var pick = runs.indexOf(PICK[id]) >= 0 ? PICK[id] : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0];
+  var pick = pickedRun(runs);
   h2.insertAdjacentHTML("afterend", (id === "agents-handoffs" ? handoffLanes(selRows(RUNSEL.rows)) : "") + '<div class="run-pick" role="group" aria-label="Run shown"><span class="small muted">Run</span>' + runs.map(function (sid) {
     var x = PICKRUNS.of[sid];
-    return '<button type="button" class="rchip' + (sid === pick ? " on" : "") + '" data-pick-card="' + id + '" data-pick-run="' + esc(sid) + '" aria-pressed="' + (sid === pick) + '">' + swatch(x) + esc(setupLabel(x)) + (sid === SESSION.id ? ' <span class="rb-std">this run</span>' : "") + '</button>';
+    return '<button type="button" class="rchip' + (sid === pick ? " on" : "") + '" data-pick-card="' + id + '" data-pick-run="' + esc(sid) + '" aria-pressed="' + (sid === pick) + '">' + swatch(x) + esc(setupLabel(x)) + '</button>';
   }).join("") + '</div>');
 }
-var PICK = {};
+// one picked run for every detail card of the page: the opened run while it is selected, else the first selected
+var PICK = { run: null };
+function pickedRun(runs) { return runs.indexOf(PICK.run) >= 0 ? PICK.run : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0]; }
 function asReport(card) {             // the same treatment reportify gives a card: its question as the heading, its description on (i)
   var h2 = card.querySelector("h2");
   if (!h2) return;
@@ -489,7 +494,7 @@ function drawRunCards(rows) {
   RUNCARDS.forEach(function (c) {
     var id = c[0];
     if (!$(id)) return;
-    var pick = runs.indexOf(PICK[id]) >= 0 ? PICK[id] : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0], r = resOf[pick];
+    var pick = pickedRun(runs), r = resOf[pick], rate = id === "cap-card" && $("cap-rate") ? $("cap-rate").value : null;
     if (typeof setAgentSlots === "function") setAgentSlots(r.res);
     var html = c[1](r.res);
     if (typeof setAgentSlots === "function") setAgentSlots(SESSION.res);
@@ -498,14 +503,20 @@ function drawRunCards(rows) {
     PICKRUNS = { runs: runs, of: resOf };
     addRunPick(id);
     if (id === "agents-timeline-card" && typeof wireAgents === "function") wireAgents(r.res);
+    if (id === "cap-card" && typeof wireCapacity === "function") { if (rate && $("cap-rate")) $("cap-rate").value = rate; wireCapacity(r.res); }
     addExports($(id).parentNode);
   });
   if (typeof wireLineCharts === "function") wireLineCharts();
   // the flow explorer: the picked run's flows; the embedded analysis views: the picked run's page
   PICKRUNS = { runs: runs, of: resOf };
-  if ($("flows-card")) { addRunPick("flows-card"); var fp = runs.indexOf(PICK["flows-card"]) >= 0 ? PICK["flows-card"] : SESSION.id; if (typeof loadFlows === "function" && FLOWS.id && FLOWS.id !== fp) loadFlows(fp); }
+  var fp = pickedRun(runs);
+  if ($("flows-card")) { addRunPick("flows-card"); if (typeof loadFlows === "function" && FLOWS.id && FLOWS.id !== fp) loadFlows(fp); }
   drawEmbedPick();
-  if ($("dh-form")) addRunPick("dh-form");
+  if ($("dh-form")) {                // the limits check: the picked run's numbers; check again if it was checked
+    var was = DH.sid || SESSION.id;
+    DH.sid = fp; addRunPick("dh-form"); if (DH.pdf) DH.pdf();
+    var out = $("dh-result"); if (was !== fp && out && out.innerHTML.trim() && $("dh-form").requestSubmit) $("dh-form").requestSubmit();
+  }
 }
 function drawEmbedPick() {
   var host = $("embed-host");
@@ -516,6 +527,7 @@ function drawEmbedPick() {
   box.hidden = host.hidden || runs.length < 2;
   if (box.hidden) return;
   addRunPick("embed-pick");
+  switchEmbed(pickedRun(runs));
 }
 function switchEmbed(sid) {
   var f = $("analysis-frame");
@@ -527,15 +539,7 @@ function switchEmbed(sid) {
 document.addEventListener("click", function (ev) {
   var t = ev.target.closest && ev.target.closest("[data-pick-card]");
   if (!t || !RUNSEL.rows) return;
-  var card = t.getAttribute("data-pick-card"), sid = t.getAttribute("data-pick-run");
-  PICK[card] = sid;
-  if (card === "embed-pick") { switchEmbed(sid); addRunPick("embed-pick"); return; }
-  if (card === "flows-card") { addRunPick("flows-card"); loadFlows(sid); return; }
-  if (card === "dh-form") {          // the limits check: the picked run's numbers; check again if it was checked
-    DH.sid = sid; addRunPick("dh-form"); if (DH.pdf) DH.pdf();
-    var out = $("dh-result"); if (out && out.innerHTML.trim() && $("dh-form").requestSubmit) $("dh-form").requestSubmit();
-    return;
-  }
+  PICK.run = t.getAttribute("data-pick-run");        // every detail card on every tab follows
   drawRunCards(selRows(RUNSEL.rows));
 });
 // draw every card that compares the runs, with the run bar's selection
@@ -552,6 +556,7 @@ function renderAcross() {
     if (host) { host.innerHTML = matrixCard(rows, "mx-" + k[0], k[3], k[2]) + (rows.length > 1 && k[1] ? k[1](rows) : ""); addExports(host); }
   });
   acrossSwap("cost-runs", runCostCard(rows));
+  groupPage(rows);
   if ($("fit-card")) { acrossSwap("fit-card", fitCard(SESSION.res, rows)); if ($("fit-card")) asReport($("fit-card")); }
   if (typeof PROJ !== "undefined" && PROJ.draw) { PROJ.list = rows; PROJ.draw(); }
   if (typeof PRICES !== "undefined" && PRICES.out) { PRICES.list = rows; PRICES.out(); }
@@ -565,6 +570,81 @@ function renderAcross() {
   var ac = agentCountCard(rows);
   if (ac) { var old = $("agents-remove"); if (old) old.remove(); if ($("agents-count")) acrossSwap("agents-count", ac); else { var h = $("across-agents"); if (h) h.insertAdjacentHTML("afterend", ac); } }
   drawRunCards(rows);
+  if ($("rec-group") && typeof REC !== "undefined" && REC.runs) $("rec-group").innerHTML = recGroupHtml(SESSION.res, REC.runs);
+  if ($("spanel-variants") && !$("spanel-variants").hidden) renderVariants(SESSION.res);
+}
+// ---------- a group page: the headlines, Overview findings and the runs table from the selected runs ----------
+function groupExt(rows, k) {
+  var l = rows.filter(function (r) { return mxGet(r, k) != null; }).sort(function (a, b) { return MXM[k][1] ? mxGet(a, k) - mxGet(b, k) : mxGet(b, k) - mxGet(a, k); });
+  if (l.length < 2) return null;
+  var b = l[0], w = l[l.length - 1], f = MXM[k][2];
+  return { best: runName(b), worst: runName(w), bv: f(mxGet(b, k)), wv: f(mxGet(w, k)), tie: f(mxGet(b, k)) === f(mxGet(w, k)), lo: mxGet(w, k) };
+}
+function groupHeads(rows) {
+  var t = groupExt(rows, "mean_latency_s"), c = groupExt(rows, "cost"), m = groupExt(rows, "missed"), v = groupExt(rows, "valid"), k = groupExt(rows, "tokens");
+  var n = rows.filter(function (r) { return r.res; }).length;
+  var top = !t ? "" : c && !c.tie && c.best === t.best ? t.best + " is the fastest and cheapest of " + n + " runs" : t.tie ? "Every run takes " + t.bv + " per flow" :
+    t.best + " is the fastest of " + n + " runs" + (c && !c.tie ? ", " + c.best + " the cheapest" : "");
+  var two = function (x, a, b, unit) { return x.tie ? "" : a + ": " + x.best + ", " + x.bv + unit + ". " + b + ": " + x.worst + ", " + x.wv; };
+  return {
+    overview: top, recommendations: top,
+    performance: t ? (t.tie ? "Every run takes " + t.bv + " per flow" : two(t, "Fastest", "Slowest", " per flow")) : "",
+    reliability: m && !m.tie ? two(m, "Fewest attacks missed", "Most", "") : m ? "Every run misses " + m.bv + " attack" + (m.bv === "1" ? "" : "s") : v && !v.tie ? two(v, "Most valid answers", "Fewest", "") : "",
+    agents: k ? (k.tie ? "Every run uses " + k.bv + " tokens per flow" : two(k, "Fewest tokens per flow", "Most", "")) : "",
+    cost: c ? (c.tie ? "Every run costs " + c.bv + " per 1,000 flows" : two(c, "Cheapest", "Most expensive", " per 1,000 flows")) : ""
+  };
+}
+function groupFindings(rows) {
+  var out = [], add = function (k, a, b, unit) { var x = groupExt(rows, k); if (x && !x.tie) out.push([k, a + ": " + x.best + ", " + x.bv + unit + ". " + b + ": " + x.worst + ", " + x.wv + "."]); };
+  add("mean_latency_s", "Fastest", "Slowest", " per flow");
+  add("cost", "Cheapest", "Most expensive", " per 1,000 flows");
+  add("accuracy", "Best label match", "Lowest", "");
+  add("missed", "Fewest attacks missed", "Most", "");
+  add("total_peak_mb", "Least GPU memory", "Most", "");
+  var v = groupExt(rows, "valid"); if (v && v.lo < 0.999) out.push(["valid", "Fewest valid answers: " + v.worst + ", " + v.wv + "."]);
+  var cells = rows.filter(function (r) { return r.res; }).map(function (r) {
+    return { model: r.model, precision: r.p, agents: r.n, m: { mean_latency_s: mxGet(r, "mean_latency_s"), total_peak_mb: mxGet(r, "total_peak_mb"), cost_per_1k_flows_usd: mxGet(r, "cost"), accuracy: mxGet(r, "accuracy") } };
+  });
+  var e = xpEffects(cells, "mean_latency_s"); if (e) out.push(["effect", e.lede]);
+  return out;
+}
+var GROUP_KEYS = ["mean_latency_s", "total_peak_mb", "cost", "valid", "accuracy", "missed"];
+function groupRunsCard(rows) {
+  var keys = GROUP_KEYS.filter(function (k) { return rows.filter(function (r) { return mxGet(r, k) != null; }).length; });
+  var ext = {};
+  keys.forEach(function (k) {
+    var vals = rows.map(function (r) { return mxGet(r, k); }).filter(function (v) { return v != null; });
+    ext[k] = { best: MXM[k][1] ? Math.min.apply(null, vals) : Math.max.apply(null, vals), worst: MXM[k][1] ? Math.max.apply(null, vals) : Math.min.apply(null, vals), max: Math.max.apply(null, vals.concat([1e-9])) };
+  });
+  var pct = function (k) { return k === "valid" || k === "accuracy"; };
+  return '<div class="card" id="svc-group"><h2>The ' + rows.length + ' runs' + infoI("The same alerts on the same GPU, only the model size and the number of agents change. Green marks the best value in each column. Bars are relative to the largest value. Hide runs with the run bar above.") + '</h2>' +
+    '<div class="table-wrap"><table id="svc-group-table"><thead><tr><th>Run</th>' + keys.map(function (k) { return '<th' + (pct(k) || k === "missed" ? ' class="num"' : "") + '>' + esc(MXM[k][0]) + '</th>'; }).join("") + '</tr></thead><tbody>' +
+    rows.map(function (r) {
+      return '<tr><td>' + swatch(r) + esc(setupLabel(r)) + (r.p === "4bit" && r.n === 4 ? ' <span class="chip std">standard</span>' : "") + (r.res ? "" : ' <span class="muted small">' + esc(String(r.status || "not finished").toLowerCase()) + '</span>') + '</td>' +
+        keys.map(function (k) {
+          var v = mxGet(r, k), e = ext[k], txt = v == null ? "—" : MXM[k][2](v), b = v != null && v === e.best && e.best !== e.worst ? ' class="best"' : "";
+          if (pct(k) || k === "missed") return '<td class="num"><span' + b + '>' + txt + '</span></td>';
+          return '<td><span class="db"><span class="t"><i style="width:' + (v == null ? 0 : Math.max(2, 100 * v / e.max)).toFixed(1) + '%"></i></span><span class="num"><span' + b + '>' + txt + '</span></span></span></td>';
+        }).join("") + '</tr>';
+    }).join("") + '</tbody></table></div>' +
+    '<div class="actions"><a class="btn" href="#/session/' + enc(SESSION.id) + '/variants">Size &amp; agents</a></div></div>';
+}
+function groupPage(rows) {
+  var heads = groupHeads(rows);
+  ["ranking", "reliability", "performance", "agents", "cost", "recommendations"].forEach(function (t) {
+    var box = document.querySelector('#spanel-' + t + ' .takeaway[data-summary="' + t + '"]');
+    if (!box || (t === "ranking" && multiModel(rows))) return;      // a multi-model run still ranks its models
+    var l = box.querySelector(".tk-list"); if (l) l.remove();          // the opened run's models: not this page's subject
+    box.hidden = !heads[t];
+    if (heads[t]) box.querySelector(".tk-h").textContent = heads[t];
+  });
+  // Overview: the group, not the opened run
+  if ($("svc-headline")) $("svc-headline").textContent = heads.overview || "The " + rows.length + " runs";
+  ["svc-tiles", "svc-scores", "svc-full-verdict", "svc-verdict-note", "svc-findings", "svc-rep-line"].forEach(function (id) { if ($(id)) $(id).hidden = true; });
+  var f = groupFindings(rows), box = $("svc-group-findings");
+  if (!box && $("svc-changed-host")) { $("svc-changed-host").insertAdjacentHTML("beforebegin", '<div class="card rsec" id="svc-group-findings"><h2>Key findings</h2><ul class="findings"></ul></div>'); box = $("svc-group-findings"); }
+  if (box) { box.hidden = !f.length; box.querySelector("ul").innerHTML = f.map(function (x) { return '<li data-finding="' + x[0] + '">' + esc(x[1]) + '</li>'; }).join(""); }
+  if (!multiModel(rows) && $("svc-changed-host")) { $("svc-changed-host").innerHTML = groupRunsCard(rows); addExports($("svc-changed-host")); }
 }
 document.addEventListener("click", function (ev) {
   var t = ev.target.closest && ev.target.closest("[data-run-toggle], [data-run-by], [data-mx-key]");
@@ -687,6 +767,7 @@ function wireAcross(res, job) {
       RUNSEL = { id: exp.id, off: {}, by: "model", mx: {}, rows: null };
       try { var keep = JSON.parse(sessionStorage.getItem("agentmeter.runsel." + exp.id) || "null"); if (keep) { RUNSEL.off = keep.off || {}; RUNSEL.by = keep.by || "model"; RUNSEL.mx = keep.mx || {}; } } catch (e) { /* none kept */ }
     }
+    rows.forEach(function (r) { r.me = false; });       // a group page: the opened run is only the way in
     RUNSEL.rows = rows;
     renderAcross();
   });

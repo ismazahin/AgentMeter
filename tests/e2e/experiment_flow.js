@@ -64,14 +64,14 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     log(/Tokens per flow/.test(await p.textContent('#xp-charts h2')), 'the measure can be switched');
     await p.click('#xp-cells tbody tr:first-child a');
     await p.waitForSelector('#session-chips .chip');
-    log(/Run \d of 6/.test(await p.textContent('#session-chips')), 'a run links back to its experiment');
-    // Overview: where this run sits and how it differs from the standard run of the same alerts
+    log(/6 setups/.test(await p.textContent('#session-chips')) && !/Run \d of/.test(await p.textContent('#session-chips')), 'the header names the group: 6 setups');
+    // Overview: the group, from the selected runs (no "this run", no numbers of the opened run)
     await p.waitForSelector('#svc-group', { timeout: 30000 });
     const grp = await p.textContent('#svc-group');
-    log(/The 6 runs/.test(grp) && (await p.$$('#svc-group-table tbody tr')).length === 6 && (await p.$$('#svc-group-table tr.me')).length === 1 &&
-        /Fastest/.test(grp) && /the standard run/.test(await p.textContent('#svc-headline')) && (await p.$$('#svc-tiles [data-kpi] .kpi-up, #svc-tiles [data-kpi] .kpi-dn')).length >= 1,
-        'Overview: the headline and numbers against the standard run, then every run of the group: ' + (await p.textContent('#svc-headline')) + ' | ' + grp.trim().slice(0, 90));
-    log(/not graded/.test(await p.textContent('#spanel-overview')), 'Overview: a non-standard run is not graded against the 4-bit, 4-agent targets');
+    log(/The 6 runs/.test(grp) && (await p.$$('#svc-group-table tbody tr')).length === 6 && !/this run/.test(grp) &&
+        /fastest/.test(await p.textContent('#svc-headline')) && /Fastest/.test(await p.textContent('#svc-group-findings')) &&
+        (await p.isHidden('#svc-tiles')) && (await p.isHidden('#svc-scores')),
+        'Overview: the group headline, findings and every run; the opened run\'s tiles and scores hidden: ' + (await p.textContent('#svc-headline')) + ' | ' + (await p.textContent('#svc-group-findings')).trim().slice(0, 120));
     const sid = (await p.evaluate(() => location.hash)).split('/')[2];
     await p.goto(BASE + '/app.html#/session/' + sid + '/agents');
     await p.waitForSelector('#agents-handoffs', { timeout: 30000 });
@@ -79,15 +79,18 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
         'Agent Analysis (1 agent): nothing passed on, no removal card');
     await p.waitForSelector('#across-agents #across-agents-table', { timeout: 30000 });
     const acr = await p.$$eval('#across-agents-table tbody tr', trs => trs.map(t => t.cells[0].innerText));
-    log(acr.length === 6 && (await p.$$('#across-agents .ac-row.me')).length === 1 && (await p.$$('#across-agents .ac-stack i')).length === 2 * (1 + 4 + 10) &&
+    log(acr.length === 6 && (await p.$$('#across-agents .ac-row.me')).length === 0 && !acr.some(t => /this run/.test(t)) && (await p.$$('#across-agents .ac-stack i')).length === 2 * (1 + 4 + 10) &&
         /From 1 to 10 agents the time per flow grows/.test(await p.textContent('#across-agents')),
-        'Agent Analysis: across the 6 runs, time per agent for each, this run marked: ' + acr.join(' | '));
+        'Agent Analysis: across the 6 runs, time per agent for each, no run marked: ' + acr.join(' | '));
     // the run bar: one chip per setup; hiding one takes its lane out of every card, and it comes back
     const chips = await p.$$('#run-bar [data-run-toggle^="s:"]');
     log(chips.length === 6 && /6 of 6 runs shown/.test(await p.textContent('#run-bar')), 'run bar: a chip for each of the 6 setups');
     await chips[0].click();
     await p.waitForFunction(() => /5 of 6 runs shown/.test(document.getElementById('run-bar').textContent));
     log((await p.$$('#across-agents .ac-row')).length === 5 && (await p.$$('#run-bar .rchip.off')).length === 1, 'run bar: hiding a setup removes its lane');
+    log((await p.$$('#svc-group-table tbody tr')).length === 5 && (await p.$$('#agents-handoffs [data-pick-run]')).length === 5 &&
+        /Fastest|fastest|Every run/.test(await p.textContent('#spanel-performance .takeaway .tk-h')) && !(await p.$('#spanel-performance .takeaway .tk-list')),
+        'run bar: the Overview runs table, the pickers and the tab headlines follow it: ' + await p.textContent('#spanel-performance .takeaway .tk-h'));
     await (await p.$('#run-bar .rchip.off')).click();
     await p.waitForFunction(() => /6 of 6 runs shown/.test(document.getElementById('run-bar').textContent));
     log((await p.$$('#across-agents .ac-row')).length === 6, 'run bar: showing it again brings the lane back');
@@ -115,6 +118,8 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForFunction(() => document.querySelectorAll('#agents-model-0 .agents-table tbody tr').length === 10);
     log(/where does the time go/.test(await p.textContent('#agents-model-0 h2')) && !!(await p.$('#agents-timeline-card [data-pick-run]')) && !!(await p.$('#flows-card [data-pick-run]')),
         'Agent Analysis: the per-agent table redraws for the 10-agent run; pickers on the flow timeline and the flow explorer');
+    const on = await p.$$eval('#spanel-agents .run-pick .rchip.on, #spanel-performance .run-pick .rchip.on, #spanel-reliability .run-pick .rchip.on', bs => bs.map(b => b.textContent.trim()));
+    log(on.length >= 6 && on.every(t => /10 agents/.test(t)), 'one pick for the page: every detail card on every tab shows the 10-agent run (' + on.length + ' cards)');
     // Reliability and Recommendations follow the runs too
     await p.goto(BASE + '/app.html#/session/' + sid + '/reliability');
     await p.waitForSelector('#rel-triage [data-pick-run]', { timeout: 30000 });

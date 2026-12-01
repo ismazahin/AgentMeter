@@ -192,7 +192,7 @@ document.addEventListener("click", function (ev) {
 // Overview: how often this session's models were measured on its setup, and whether they held
 function wireRepLine(job) {
   var host = $("svc-rep-line");
-  if (!host || !window.INSIGHTS) return;
+  if (!host || !window.INSIGHTS || ((SESSION.res || {}).session || {}).experiment) return;      // one run's repeats: not on a group page
   var st = String(job.status || "").toLowerCase();
   if (!(st === "done" || st === "demo")) return;
   allSessions().then(function (r) {
@@ -705,12 +705,18 @@ function refreshLimits() {
 // measured, one sentence each (fewer agents at the same size; the standard size at the same agents)
 // Which setup should I use? From the measured runs of the group: the fastest (and cheapest when the
 // same), the best label match (with how sure it is), and this run's place.
+var REC = { runs: null };
 function recGroupHtml(res, runs) {
   var done = runs.filter(function (r) { return r.metrics && Object.keys(r.metrics).length; });
   if (done.length < 2) return "";
   var model = ((res.per_model || [])[0] || {}).model;
   var m = function (r) { var k = Object.keys(r.metrics); return r.metrics[model] || r.metrics[k[0]] || {}; };
-  var lab = function (r) { return INSIGHTS.sizeAgents(r.variant) + (r.session_id === SESSION.id ? " (this run)" : ""); };
+  var on = function (r, md) { var v = r.variant || {}; return typeof runOn !== "function" || !RUNSEL.rows || runOn({ model: md, p: v.precision || "4bit", n: +v.agents || 4 }); };
+  var keys0 = Object.keys(done[0].metrics), pickM = on(done[0], model) && keys0.indexOf(model) >= 0 ? model : keys0.filter(function (md) { return on(done[0], md); })[0] || model;
+  model = pickM;
+  done = done.filter(function (r) { return on(r, model); });
+  if (done.length < 2) return "";
+  var lab = function (r) { return (keys0.length > 1 ? nick(model) + ", " : "") + INSIGHTS.sizeAgents(r.variant); };
   var by = function (k, hi) { return done.filter(function (r) { return m(r)[k] != null; }).sort(function (a, b) { return hi ? m(b)[k] - m(a)[k] : m(a)[k] - m(b)[k]; }); };
   var fast = by("mean_latency_s")[0], cheap = by("cost_per_1k_flows_usd")[0], acc = by("accuracy", true), valid = by("valid_rate", true);
   var n = (res.session || {}).n_flows, rows = [];
@@ -747,7 +753,8 @@ function recLimitsTab(res) {
   h.push('<div class="card" id="rec-main"><h2>' + (exp ? "Which setup should I use?" : rel ? "Measured verdict" : "Where to save time") + '</h2>' +
     (rel ? '<p class="verdict">' + esc(vline) + '</p><p class="verdict-why"><a href="#/session/' + enc(SESSION.id || "") + '/overview" data-to-verdict>See the full verdict on Overview</a></p>' : "") +
     '<div id="rec-group"></div>' + (hint.text ? '<p class="small">' + (exp ? "<b>Within this pipeline.</b> " : "") + esc(hint.text) + '</p>' : "") + '</div>');
-  if (exp && typeof xpLoad === "function") xpLoad(exp).then(function (runs) { var el = $("rec-group"); if (el) el.innerHTML = recGroupHtml(res, runs); });
+  REC.runs = null;
+  if (exp && typeof xpLoad === "function") xpLoad(exp).then(function (runs) { REC.runs = runs; var el = $("rec-group"); if (el) el.innerHTML = recGroupHtml(res, runs); });
   h.push(pickerCard(res), fitCard(res));
   if (dh) {
     h.push('<form class="card" id="dh-form" novalidate><h2>Does a model fit your limits?</h2><p class="muted small">' + esc(dh.framing) +

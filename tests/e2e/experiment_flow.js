@@ -82,6 +82,15 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     log(acr.length === 6 && (await p.$$('#across-agents .ac-row.me')).length === 1 && (await p.$$('#across-agents .ac-stack i')).length === 2 * (1 + 4 + 10) &&
         /From 1 to 10 agents the time per flow grows/.test(await p.textContent('#across-agents')),
         'Agent Analysis: across the 6 runs, time per agent for each, this run marked: ' + acr.join(' | '));
+    // the run bar: one chip per setup; hiding one takes its lane out of every card, and it comes back
+    const chips = await p.$$('#run-bar [data-run-toggle^="s:"]');
+    log(chips.length === 6 && /6 of 6 runs shown/.test(await p.textContent('#run-bar')), 'run bar: a chip for each of the 6 setups');
+    await chips[0].click();
+    await p.waitForFunction(() => /5 of 6 runs shown/.test(document.getElementById('run-bar').textContent));
+    log((await p.$$('#across-agents .ac-row')).length === 5 && (await p.$$('#run-bar .rchip.off')).length === 1, 'run bar: hiding a setup removes its lane');
+    await (await p.$('#run-bar .rchip.off')).click();
+    await p.waitForFunction(() => /6 of 6 runs shown/.test(document.getElementById('run-bar').textContent));
+    log((await p.$$('#across-agents .ac-row')).length === 6, 'run bar: showing it again brings the lane back');
     for (const t of ['performance', 'reliability', 'cost']) {
       await p.goto(BASE + '/app.html#/session/' + sid + '/' + t);
       await p.waitForSelector('#across-' + t + ' .ac-row', { timeout: 30000 });

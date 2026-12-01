@@ -424,6 +424,63 @@ function matrixCard(rows, id, title, keys) {
     '<div class="table-wrap"><table class="mx" id="' + id + '-table"><thead><tr><th>' + esc(m[0]) + '</th>' + setups.map(function (sk) { var r = rows.filter(function (x) { return setupKey(x) === sk; })[0]; return '<th>' + swatch(r) + esc(setupLabel(r)) + '</th>'; }).join("") + '</tr></thead><tbody>' +
     models.map(function (md) { return '<tr><th scope="row">' + esc(nick(md)) + '</th>' + setups.map(function (sk) { return cell(at(md, sk)); }).join("") + '</tr>'; }).join("") + '</tbody></table></div></div>';
 }
+// Cards that draw one run in detail (a diagram, a breakdown table): a run picker inside the card
+// redraws it for another run of the group; hand-offs also get one lane per run on top.
+var RUNCARDS = [["agents-handoffs", function (r) { return handoffCard(r); }], ["agents-composition", function (r) { return compositionCard(r); }],
+                ["agents-budget", function (r) { return budgetCard(r); }], ["agents-by-class", function (r) { return classAgentCard(r); }]];
+var PICK = {};
+function asReport(card) {             // the same treatment reportify gives a card: its question as the heading, its description on (i)
+  var h2 = card.querySelector("h2");
+  if (!h2) return;
+  var title = (h2.firstChild && h2.firstChild.nodeType === 3 ? h2.firstChild.nodeValue : h2.textContent).trim(), dsc = h2.nextElementSibling;
+  var tip = dsc && dsc.tagName === "P" && dsc.classList.contains("muted") && !dsc.querySelector("a, input, button, select") ? dsc.textContent.replace(/\s+/g, " ").trim() : "";
+  if (tip) dsc.remove();
+  h2.textContent = typeof sectionQ === "function" ? sectionQ(title, {}) : title;
+  if (tip) h2.insertAdjacentHTML("beforeend", infoI(tip));
+  card.classList.add("rsec");
+}
+function handoffLanes(rows) {
+  var items = rows.map(function (r) {
+    var g = r.res && window.INSIGHTS ? INSIGHTS.handoffGraph(r.res) : null, m = g ? acrossPick(g.per_model, r.model) : {};
+    return { r: r, v: r.res ? (r.n === 1 ? 0 : m.resent_tokens) : null };
+  });
+  var ok = items.filter(function (it) { return it.v != null; });
+  if (ok.length < 2) return "";
+  var max = Math.max.apply(null, ok.map(function (it) { return it.v; }).concat([1e-9]));
+  var lo = ok.slice().sort(function (a, b) { return a.v - b.v; })[0], hi = ok.slice().sort(function (a, b) { return b.v - a.v; })[0];
+  var nm = function (r) { return (multiModel(rows) ? nick(r.model) + ", " : "") + setupLabel(r); };
+  return '<p class="rsec-a">' + esc("Re-sent per flow: " + fmtNum(lo.v, 0) + " tokens with " + nm(lo.r) + ", " + fmtNum(hi.v, 0) + " with " + nm(hi.r) + ".") + '</p>' +
+    '<div class="across"><div class="ac-rows">' + lanes(items, function (it) { return it.r; }, function (it, name) {
+      return '<div class="ac-row' + (it.r.me ? " me" : "") + '"><span><b>' + swatch(it.r) + esc(name) + '</b></span>' + (it.v != null ? acrossBar(100 * it.v / max, it.r.me, fmtNum(it.v, 0) + " tokens") : '<span></span><span class="num small muted">—</span>') + '</div>';
+    }) + '</div></div>';
+}
+function drawRunCards(rows) {
+  var runs = uniqBy(rows.filter(function (r) { return r.res; }), function (r) { return r.id; });
+  if (runs.length < 2) return;
+  var resOf = {};
+  rows.forEach(function (r) { if (r.res) resOf[r.id] = r; });
+  RUNCARDS.forEach(function (c) {
+    var id = c[0];
+    if (!$(id)) return;
+    var pick = runs.indexOf(PICK[id]) >= 0 ? PICK[id] : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0], r = resOf[pick];
+    var html = c[1](r.res);
+    if (!html) { $(id).innerHTML = '<h2>' + esc($(id).querySelector("h2") ? $(id).querySelector("h2").textContent : "") + '</h2><p class="muted small">Not measured in this run.</p>'; }
+    else { $(id).outerHTML = html; asReport($(id)); }
+    var bar = '<div class="run-pick" role="group" aria-label="Run shown"><span class="small muted">Run</span>' + runs.map(function (sid) {
+      var x = resOf[sid];
+      return '<button type="button" class="rchip' + (sid === pick ? " on" : "") + '" data-pick-card="' + id + '" data-pick-run="' + esc(sid) + '" aria-pressed="' + (sid === pick) + '">' + swatch(x) + esc(setupLabel(x)) + (sid === SESSION.id ? ' <span class="rb-std">this run</span>' : "") + '</button>';
+    }).join("") + '</div>';
+    var h2 = $(id).querySelector("h2");
+    if (h2) h2.insertAdjacentHTML("afterend", (id === "agents-handoffs" ? handoffLanes(rows) : "") + bar);
+    addExports($(id).parentNode);
+  });
+}
+document.addEventListener("click", function (ev) {
+  var t = ev.target.closest && ev.target.closest("[data-pick-card]");
+  if (!t || !RUNSEL.rows) return;
+  PICK[t.getAttribute("data-pick-card")] = t.getAttribute("data-pick-run");
+  drawRunCards(selRows(RUNSEL.rows));
+});
 // draw every card that compares the runs, with the run bar's selection
 function renderAcross() {
   var all = RUNSEL.rows;
@@ -447,6 +504,7 @@ function renderAcross() {
   acrossSwap("cost-attack", attackCostCard(rows));
   var ac = agentCountCard(rows);
   if (ac) { var old = $("agents-remove"); if (old) old.remove(); if ($("agents-count")) acrossSwap("agents-count", ac); else { var h = $("across-agents"); if (h) h.insertAdjacentHTML("afterend", ac); } }
+  drawRunCards(rows);
 }
 document.addEventListener("click", function (ev) {
   var t = ev.target.closest && ev.target.closest("[data-run-toggle], [data-run-by], [data-mx-key]");

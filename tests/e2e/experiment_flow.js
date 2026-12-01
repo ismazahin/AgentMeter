@@ -91,6 +91,14 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await (await p.$('#run-bar .rchip.off')).click();
     await p.waitForFunction(() => /6 of 6 runs shown/.test(document.getElementById('run-bar').textContent));
     log((await p.$$('#across-agents .ac-row')).length === 6, 'run bar: showing it again brings the lane back');
+    // detail cards follow the runs too: hand-offs have a lane per run and a picker that redraws the diagram
+    log((await p.$$('#agents-handoffs .ac-row')).length === 6 && (await p.$$('#agents-handoffs [data-pick-run]')).length === 6 && (await p.$$('#agents-composition [data-pick-run]')).length === 6,
+        'Agent Analysis: hand-offs per run, and a run picker in the hand-off and prompt cards');
+    const many = await p.$$eval('#agents-handoffs [data-pick-run]', bs => (bs.find(b => /10 agents/.test(b.textContent)) || {}).dataset);
+    await p.click('#agents-handoffs [data-pick-run="' + many.pickRun + '"]');
+    await p.waitForSelector('#agents-handoff-matrix');
+    log(/Justify/.test(await p.textContent('#agents-handoffs')) && /What do agents pass to each other/.test(await p.textContent('#agents-handoffs h2')),
+        'Agent Analysis: picking the 10-agent run redraws the hand-offs for it');
     for (const t of ['performance', 'reliability', 'cost']) {
       await p.goto(BASE + '/app.html#/session/' + sid + '/' + t);
       await p.waitForSelector('#across-' + t + ' .ac-row', { timeout: 30000 });

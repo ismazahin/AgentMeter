@@ -641,6 +641,8 @@ function deviceName(ua) {
 }
 function loadProfile() {
   $("prof-error").hidden = true; $("set-pw-msg").hidden = true;
+  if (!$("prof-username")) $("prof-account").innerHTML = '<p class="muted small" style="margin:0">Loading your account…</p>';
+  if (!$("prof-devices-table")) $("prof-devices").innerHTML = '<p class="muted small" style="margin:0">Loading your devices…</p>';
   api("/api/me").then(function (r) {
     if (!r.ok) { showError($("prof-error"), r.data); return; }
     var u = r.data.user, s = r.data.session || {}, admin = u.role === "admin";

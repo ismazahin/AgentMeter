@@ -648,6 +648,45 @@ function agentCountCard(rows) {
         by[x.k].map(function (y) { return y.valid != null ? y.valid + "/" + y.nf : "—"; }).join(" · ") + '</td></tr>';
     }).join("") + '</tbody></table></div></div>';
 }
+// Cost & Energy, one row per run (or per model of a session): cost per 1,000 flows, per usable answer
+// and per attack caught, energy, flows per kWh and how busy the GPU was. Replaces four one-run cards.
+function pickBare(list, model) { var b = window.INSIGHTS ? INSIGHTS.bare(model) : model; return (list || []).filter(function (m) { return m.model === model || (window.INSIGHTS && INSIGHTS.bare(m.model) === b); })[0] || {}; }
+function runCostRow(x) {
+  var res = x.res || {}, c = acrossPick((res.cost_energy || {}).per_model, x.model), o = acrossPick((res.output_reliability || {}).per_model, x.model), t = triageOf(x);
+  var ic = window.INSIGHTS && x.res ? INSIGHTS.idleCost(x.res) : { measured: false }, busy = ic.measured ? pickBare(ic.models, x.model).mean_util_pct : null;
+  var cost = c.cost_per_1k_flows_usd, wh = c.wh_per_flow;
+  return { x: x, cost: cost, valid: cost != null && o.valid_rate ? cost / o.valid_rate : null, attack: t.cost_per_attack_caught_usd != null ? t.cost_per_attack_caught_usd * 1000 : null,
+           wh: wh != null ? wh * 1000 : null, kwh: wh ? 1000 / wh : null, busy: busy, why: c.cost_status || c.energy_status || c.cost_reason || "" };
+}
+var COST_COLS = [["cost", "Cost / 1,000 flows", function (v) { return money(v); }, true], ["valid", "Per 1,000 usable answers", function (v) { return money(v); }, true],
+                 ["attack", "Per 1,000 attacks caught", function (v) { return money(v); }, true], ["wh", "Energy / 1,000 flows", function (v) { return fmtNum(v, 0) + " Wh"; }, true],
+                 ["kwh", "Flows per kWh", function (v) { return fmtNum(Math.round(v)); }, false], ["busy", "GPU busy", function (v) { return fmtNum(v, 0) + "%"; }, null]];
+function runCostCard(list) {
+  var rows = list.filter(function (x) { return x.res; }).map(runCostRow);
+  if (!rows.length) return "";
+  var cols = COST_COLS.filter(function (c) { return rows.some(function (r) { return r[c[0]] != null; }); });
+  var best = {};
+  cols.forEach(function (c) { var v = rows.map(function (r) { return r[c[0]]; }).filter(function (x) { return x != null; }); best[c[0]] = c[3] == null || v.length < 2 ? null : c[3] ? Math.min.apply(null, v) : Math.max.apply(null, v); });
+  var nm = function (r) { return r.x.p ? runName(r.x) : r.x.label; };
+  var priced = rows.filter(function (r) { return r.cost != null; }).sort(function (a, b) { return a.cost - b.cost; }), me = rows.filter(function (r) { return r.x.me; })[0] || rows[0];
+  var lede = !priced.length ? "Not measured in this run" + (me.why && !/^not measured\.?$/i.test(me.why) ? ": " + me.why.replace(/\.$/, "") : "") + "."
+    : priced.length === 1 ? money(me.cost) + " per 1,000 flows" + (me.wh != null ? ", " + fmtNum(me.wh, 0) + " Wh" : "") + "." + (me.attack != null ? " " + money(me.attack) + " per 1,000 attacks caught." : "")
+    : "Cheapest: " + nm(priced[0]) + ", " + money(priced[0].cost) + " per 1,000 flows, " + fmtNum(priced[priced.length - 1].cost / priced[0].cost, 1) + "× less than " + nm(priced[priced.length - 1]) + ".";
+  var cen = (me.x.res || {}).cost_energy || {}, pr = cen.price || {}, es = cen.energy_sampling || {};
+  var tip = "Cost: the GPU price per hour times the measured time per flow. Usable answers: flows that ended with an allowed label. Attacks caught: attacks escalated or sent to investigate. " +
+    "Energy: the whole GPU board, sampled " + (es.method ? "with " + es.method + " every " + es.interval_s + " s" : "when a GPU is present") + ". GPU busy: mean utilisation while the run's flows ran." +
+    (pr.usd_per_hour != null ? " GPU price $" + (+pr.usd_per_hour.toFixed(3)) + "/h (" + pr.source + ")." : "");
+  var many = rows.some(function (r) { return r.x.p; }) && typeof multiModel === "function" && multiModel(rows.map(function (r) { return r.x; }));
+  var line = function (r) {
+    return '<tr' + (r.x.me && rows.length > 1 ? ' class="me"' : "") + '><td>' + (r.x.p && typeof swatch === "function" ? swatch(r.x) : "") + esc(r.x.p ? (many ? setupLabel(r.x) : runName(r.x)) : r.x.label) + '</td>' +
+      cols.map(function (c) { var v = r[c[0]]; return '<td class="num">' + (v == null ? '<span class="muted">—</span>' : '<span' + (best[c[0]] != null && Math.abs(v - best[c[0]]) < 1e-12 ? ' class="best"' : "") + '>' + c[2](v) + '</span>') + '</td>'; }).join("") + '</tr>';
+  };
+  var body = !many ? rows.map(line).join("") : runModels(rows.map(function (r) { return r.x; })).map(function (m) {
+    return '<tr class="g"><td colspan="' + (cols.length + 1) + '">' + esc(nick(m)) + '</td></tr>' + rows.filter(function (r) { return r.x.model === m; }).map(line).join("");
+  }).join("");
+  return '<div class="card" id="cost-runs"><h2>What does each run cost?' + infoI(tip) + '</h2><p class="rsec-a">' + esc(lede) + '</p>' +
+    '<div class="table-wrap"><table id="cost-runs-table"><thead><tr><th>' + (rows.some(function (r) { return r.x.p; }) ? "Run" : "Model") + '</th>' + cols.map(function (c) { return '<th class="num">' + c[1] + '</th>'; }).join("") + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+}
 // Model Ranking of a one-model run: nothing to rank, so say so and point to where the comparisons are
 function oneModelRankCard(res, job) {
   var s = res.session || {}, base = "#/session/" + enc(job.job_id) + "/";
@@ -711,7 +750,7 @@ function renderSession(res, job) {
     triageCard(res) + consistencyCard(res) + agreementCard(res) + failureCard(res));
   $("spanel-performance").innerHTML = lead("performance") + pane("comparison", '<div class="across-host" id="across-performance"></div>' + (one ? "" : h2hCard(res))) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", gpuNeedCard(sessionEntries(res)) + capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');
   $("spanel-agents").innerHTML = lead("agents") + pane("main", '<div class="across-host" id="across-agents"></div>' + agentsTab(res));
-  $("spanel-cost").innerHTML = lead("cost") + pane("main", attackCostCard(sessionEntries(res)) + '<div class="across-host" id="across-cost"></div>' + costCard(res) + energyEffCard(res) + gpuTimelineCard(res) + idleCard(res) + projectionCard(res) + priceCard(res) + correctCard(res));
+  $("spanel-cost").innerHTML = lead("cost") + pane("main", runCostCard(sessionEntries(res)) + '<div class="across-host" id="across-cost"></div>' + projectionCard(res) + priceCard(res) + gpuTimelineCard(res));
   $("spanel-recommendations").innerHTML = lead("recommendations") + pane("limits", recLimitsTab(res)) + pane("context", recContextTab(res)) + pane("guidance", "");
   $("spanel-data").innerHTML = pane("main", downloadsTab(res, job));
   ["overview", "ranking", "reliability", "performance", "agents", "cost", "recommendations", "data"].forEach(function (t) { reportify(t, res); });
@@ -1411,8 +1450,10 @@ function priceCard(res) {
     ((res.environment || {}).gpu_name ? " (" + esc(gpuShort(res.environment.gpu_name)) + ")" : "") + '. Enter the current prices you are quoted (cloud, rental, your own cluster). They are kept in this browser only. A different GPU model would change the time, so compare like for like.</p>' +
     '<div id="price-rows"></div><div class="row"><button type="button" class="btn small-btn" id="price-add">Add a price</button></div><div id="price-out" style="margin-top:12px"></div></form>';
 }
+var PRICES = { list: null, out: null };
 function wirePrices(res) {
   var host = $("price-rows");
+  PRICES.list = null;
   if (!host) return;
   var offers = loadOffers();
   function save() { try { localStorage.setItem(OFFERS_KEY, JSON.stringify(offers)); } catch (e) { /* this view only */ } }
@@ -1425,9 +1466,15 @@ function wirePrices(res) {
     out();
   }
   function out() {
-    var pc = INSIGHTS.priceCompare(res, offers);
+    var pc = INSIGHTS.priceCompare(res, offers), list = PRICES.list;
+    if (list && pc.offers.length) pc.offers.forEach(function (o) {      // a run of a group: one column per run, each priced on its own time per flow
+      o.per_model = list.filter(function (x) { return x.res; }).map(function (x) {
+        var lat = ((acrossPick(x.res.per_model, x.model).efficiency || {}).end_to_end || {}).mean_latency_s;
+        return { model: x.model, label: runName(x), usd_per_1k_flows: lat != null ? lat * 1000 / 3600 * o.usd_per_hour : null };
+      });
+    });
     $("price-out").innerHTML = !pc.offers.length ? '<p class="muted small">' + (pc.real ? "Add a price to compare." : "Demo session: the time is not a model measurement, but you can still try the comparison.") + '</p>'
-      : '<div class="table-wrap"><table id="price-table"><thead><tr><th>Price</th><th class="num">USD / GPU-hour</th>' + pc.offers[0].per_model.map(function (m) { return '<th class="num">' + esc(short(m.model)) + ' / 1,000 flows</th>'; }).join("") + '</tr></thead><tbody>' +
+      : '<div class="table-wrap"><table id="price-table"><thead><tr><th>Price</th><th class="num">USD / GPU-hour</th>' + pc.offers[0].per_model.map(function (m) { return '<th class="num">' + esc(m.label || short(m.model)) + ' / 1,000 flows</th>'; }).join("") + '</tr></thead><tbody>' +
         pc.offers.map(function (o) { return '<tr><td>' + esc(o.name) + '</td><td class="num">' + fmtUsd(o.usd_per_hour) + '</td>' + o.per_model.map(function (m) { return '<td class="num">' + fmtUsd(m.usd_per_1k_flows) + '</td>'; }).join("") + '</tr>'; }).join("") +
         '</tbody></table></div>';
   }
@@ -1439,6 +1486,7 @@ function wirePrices(res) {
   });
   host.addEventListener("click", function (e) { var b = e.target.closest("[data-rm]"); if (!b) return; offers.splice(+b.getAttribute("data-rm"), 1); save(); draw(); });
   $("cost-prices").addEventListener("submit", function (ev) { ev.preventDefault(); });
+  PRICES.out = out;
   draw();
 }
 function idleCard(res) {
@@ -2023,6 +2071,7 @@ function rerenderGpuTimeline() {
   box.innerHTML = gpuTimelineCard(GPU_RES);
   var card = box.firstChild, parent = el.parentNode;
   el.replaceWith(card);
+  if (typeof asReport === "function" && RUNSEL.rows) { asReport(card); addRunPick("gpu-timeline"); }
   wireLineCharts(); addExports(parent);
 }
 document.addEventListener("click", function (ev) {

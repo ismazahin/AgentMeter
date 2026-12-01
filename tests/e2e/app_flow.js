@@ -220,7 +220,7 @@ async function frameOf(p) {
   await p.screenshot({ path: S + '/06b-session-performance.png', fullPage: true });
 
   await tab(p, 'cost');
-  log(/not measured/.test(await p.textContent('#svc-cost-card')), 'Cost & Energy: "not measured" on a mock run');
+  log(/Not measured/.test(await p.textContent('#cost-runs')), 'Cost & Energy: "not measured" on a mock run');
 
   await tab(p, 'agents');
   log((await p.$$('#agents-table-0 tbody tr')).length === 4, 'Agents: 4 agents per model');

@@ -316,22 +316,29 @@ function projectionCard(res) {
     '<div class="field"><label for="proj-grid">Grid carbon intensity <span class="hint">(g CO₂ per kWh)</span></label><input type="number" id="proj-grid" min="0" step="10" value="475"></div></div>' +
     '<div id="proj-out" aria-live="polite"></div></form>';
 }
+var PROJ = { list: null, draw: null };
 function wireProjection(res) {
   var f = $("proj-card");
+  PROJ.list = null; PROJ.draw = null;
   if (!f) return;
   function draw() {
-    var pv = $("proj-price").value, gv = $("proj-grid").value;
-    var pj = INSIGHTS.workloadProjection(res, { flows_per_day: $("proj-flows").value, usd_per_hour: pv === "" ? null : pv, grid_g_per_kwh: gv === "" ? null : gv });
+    var pv = $("proj-price").value, gv = $("proj-grid").value, opts = { flows_per_day: $("proj-flows").value, usd_per_hour: pv === "" ? null : pv, grid_g_per_kwh: gv === "" ? null : gv };
+    var pj = INSIGHTS.workloadProjection(res, opts);
+    if (PROJ.list) pj.models = PROJ.list.filter(function (x) { return x.res; }).map(function (x) {     // a run of a group: one row per run
+      var m = acrossPick(INSIGHTS.workloadProjection(x.res, opts).models, INSIGHTS.bare(x.model));
+      if (!m.model) m = acrossPick(INSIGHTS.workloadProjection(x.res, opts).models, x.model);
+      return Object.assign({}, m, { model: x.model, label: runName(x) });
+    });
     var maxU = Math.max.apply(null, pj.models.map(function (m) { return m.utilisation || 0; }).concat([1]));
     $("proj-out").innerHTML = (pj.real ? "" : '<div class="notice warn" role="note">Demo (mock) run. The per-flow time is not a model measurement, so these figures only show the method.</div>') +
       '<div class="proj-load">' + pj.models.map(function (m) {
-        var t = short(m.model) + ": " + fmtNum(m.gpu_hours_per_day, 2) + " GPU-hours a day = " + (m.utilisation == null ? "—" : fmtPct(m.utilisation)) + " of one GPU's day";
-        return '<div class="cat-row"><span class="lbl">' + esc(short(m.model)) + '<small>' + (m.gpus_needed == null ? "—" : m.gpus_needed + " GPU" + (m.gpus_needed > 1 ? "s" : "")) + ' needed</small></span><div class="cat-track"><div class="proj-bar" tabindex="0" data-hover="' + esc(t) + '" aria-label="' + esc(t) + '" style="width:' + Math.min(100, 100 * (m.utilisation || 0) / maxU) + '%;--c:' + modelColor(m.model) + '"></div>' +
+        var t = (m.label || short(m.model)) + ": " + fmtNum(m.gpu_hours_per_day, 2) + " GPU-hours a day = " + (m.utilisation == null ? "—" : fmtPct(m.utilisation)) + " of one GPU's day";
+        return '<div class="cat-row"><span class="lbl">' + esc(m.label || short(m.model)) + '<small>' + (m.gpus_needed == null ? "—" : m.gpus_needed + " GPU" + (m.gpus_needed > 1 ? "s" : "")) + ' needed</small></span><div class="cat-track"><div class="proj-bar" tabindex="0" data-hover="' + esc(t) + '" aria-label="' + esc(t) + '" style="width:' + Math.min(100, 100 * (m.utilisation || 0) / maxU) + '%;--c:' + modelColor(m.model) + '"></div>' +
           (maxU > 1 ? '<span class="proj-one" style="left:' + (100 / maxU) + '%" title="one GPU\'s full day"></span>' : "") + '</div><span class="val">' + (m.utilisation == null ? "—" : fmtPct(m.utilisation)) + '</span></div>';
       }).join("") + '</div><p class="muted small">Each bar is the share of one GPU\'s 24 hours this volume takes' + (maxU > 1 ? ", and the line marks one full GPU" : "") + '.</p>' +
       '<div class="table-wrap"><table id="proj-table"><thead><tr><th>Model</th><th class="num">GPU-hours / day</th><th class="num">Max flows / GPU / day</th><th class="num">GPUs needed</th><th class="num">Cost / day</th><th class="num">Cost / 30 days</th><th class="num">Energy / day</th><th class="num">CO₂ / day</th></tr></thead><tbody>' +
       pj.models.map(function (m) {
-        return '<tr><td class="mono">' + esc(short(m.model)) + '</td><td class="num">' + fmtNum(m.gpu_hours_per_day, 2) + '</td><td class="num">' + fmtNum(m.capacity_per_gpu_day) + '</td><td class="num">' + (m.gpus_needed == null ? "—" : m.gpus_needed) +
+        return '<tr><td' + (m.label ? "" : ' class="mono"') + '>' + esc(m.label || short(m.model)) + '</td><td class="num">' + fmtNum(m.gpu_hours_per_day, 2) + '</td><td class="num">' + fmtNum(m.capacity_per_gpu_day) + '</td><td class="num">' + (m.gpus_needed == null ? "—" : m.gpus_needed) +
           '</td><td class="num">' + (m.cost_per_day == null ? '<span class="muted">enter a GPU price</span>' : "$" + fmtNum(m.cost_per_day, 2)) + '</td><td class="num">' + (m.cost_per_month == null ? "—" : "$" + fmtNum(m.cost_per_month, 2)) +
           '</td><td class="num">' + (m.kwh_per_day == null ? '<span class="muted">not measured</span>' : fmtNum(m.kwh_per_day, 2) + " kWh") +
           '</td><td class="num">' + (m.co2_kg_per_day == null ? '<span class="muted">' + (m.kwh_per_day == null ? "needs measured energy" : "enter a grid value") + '</span>' : fmtNum(m.co2_kg_per_day, 2) + " kg") + '</td></tr>';
@@ -340,6 +347,7 @@ function wireProjection(res) {
   }
   f.addEventListener("input", draw);
   f.addEventListener("submit", function (ev) { ev.preventDefault(); });
+  PROJ.draw = draw;
   draw();
 }
 // Cost & Energy: what one VALID answer costs (flows that end without a usable answer are paid for too)

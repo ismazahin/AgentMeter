@@ -99,7 +99,11 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForSelector('#agents-handoff-matrix');
     log(/Justify/.test(await p.textContent('#agents-handoffs')) && /What do agents pass to each other/.test(await p.textContent('#agents-handoffs h2')),
         'Agent Analysis: picking the 10-agent run redraws the hand-offs for it');
-    for (const t of ['performance', 'reliability', 'cost']) {
+    await p.goto(BASE + '/app.html#/session/' + sid + '/cost');
+    await p.waitForSelector('#gpu-timeline [data-pick-run]', { timeout: 30000 });
+    log((await p.$$('#cost-runs-table tbody tr')).length === 6 && (await p.$$('#proj-table tbody tr')).length === 6 && (await p.$$('#gpu-timeline [data-pick-run]')).length === 6,
+        'Cost & Energy: a row per run in the cost table and the volume projection, a run picker on the GPU timeline');
+    for (const t of ['performance', 'reliability']) {
       await p.goto(BASE + '/app.html#/session/' + sid + '/' + t);
       await p.waitForSelector('#across-' + t + ' .ac-row', { timeout: 30000 });
       log((await p.$$('#across-' + t + ' .ac-row')).length === 6, t + ': across the 6 runs');

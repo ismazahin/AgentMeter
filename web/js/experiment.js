@@ -427,7 +427,18 @@ function matrixCard(rows, id, title, keys) {
 // Cards that draw one run in detail (a diagram, a breakdown table): a run picker inside the card
 // redraws it for another run of the group; hand-offs also get one lane per run on top.
 var RUNCARDS = [["agents-handoffs", function (r) { return handoffCard(r); }], ["agents-composition", function (r) { return compositionCard(r); }],
-                ["agents-budget", function (r) { return budgetCard(r); }], ["agents-by-class", function (r) { return classAgentCard(r); }]];
+                ["agents-budget", function (r) { return budgetCard(r); }], ["agents-by-class", function (r) { return classAgentCard(r); }],
+                ["gpu-timeline", function (r) { GPU_RES = null; return gpuTimelineCard(r); }]];
+var PICKRUNS = { runs: [], of: {} };
+function addRunPick(id) {                 // the picker under a detail card's heading (also after the card redraws itself)
+  var el = $(id), runs = PICKRUNS.runs, h2 = el && el.querySelector("h2");
+  if (!h2 || runs.length < 2 || el.querySelector(".run-pick")) return;
+  var pick = runs.indexOf(PICK[id]) >= 0 ? PICK[id] : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0];
+  h2.insertAdjacentHTML("afterend", (id === "agents-handoffs" ? handoffLanes(selRows(RUNSEL.rows)) : "") + '<div class="run-pick" role="group" aria-label="Run shown"><span class="small muted">Run</span>' + runs.map(function (sid) {
+    var x = PICKRUNS.of[sid];
+    return '<button type="button" class="rchip' + (sid === pick ? " on" : "") + '" data-pick-card="' + id + '" data-pick-run="' + esc(sid) + '" aria-pressed="' + (sid === pick) + '">' + swatch(x) + esc(setupLabel(x)) + (sid === SESSION.id ? ' <span class="rb-std">this run</span>' : "") + '</button>';
+  }).join("") + '</div>');
+}
 var PICK = {};
 function asReport(card) {             // the same treatment reportify gives a card: its question as the heading, its description on (i)
   var h2 = card.querySelector("h2");
@@ -466,12 +477,9 @@ function drawRunCards(rows) {
     var html = c[1](r.res);
     if (!html) { $(id).innerHTML = '<h2>' + esc($(id).querySelector("h2") ? $(id).querySelector("h2").textContent : "") + '</h2><p class="muted small">Not measured in this run.</p>'; }
     else { $(id).outerHTML = html; asReport($(id)); }
-    var bar = '<div class="run-pick" role="group" aria-label="Run shown"><span class="small muted">Run</span>' + runs.map(function (sid) {
-      var x = resOf[sid];
-      return '<button type="button" class="rchip' + (sid === pick ? " on" : "") + '" data-pick-card="' + id + '" data-pick-run="' + esc(sid) + '" aria-pressed="' + (sid === pick) + '">' + swatch(x) + esc(setupLabel(x)) + (sid === SESSION.id ? ' <span class="rb-std">this run</span>' : "") + '</button>';
-    }).join("") + '</div>';
-    var h2 = $(id).querySelector("h2");
-    if (h2) h2.insertAdjacentHTML("afterend", (id === "agents-handoffs" ? handoffLanes(rows) : "") + bar);
+    PICKRUNS = { runs: runs, of: resOf };
+    addRunPick(id);
+    if (id === "gpu-timeline" && typeof wireLineCharts === "function") wireLineCharts();
     addExports($(id).parentNode);
   });
 }
@@ -490,10 +498,13 @@ function renderAcross() {
   [["agents", acrossAgents, ["mean_latency_s", "tokens", "resent"], "Every run: time and tokens"],
    ["performance", acrossPerformance, ["mean_latency_s", "p95", "flows_day"], "Every run: how fast"],
    ["reliability", acrossReliability, ["missed", "valid", "accuracy"], "Every run: answers"],
-   ["cost", acrossCost, ["cost", "attack_cost", "energy"], "Every run: cost and energy"]].forEach(function (k) {
+   ["cost", null, ["cost", "attack_cost", "energy"], "Every run: cost and energy"]].forEach(function (k) {
     var host = $("across-" + k[0]);
-    if (host) { host.innerHTML = matrixCard(rows, "mx-" + k[0], k[3], k[2]) + (rows.length > 1 ? k[1](rows) : ""); addExports(host); }
+    if (host) { host.innerHTML = matrixCard(rows, "mx-" + k[0], k[3], k[2]) + (rows.length > 1 && k[1] ? k[1](rows) : ""); addExports(host); }
   });
+  acrossSwap("cost-runs", runCostCard(rows));
+  if (typeof PROJ !== "undefined" && PROJ.draw) { PROJ.list = rows; PROJ.draw(); }
+  if (typeof PRICES !== "undefined" && PRICES.out) { PRICES.list = rows; PRICES.out(); }
   if (multiModel(rows) && $("svc-changed-host")) {
     $("svc-changed-host").innerHTML = matrixCard(rows, "mx-overview", "Every run at a glance", ["mean_latency_s", "total_peak_mb", "cost", "missed", "valid", "accuracy"]);
     addExports($("svc-changed-host"));
@@ -501,7 +512,6 @@ function renderAcross() {
   acrossSwap("rel-outcome", outcomeCard(rows));
   acrossSwap("rel-classes", classCard(rows));
   acrossSwap("perf-gpus", gpuNeedCard(rows, true));
-  acrossSwap("cost-attack", attackCostCard(rows));
   var ac = agentCountCard(rows);
   if (ac) { var old = $("agents-remove"); if (old) old.remove(); if ($("agents-count")) acrossSwap("agents-count", ac); else { var h = $("across-agents"); if (h) h.insertAdjacentHTML("afterend", ac); } }
   drawRunCards(rows);

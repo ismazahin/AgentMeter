@@ -99,7 +99,8 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
 
     // Analysis expansion, phase 5 — energy efficiency, provider prices, idle cost, best-model picker
     await tab(p, csv, 'cost', '#cost-prices');
-    log(/mock|not measured/i.test(await p.textContent('#cost-energy-eff')) && /Not measured/.test(await p.textContent('#cost-idle')), 'cost (demo): energy efficiency and idle time say why they are not measured');
+    log(/Not measured in this run/.test(await p.textContent('#cost-runs')) && (await p.$$('#cost-runs-table tbody tr')).length === 2 && !(await p.$('#cost-energy-eff')) && !(await p.$('#cost-idle')),
+        'cost (demo): one table, a row per model, says why cost and energy are not measured (replaces four cards)');
     await p.click('#price-add'); await p.fill('#po-n-0', 'Provider A'); await p.fill('#po-p-0', '0.8'); await p.waitForTimeout(200);
     log((await p.$$('#price-table tbody tr')).length === 1 && /\$0\.8000/.test(await p.textContent('#price-table')) && (await p.$$('#price-table thead th')).length === 4,
         'cost: a price you enter is applied to each model\'s measured time per flow');
@@ -169,9 +170,9 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     const pr = await p.$$eval('#proj-table tbody tr', rs => rs.map(r => [...r.cells].map(c => c.textContent.trim())));
     log(pr.length === 2 && pr.every(r => /^\$\d/.test(r[4]) && /^\$\d/.test(r[5])) && /your figure, \$2\/h/.test(await p.textContent('#proj-out')),
         'cost: entering flows and a price fills cost per day and per 30 days ' + JSON.stringify(pr[0]));
-    log((await p.$$('#cost-valid .cat-row')).length === 2 && (await p.$$('#cost-valid-table tbody tr')).length === 2, 'cost: GPU time per valid answer per model');
+    log(/What does each run cost/.test(await p.textContent('#cost-runs h2')), 'cost: the merged cost table answers its question');
     await tab(p, pcap, 'cost', '#proj-table');
-    log(!!(await p.$('#cost-valid')) && !(await p.$('#cost-correct')), 'cost (PCAP, no labels): cost per valid answer still shown (it needs no labels)');
+    log(!!(await p.$('#cost-runs')) && !/attacks caught/.test(await p.textContent('#cost-runs thead')), 'cost (PCAP, no labels): the cost table, no cost per attack caught without labels');
 
     // Phase 7 — Recommendations: deployment fit at a glance
     await tab(p, csv, 'recommendations/limits', '#fit-table');

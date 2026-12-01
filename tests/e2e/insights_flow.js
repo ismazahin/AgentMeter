@@ -258,7 +258,7 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     const [png] = await Promise.all([p.waitForEvent('download'), p.click('#stats-trend .exp-bar [data-exp="png"]')]);
     log(fs.readFileSync(await png.path()).slice(1, 4).toString() === 'PNG', 'downloads: a line chart as PNG');
     await p.goto(ORIGIN + '/app.html#/'); await p.waitForSelector('#home-guide:not([hidden])');
-    await p.click('#home-guide-hide'); await p.reload(); await p.waitForSelector('#view-home:not([hidden])'); await p.waitForTimeout(300);
+    await p.click('#home-guide summary'); await p.click('#home-guide-hide'); await p.reload(); await p.waitForSelector('#view-home:not([hidden])'); await p.waitForTimeout(300);
     log(await p.isHidden('#home-guide'), 'home: the first-visit guide stays hidden after "Got it"');
 
     // Phase E — flow explorer
@@ -278,7 +278,7 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     await p.click(`tr:has(a[data-open="${pcap}"]) .rmenu-btn`); await p.click(`tr:has(a[data-open="${pcap}"]) [data-note]`); await p.waitForSelector('.note-row textarea');
     await p.fill('.note-row textarea', 'pcap smoke test'); await p.click('.note-row button[type="submit"]');
     const snip = await p.waitForSelector(`#sessions-table tr:has(a[data-open="${pcap}"]) .note-snip`, { timeout: 15000 }).then(e => e.textContent()).catch(() => '');
-    log(snip === 'pcap smoke test' && !(await p.$('#sessions-table [data-del]')), 'sessions: "Note" from the list saves; no Delete button without a control plane (' + JSON.stringify(snip) + ')');
+    log(snip === 'pcap smoke test' && !(await p.$('#sessions-table [data-del]')) && !(await p.$('#sessions-table .sel-row')), 'sessions: "Note" from the list saves; no Delete button without a control plane (' + JSON.stringify(snip) + ')');
 
     // up to 4 models in one session (Phase H): one verdict over all of them, every pair, 4 colours
     const four = await session(p, REPO + '/data/sample_csv/cicids2017_sample.csv', 20, [0, 1, 2, 3]);

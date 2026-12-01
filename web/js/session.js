@@ -42,6 +42,8 @@ function loadSessions() {
         (any ? "" : '<a class="btn primary" href="#/new">New benchmark</a>') + '</div>';
     box.querySelectorAll("[data-tag]").forEach(function (b) { b.addEventListener("click", function () { FLT_TAG = b.getAttribute("data-tag"); loadSessions(); }); });
     wireRowActions(box, rows);
+    wireBulk(box, rows);
+    if (BULK.msg) { box.insertAdjacentHTML("afterbegin", '<p class="notice ' + (BULK.bad ? "warn" : "ok") + ' small" id="bulk-done" role="status" style="margin:0 0 10px">' + esc(BULK.msg) + '</p>'); BULK.msg = null; }
   });
 }
 // the runs of one experiment (model size x number of agents) are one row: it opens the comparison
@@ -51,9 +53,12 @@ function groupExperiments(rows) {
   rows.forEach(function (s) { var x = s.experiment; if (x && x.id && (x.total || 1) > 1) (by[x.id] = by[x.id] || []).push(s); });
   return rows.filter(function (s) {
     var x = s.experiment, g = x && by[x.id];
-    delete s._seen; delete s._runs;
+    delete s._seen; delete s._runs; delete s._ids; delete s._busy; delete s._canAll;
     if (!g || g.length < 2) return true;
     if (g[0] !== s) return false;
+    s._ids = g.map(function (r) { return r.session_id; });
+    s._busy = g.some(function (r) { return r.status === "Running" || r.status === "Queued"; });
+    s._canAll = g.every(function (r) { return r.can_edit; });
     var c = {}; g.forEach(function (r) { var k = r.status === "Demo" ? "Done" : r.status || "Queued"; c[k] = (c[k] || 0) + 1; });
     s._seen = g.length; s._runs = c;
     return true;
@@ -111,6 +116,64 @@ function wireRowActions(box, rows) {
     });
     });
   }); });
+}
+// several sessions at once: tick rows, then one confirmation; deleted one at a time so one failure stops nothing else
+var BULK = { msg: null, bad: false };
+function wireBulk(box, rows) {
+  var tbl = box.querySelector("table.stable");
+  if (!tbl || !tbl.querySelector("input.sel-row")) return;
+  var byId = {}; rows.forEach(function (s) { byId[s.session_id] = s; });
+  box.insertAdjacentHTML("beforeend", '<div class="bulk-bar" id="bulk-bar" role="region" aria-label="Selected sessions" hidden></div>');
+  var bar = $("bulk-bar"), all = tbl.querySelector("input.sel-all");
+  var live = function () { return Array.prototype.slice.call(tbl.querySelectorAll("input.sel-row:not(:disabled)")); };
+  var chosen = function () { return live().filter(function (c) { return c.checked; }); };
+  var ids = function () { var o = []; chosen().forEach(function (c) { c.getAttribute("data-ids").split(",").forEach(function (x) { if (x && o.indexOf(x) < 0) o.push(x); }); }); return o; };
+  var update = function () {
+    var c = chosen(), n = ids().length;
+    live().forEach(function (x) { x.closest("tr").classList.toggle("is-sel", x.checked); });
+    if (all) { all.checked = c.length > 0 && c.length === live().length; all.indeterminate = c.length > 0 && c.length < live().length; all.disabled = !live().length; }
+    bar.hidden = !c.length;
+    if (!c.length) { bar.innerHTML = ""; return; }
+    bar.innerHTML = '<b>' + c.length + ' selected</b>' + (n !== c.length ? '<span>' + n + ' sessions, a Size &amp; agents row counts all its runs</span>' : "") + '<span class="sp"></span>' +
+      '<span class="small" id="bulk-status" role="status"></span><button type="button" class="btn small-btn" id="bulk-clear">Clear</button>' +
+      '<button type="button" class="btn small-btn danger" id="bulk-del">Delete ' + n + ' session' + (n === 1 ? "" : "s") + '</button>';
+    $("bulk-clear").addEventListener("click", function () { live().forEach(function (x) { x.checked = false; }); update(); });
+    $("bulk-del").addEventListener("click", run);
+  };
+  var run = function () {
+    var list = ids(), c = chosen(), names = c.map(function (x) {
+      var s = byId[x.closest("tr").getAttribute("data-sid")] || {};
+      return s._seen ? "Size & agents group " + homeName(s) + " (" + s._ids.length + " runs)" : homeName(s);
+    });
+    var notMine = c.filter(function (x) { var s = byId[x.closest("tr").getAttribute("data-sid")] || {}; return s.owner && typeof isMe === "function" && !isMe(s.owner); }).length;
+    confirmAction({ title: "Delete " + list.length + " session" + (list.length === 1 ? "" : "s") + "?", danger: true, ok: "Delete " + list.length + " session" + (list.length === 1 ? "" : "s"),
+      body: "They are deleted for everyone, with their results, PDFs and stored prepared-set copies. This cannot be undone. " +
+        "Selected: " + names.slice(0, 5).join(", ") + (names.length > 5 ? " and " + (names.length - 5) + " more" : "") + "." +
+        (notMine ? " Includes " + notMine + " that " + (notMine === 1 ? "is" : "are") + " not yours." : "") }).then(function (yes) {
+      if (!yes) return;
+      var ok = 0, failed = [], i = 0;
+      $("bulk-del").disabled = true; $("bulk-clear").disabled = true; live().forEach(function (x) { x.disabled = true; }); if (all) all.disabled = true;
+      var next = function () {
+        if (i >= list.length) {
+          ALL.p = null;
+          BULK.bad = failed.length > 0;
+          BULK.msg = ok + " deleted." + (failed.length ? " " + failed.length + " could not be: " + failed[0] + (failed.length > 1 ? " (and others)" : "") + "." : "");
+          loadSessions(); return;
+        }
+        var id = list[i++];
+        $("bulk-status").textContent = "Deleting " + i + " of " + list.length;
+        api("/api/sessions/" + enc(id), { method: "DELETE" }).then(function (r) {
+          if (r.ok) { ok++; if (SESSION.id === id) SESSION = { id: null, res: null, job: null }; }
+          else failed.push(String(((r.data || {}).error) || "it could not be deleted").replace(/\.$/, ""));
+          next();
+        });
+      };
+      next();
+    });
+  };
+  live().forEach(function (x) { x.addEventListener("change", update); });
+  if (all) all.addEventListener("change", function () { var on = all.checked; live().forEach(function (x) { x.checked = on; }); update(); });
+  update();
 }
 var fltTimer = null;
 $("flt-q").addEventListener("input", function () { clearTimeout(fltTimer); fltTimer = setTimeout(loadSessions, 250); });

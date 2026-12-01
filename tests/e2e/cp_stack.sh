@@ -31,4 +31,4 @@ trap cleanup EXIT
 for _ in $(seq 1 60); do curl -fsS "$CP_URL/api/health" >/dev/null 2>&1 && break; sleep 1; done
 export CP_URL
 cd "$REPO"
-node tests/e2e/cp_flow.js "$OUT"
+node "${CP_SCRIPT:-tests/e2e/cp_flow.js}" "$OUT"

@@ -124,6 +124,7 @@ function lbTab(t, routed) {
   var q = parseHash().q;
   if (q.setup) LBF.setup = q.setup;
   if (q.model) LBF.model = q.model;
+  if (q.kind === "setups" || q.kind === "models") LBF.kind = q.kind;
   loadLeaderboard();
 }
 function lbUrl() {                       // the chosen setup or model in the address, without a reload

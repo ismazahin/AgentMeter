@@ -596,13 +596,18 @@ function dsGone(meta, key, names, lastIso) {
   return !(lastIso && Date.parse(lastIso) > Date.parse(m.deleted_at));
 }
 
+// a row can be ticked for deleting several at once: yours (or an admin's), not running or waiting; a Size &
+// agents row stands for every run of its group
+function delOk(s) { return !!(s.can_edit && CP && (!s._seen || s._canAll) && !s._busy && s.status !== "Running" && s.status !== "Queued"); }
 function sessionsTable(rows, id, actions) {
-  var own = seesAll();                               // admins: whose each session is
-  return '<table class="stable" id="' + id + '"><thead><tr><th>Session</th>' + (own ? "<th>Owner</th>" : "") + '<th>Input</th><th class="num">Flows</th><th>GPU</th><th>More efficient</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>' +
+  var own = seesAll(), sel = actions && CP && rows.some(function (s) { return s.can_edit; });   // admins: whose each session is
+  return '<table class="stable" id="' + id + '"><thead><tr>' + (sel ? '<th class="sel-c"><input type="checkbox" class="sel-all" aria-label="Select every session you can delete"></th>' : "") + '<th>Session</th>' + (own ? "<th>Owner</th>" : "") + '<th>Input</th><th class="num">Flows</th><th>GPU</th><th>More efficient</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>' +
     rows.map(function (s) {
       var tags = (s.tags || []).map(function (t) { return '<button type="button" class="chip tag-chip" data-tag="' + esc(t) + '" title="Show sessions tagged ' + esc(t) + '">' + esc(t) + '</button>'; }).join("");
       var sid = esc(s.session_id), canDel = actions && s.can_edit && CP && s.status !== "Running" && !s._seen;   // one run of an experiment row: open it to delete
-      return '<tr><td>' + (s.title ? '<span class="row-name">' + esc(s.title) + '</span><span class="row-sub mono small muted" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>'
+      var pick = !sel ? "" : '<td class="sel-c">' + (delOk(s) ? '<input type="checkbox" class="sel-row" data-ids="' + esc((s._ids || [s.session_id]).join(",")) + '" data-n="' + (s._ids || [1]).length + '" aria-label="Select session ' + esc(s.title || shortId(s.session_id)) + '">'
+        : s.can_edit ? '<input type="checkbox" class="sel-row" disabled title="Running or waiting: stop it first" aria-label="Running or waiting: stop it first">' : "") + '</td>';
+      return '<tr data-sid="' + sid + '">' + pick + '<td>' + (s.title ? '<span class="row-name">' + esc(s.title) + '</span><span class="row-sub mono small muted" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>'
           : '<span class="mono" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>') + '<span class="muted small' + (s.title ? "" : " row-sub") + '">' + esc((s.models || []).map(short).join(" vs ")) +
         '</span>' + (s._seen ? '<span class="chip xp-chip small">' + esc(xpRunsText(s)) + '</span>' : "") +
         (tags ? '<div class="tag-row">' + tags + '</div>' : "") + (s.notes ? '<div class="small note-snip" title="' + esc(s.notes) + '">' + esc(s.notes.length > 90 ? s.notes.slice(0, 88) + "…" : s.notes) + '</div>' : "") +

@@ -440,6 +440,19 @@ async function noHScroll(p) { return p.evaluate(() => document.documentElement.s
     log(true, 'Sessions: "Note" adds a short note from the list; it shows under the session');
     await p.click(rowS + ' .rmenu-btn'); await p.click(rowS + ' [data-del]'); await p.click('#confirm-ok');
     await p.waitForFunction(j => !document.querySelector(`a[data-open="${j}"]`), jobS, { timeout: 15000 });
+    // several at once: tick, one confirmation, deleted one by one, a count at the end
+    await p.waitForFunction(() => document.querySelectorAll('#sessions-table input.sel-row:not(:disabled)').length >= 2, null, { timeout: 30000 }).catch(() => {});
+    const nBefore = (await p.$$('#sessions-table input.sel-row:not(:disabled)')).length;
+    if (nBefore >= 2) {
+      const boxes = await p.$$('#sessions-table input.sel-row:not(:disabled)');
+      await boxes[0].check(); await boxes[1].check();
+      await p.waitForSelector('#bulk-bar:not([hidden]) #bulk-del');
+      log(/2 selected/.test(await p.textContent('#bulk-bar')), 'Sessions: ticking two rows shows the bar: ' + (await p.textContent('#bulk-bar')).replace(/\s+/g, ' '));
+      await p.click('#bulk-del'); await p.click('#confirm-ok');
+      await p.waitForSelector('#bulk-done', { timeout: 30000 });
+      log(/deleted/.test(await p.textContent('#bulk-done')) && (await p.$$('#sessions-table input.sel-row:not(:disabled)')).length <= nBefore - 2,
+          'Sessions: "Delete" for several at once: ' + await p.textContent('#bulk-done'));
+    } else log(true, 'Sessions: fewer than two deletable sessions left, several-at-once not walked');
     const goneS = await fetch(WORKER + '/api/sessions/' + jobS, { headers: { Authorization: 'Bearer ' + (await loginApi('admin', 'admin-password-123')).access_token } });
     log(goneS.status === 404, 'Sessions: "Delete" (confirmed) removes the session for everyone');
     await stopBackend(); startBackend();

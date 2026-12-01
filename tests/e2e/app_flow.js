@@ -151,13 +151,14 @@ async function frameOf(p) {
   // 5. Home now shows the latest session + recent sessions
   await p.goto(BASE + '/app.html'); await p.waitForSelector('#home-latest:not([hidden])', { timeout: 15000 });
   log(await p.isHidden('#home-empty'), 'Home: empty state gone');
-  log((await p.$$('#home-sessions-table tbody tr')).length >= 2, 'Home: recent sessions table lists the sessions');
-  const homeCols = await p.$$eval('#home-sessions-table th', ths => ths.map(t => t.textContent.trim()));
-  log(homeCols.join('|') === 'Session|Input|Flows|GPU|More efficient|Status|Actions', 'Home table columns: ' + homeCols.join(', '));
-  log((await p.$$eval('#home-sessions-table .status', ss => ss.map(s => s.textContent))).every(s => s === 'Demo'), 'status chips: Demo (mock runs)');
-  log((await p.$$('#home-latest .hbar')).length >= 2, 'Home: head-to-head bars for the latest session');
+  log((await p.$$('#home-sessions-list .home-item')).length >= 2, 'Home: the recent list shows the sessions');
+  log(/^(Welcome back|Good (morning|afternoon|evening))/.test(await p.textContent('#h-home')) && (await p.textContent('#home-status')).trim().length > 10,
+      'Home: a greeting and one status line: ' + await p.textContent('#h-home') + ' | ' + await p.textContent('#home-status'));
+  log((await p.$$eval('#home-sessions-list .status', ss => ss.map(s => s.textContent))).every(s => s === 'Demo'), 'status chips: Demo (mock runs)');
+  log((await p.$$('#home-latest-table tbody tr')).length >= 1 && /fastest|per flow/.test(await p.textContent('#home-headline')) && await p.isHidden('#home-tiles'),
+      'Home: the latest result in one sentence with time, memory and cost per model; no totals from demo runs: ' + await p.textContent('#home-headline'));
   await p.screenshot({ path: S + '/04-home.png', fullPage: true });
-  await p.click('#home-sessions-table a[data-open="' + job1 + '"]');
+  await p.click('#home-sessions-list a[data-open="' + job1 + '"]');
   await p.waitForSelector('#session-body:not([hidden])');
 
   // 6. session sections (CSV, 2 models)

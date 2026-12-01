@@ -428,11 +428,22 @@ function matrixCard(rows, id, title, keys) {
 // redraws it for another run of the group; hand-offs also get one lane per run on top.
 var RUNCARDS = [["agents-handoffs", function (r) { return handoffCard(r); }], ["agents-composition", function (r) { return compositionCard(r); }],
                 ["agents-budget", function (r) { return budgetCard(r); }], ["agents-by-class", function (r) { return classAgentCard(r); }],
-                ["gpu-timeline", function (r) { GPU_RES = null; return gpuTimelineCard(r); }]];
+                ["gpu-timeline", function (r) { GPU_RES = null; return gpuTimelineCard(r); }],
+                ["stats-depth", function (r) { return latencyCard(r); }], ["stats-trend", function (r) { return trendCard(r); }],
+                ["drivers-card", function (r) { return driversCard(r); }], ["scaling-card", function (r) { return scalingCard(r); }],
+                ["svc-memory-card", function (r) { return memoryCard(r); }], ["stats-effects-card", function (r) { return effectsCard(r); }],
+                ["svc-samplesize", function (r) { return sampleSizeCard(r); }], ["agents-remove", function (r) { return removeAgentCard(r); }],
+                ["agents-timeline-card", fromAgentsTab("agents-timeline-card")],
+                ["agents-model-0", fromAgentsTab("agents-model-0")], ["agents-model-1", fromAgentsTab("agents-model-1")],
+                ["agents-model-2", fromAgentsTab("agents-model-2")], ["agents-model-3", fromAgentsTab("agents-model-3")]];
+function fromAgentsTab(id) {             // one card of Agent Analysis, drawn for another run
+  return function (r) { var d = document.createElement("div"); d.innerHTML = agentsTab(r); var c = d.querySelector("#" + id); return c ? c.outerHTML : ""; };
+}
 var PICKRUNS = { runs: [], of: {} };
 function addRunPick(id) {                 // the picker under a detail card's heading (also after the card redraws itself)
   var el = $(id), runs = PICKRUNS.runs, h2 = el && el.querySelector("h2");
-  if (!h2 || runs.length < 2 || el.querySelector(".run-pick")) return;
+  if (!h2 || runs.length < 2) return;
+  var old = el.querySelector(".run-pick"); if (old) old.remove();
   var pick = runs.indexOf(PICK[id]) >= 0 ? PICK[id] : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0];
   h2.insertAdjacentHTML("afterend", (id === "agents-handoffs" ? handoffLanes(selRows(RUNSEL.rows)) : "") + '<div class="run-pick" role="group" aria-label="Run shown"><span class="small muted">Run</span>' + runs.map(function (sid) {
     var x = PICKRUNS.of[sid];
@@ -446,7 +457,7 @@ function asReport(card) {             // the same treatment reportify gives a ca
   var title = (h2.firstChild && h2.firstChild.nodeType === 3 ? h2.firstChild.nodeValue : h2.textContent).trim(), dsc = h2.nextElementSibling;
   var tip = dsc && dsc.tagName === "P" && dsc.classList.contains("muted") && !dsc.querySelector("a, input, button, select") ? dsc.textContent.replace(/\s+/g, " ").trim() : "";
   if (tip) dsc.remove();
-  h2.textContent = typeof sectionQ === "function" ? sectionQ(title, {}) : title;
+  h2.textContent = card.classList.contains("agents-model") ? nick(title) + ": where does the time go?" : typeof sectionQ === "function" ? sectionQ(title, {}) : title;
   if (tip) h2.insertAdjacentHTML("beforeend", infoI(tip));
   card.classList.add("rsec");
 }
@@ -474,19 +485,46 @@ function drawRunCards(rows) {
     var id = c[0];
     if (!$(id)) return;
     var pick = runs.indexOf(PICK[id]) >= 0 ? PICK[id] : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0], r = resOf[pick];
+    if (typeof setAgentSlots === "function") setAgentSlots(r.res);
     var html = c[1](r.res);
+    if (typeof setAgentSlots === "function") setAgentSlots(SESSION.res);
     if (!html) { $(id).innerHTML = '<h2>' + esc($(id).querySelector("h2") ? $(id).querySelector("h2").textContent : "") + '</h2><p class="muted small">Not measured in this run.</p>'; }
     else { $(id).outerHTML = html; asReport($(id)); }
     PICKRUNS = { runs: runs, of: resOf };
     addRunPick(id);
-    if (id === "gpu-timeline" && typeof wireLineCharts === "function") wireLineCharts();
+    if (id === "agents-timeline-card" && typeof wireAgents === "function") wireAgents(r.res);
     addExports($(id).parentNode);
   });
+  if (typeof wireLineCharts === "function") wireLineCharts();
+  // the flow explorer: the picked run's flows; the embedded analysis views: the picked run's page
+  PICKRUNS = { runs: runs, of: resOf };
+  if ($("flows-card")) { addRunPick("flows-card"); var fp = runs.indexOf(PICK["flows-card"]) >= 0 ? PICK["flows-card"] : SESSION.id; if (typeof loadFlows === "function" && FLOWS.id && FLOWS.id !== fp) loadFlows(fp); }
+  drawEmbedPick();
+}
+function drawEmbedPick() {
+  var host = $("embed-host");
+  if (!host) return;
+  var box = $("embed-pick");
+  if (!box) { host.insertAdjacentHTML("beforebegin", '<div id="embed-pick" class="card flat" hidden><h2>Views from the analysis page</h2></div>'); box = $("embed-pick"); }
+  var runs = PICKRUNS.runs || [];
+  box.hidden = host.hidden || runs.length < 2;
+  if (box.hidden) return;
+  addRunPick("embed-pick");
+}
+function switchEmbed(sid) {
+  var f = $("analysis-frame");
+  if (!f || typeof analysisSrc !== "function" || f.getAttribute("data-session") === sid) return;
+  EMBED.loaded = false;
+  f.setAttribute("data-session", sid);
+  f.src = analysisSrc(sid, EMBED.parts);
 }
 document.addEventListener("click", function (ev) {
   var t = ev.target.closest && ev.target.closest("[data-pick-card]");
   if (!t || !RUNSEL.rows) return;
-  PICK[t.getAttribute("data-pick-card")] = t.getAttribute("data-pick-run");
+  var card = t.getAttribute("data-pick-card"), sid = t.getAttribute("data-pick-run");
+  PICK[card] = sid;
+  if (card === "embed-pick") { switchEmbed(sid); addRunPick("embed-pick"); return; }
+  if (card === "flows-card") { addRunPick("flows-card"); loadFlows(sid); return; }
   drawRunCards(selRows(RUNSEL.rows));
 });
 // draw every card that compares the runs, with the run bar's selection

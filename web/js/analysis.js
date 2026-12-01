@@ -479,7 +479,8 @@ function embedOrigin() { return CP || !API ? location.origin : new URL(API, loca
 function resetEmbed() { EMBED = { parts: null, loaded: false }; $("embed-host").innerHTML = ""; $("embed-host").hidden = true; }
 function showEmbed(parts, tab) {
   var host = $("embed-host");
-  if (!parts) { host.hidden = true; return; }
+  if (!parts) { host.hidden = true; if ($("embed-pick")) $("embed-pick").hidden = true; return; }
+  if (typeof drawEmbedPick === "function") setTimeout(drawEmbedPick, 0);
   EMBED.parts = parts;
   host.hidden = false;
   var f = $("analysis-frame");
@@ -532,7 +533,7 @@ function agentsTab(res) {
   var h = [];
   ag.per_model.forEach(function (m, mi) {
     var o = m.overhead || {};
-    h.push('<div class="card agents-model"><h2>' + esc(m.model) + extraTag(m.model) + '</h2><div class="table-wrap"><table class="agents-table" id="agents-table-' + mi + '"><thead><tr><th>Agent</th><th class="num">Latency</th><th>Share of flow time</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Token share</th><th class="num">Working VRAM<br><span class="small">(excludes model weights)</span></th><th>Failures</th></tr></thead><tbody>' +
+    h.push('<div class="card agents-model" id="agents-model-' + mi + '"><h2>' + esc(m.model) + extraTag(m.model) + '</h2><div class="table-wrap"><table class="agents-table" id="agents-table-' + mi + '"><thead><tr><th>Agent</th><th class="num">Latency</th><th>Share of flow time</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Token share</th><th class="num">Working VRAM<br><span class="small">(excludes model weights)</span></th><th>Failures</th></tr></thead><tbody>' +
       m.agents.map(function (a) {
         var f = a.failures || {}, fl = [];
         fl.push(f.empty_output + " empty");

@@ -305,7 +305,7 @@ function showSessionTab(tab) {
   var panel = $("spanel-" + t.tab);
   panel.querySelectorAll("[data-pane]").forEach(function (pn) { pn.hidden = pn.getAttribute("data-pane") !== (t.sub || "main"); });
   showEmbed(key === "performance/statistics" && oneModel(SESSION.res) ? null : EMBED_PARTS[key] || null, t.tab);
-  if (t.tab === "agents") loadFlows();
+  if (t.tab === "agents") loadFlows(typeof PICKRUNS !== "undefined" && PICKRUNS.runs.indexOf(PICK["flows-card"]) >= 0 ? PICK["flows-card"] : null);
   if (t.tab === "variants" && typeof renderVariants === "function") renderVariants(SESSION.res);
   tocSpy(t.tab);
   var want = (parseHash().q || {}).sec;                    // a link to a section: open it there
@@ -719,7 +719,8 @@ function renderSession(res, job) {
   $("h-session").title = (res.per_model || []).map(function (m) { return m.model; }).join(" vs ");   // the full names on hover
   document.title = $("h-session").textContent + " | AgentMeter";
   $("stab-variants").hidden = !s.experiment;
-  if ($("run-bar")) $("run-bar").hidden = true;          // shown again by renderAcross for a run of a group                        // the comparison of an experiment's runs
+  if ($("run-bar")) $("run-bar").hidden = true;
+  if (typeof PICKRUNS !== "undefined") { PICKRUNS = { runs: [], of: {} }; PICK = {}; }      // run pickers belong to one group          // shown again by renderAcross for a run of a group                        // the comparison of an experiment's runs
   $("session-chips").innerHTML = '<span class="chip ' + (real ? "ok" : "warn") + '">' + (real ? "GPU: " + esc(env.gpu_name || "unknown") : "Demo (no GPU)") + '</span>' +
     '<span class="chip">' + fmtNum(s.n_flows) + ' flows</span><span class="chip">' + esc((s.source_type || "").toUpperCase()) + '</span>' +
     '<span class="chip">' + (s.accuracy_available ? "labelled" : "no reference labels") + '</span>' +
@@ -2231,13 +2232,14 @@ function inspectCard(card, btn) {
 }
 // ---- Agent Analysis: flow explorer (flows_<run>.json; loaded when the tab opens) ----
 var FLOWS = { id: null, data: null, filter: "all", q: "", page: 0, open: null };
-function loadFlows() {
-  var id = SESSION.id, job = SESSION.job || {};
+function loadFlows(runId) {
+  var id = runId || SESSION.id, job = SESSION.job || {}, own = id === SESSION.id;
   if (!$("flows-card") || FLOWS.id === id) return;
   FLOWS = { id: id, data: null, filter: "all", q: "", page: 0, open: null };
-  var path = CP && job.stored ? "/api/sessions/" + enc(id) + "/files/flows.json" : "/api/jobs/" + enc(id) + "/flows";
+  var path = CP && (job.stored || !own) ? "/api/sessions/" + enc(id) + "/files/flows.json" : "/api/jobs/" + enc(id) + "/flows";
+  if (!own && $("flows-status")) { $("flows-status").textContent = "Loading the flows…"; $("flows-body").innerHTML = ""; }
   api(path).then(function (r) {
-    if (SESSION.id !== id || !$("flows-status")) return;
+    if (FLOWS.id !== id || !$("flows-status")) return;
     if (!r.ok) { $("flows-status").textContent = r.status === 404 ? "This session has no per-flow record, because it was run before the flow explorer existed." : "Could not load the flows: " + ((r.data || {}).error || "error"); return; }
     FLOWS.data = r.data; drawFlows();
   });

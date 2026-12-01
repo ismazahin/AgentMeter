@@ -103,8 +103,20 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForSelector('#gpu-timeline [data-pick-run]', { timeout: 30000 });
     log((await p.$$('#cost-runs-table tbody tr')).length === 6 && (await p.$$('#proj-table tbody tr')).length === 6 && (await p.$$('#gpu-timeline [data-pick-run]')).length === 6,
         'Cost & Energy: a row per run in the cost table and the volume projection, a run picker on the GPU timeline');
+    // Performance and Agent Analysis detail cards: a run picker in each; the embedded views and the flows follow the pick
+    await p.goto(BASE + '/app.html#/session/' + sid + '/performance/latency');
+    await p.waitForSelector('#stats-depth [data-pick-run]', { timeout: 30000 });
+    await p.waitForSelector('#embed-pick:not([hidden]) [data-pick-run]', { timeout: 30000 });
+    log((await p.$$('#stats-trend [data-pick-run]')).length === 6, 'Performance › Latency: run pickers on the distribution, the trend and the embedded views');
+    await p.goto(BASE + '/app.html#/session/' + sid + '/agents');
+    await p.waitForSelector('#agents-model-0 [data-pick-run]', { timeout: 30000 });
+    const tenA = await p.$$eval('#agents-model-0 [data-pick-run]', bs => (bs.find(b => /10 agents/.test(b.textContent)) || {}).dataset.pickRun);
+    await p.click('#agents-model-0 [data-pick-run="' + tenA + '"]');
+    await p.waitForFunction(() => document.querySelectorAll('#agents-model-0 .agents-table tbody tr').length === 10);
+    log(/where does the time go/.test(await p.textContent('#agents-model-0 h2')) && !!(await p.$('#agents-timeline-card [data-pick-run]')) && !!(await p.$('#flows-card [data-pick-run]')),
+        'Agent Analysis: the per-agent table redraws for the 10-agent run; pickers on the flow timeline and the flow explorer');
     for (const t of ['performance', 'reliability']) {
-      await p.goto(BASE + '/app.html#/session/' + sid + '/' + t);
+      await p.goto(BASE + '/app.html#/session/' + sid + '/' + (t === 'performance' ? 'performance/comparison' : t));
       await p.waitForSelector('#across-' + t + ' .ac-row', { timeout: 30000 });
       log((await p.$$('#across-' + t + ' .ac-row')).length === 6, t + ': across the 6 runs');
     }

@@ -27,9 +27,9 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
 
   if (PHASE === 'offline') {
     // GPU offline = viewing mode: the menu and the pages stay, a banner explains, runs wait
-    await p.goto(FRONT_APP); await p.waitForSelector('#svc-gpu-off:not([hidden])', { timeout: 15000 });
+    await p.goto(FRONT_APP); await p.waitForFunction(() => /offline/i.test(document.getElementById('svc-backend-badge').textContent), null, { timeout: 15000 });
     log(/GPU offline/.test(await p.textContent('#svc-backend-badge')), 'badge says GPU offline');
-    log(/viewing mode/.test(await p.textContent('#svc-gpu-off')), 'clear offline banner: viewing mode');
+    log(!(await p.$('#svc-gpu-off')), 'no offline banner: the sidebar badge says it');
     log(await p.isVisible('.mainnav') && await p.isVisible('#view-home') && await p.isHidden('#view-offline'), 'the menu and Home stay while offline');
     await p.goto(FRONT_APP + '#/sessions'); await p.waitForSelector('#view-sessions:not([hidden])');
     log(true, 'Sessions opens while offline');

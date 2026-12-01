@@ -34,7 +34,7 @@ function health(timeoutMs) {
 function goOffline() {
   var was = ONLINE;
   ONLINE = false; HEALTH = null; badge(null);
-  $("svc-gpu-off").hidden = false; $("svc-demo").hidden = true; $("view-offline").hidden = true;
+  $("svc-demo").hidden = true; $("view-offline").hidden = true;
   document.documentElement.classList.remove("boot-login");
   clearTimeout(offlineTimer);
   offlineTimer = setTimeout(CP ? checkControlPlaneBackend : checkBackend, 30000);   // comes back by itself when the GPU is rented
@@ -50,13 +50,12 @@ function goOffline() {
   if (was || !SHOWN) { SHOWN = true; route(); }
 }
 var SHOWN = false, OFF_DRAWN = false;
-$("svc-gpu-retry").addEventListener("click", function () { this.disabled = true; var b = this; (CP ? checkControlPlaneBackend() : checkBackend()).then(function () { b.disabled = false; }); });
 function gpuOffline() { if (CP) { API = ""; goOffline(); } }
 function goOnline(h) {
   var first = !ONLINE;
   ONLINE = true; HEALTH = h; badge(h); runModeLine(); apiVersionCheck(h);
   OFF_DRAWN = false;
-  $("view-offline").hidden = true; $("svc-gpu-off").hidden = true; SHOWN = true;
+  $("view-offline").hidden = true; SHOWN = true;
   if (CP) { clearTimeout(offlineTimer); offlineTimer = setTimeout(checkControlPlaneBackend, 30000); }
   if (!first) return Promise.resolve();
   return api("/api/service/config").then(function (r) {

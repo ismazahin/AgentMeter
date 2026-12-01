@@ -357,7 +357,7 @@ async function noHScroll(p) { return p.evaluate(() => document.documentElement.s
     log(true, 'GPU off: Compare and Leaderboard work');
     await p.goto(APP + '/app.html#/gpu'); await p.waitForSelector('#gq-state');
     log(/GPU offline/.test(await p.textContent('#gq-state')), 'GPU off: GPU & Queue says the GPU server is offline');
-    log(await p.isVisible('.mainnav') && await p.isVisible('#svc-gpu-off') && /viewing/.test(await p.textContent('#svc-backend-badge')), 'GPU off: viewing mode — the menu stays, a banner says so');
+    log(await p.isVisible('.mainnav') && !(await p.$('#svc-gpu-off')) && /viewing/.test(await p.textContent('#svc-backend-badge')), 'GPU off: viewing mode — the menu stays, the sidebar says so (no banner)');
     await p.goto(APP + '/app.html#/new'); await p.waitForSelector('#wiz-offline:not([hidden])');
     log(/GPU server must be running/.test(await p.textContent('#wiz-offline')) && await p.isVisible('#wiz-steps'), 'GPU off: New benchmark opens and says runs (demo too) need the GPU server');
     await p.goto(APP + '/app.html#/new'); await p.waitForSelector('#wiz-offline:not([hidden])');

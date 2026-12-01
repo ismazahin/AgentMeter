@@ -141,7 +141,7 @@ function homeNext(all) {
     var up = r && r.ok ? (r.data.uploads || []).filter(function (x) { return x.status !== "uploading"; }).slice(0, 3) : [];
     draw(up.map(function (x) {
       var left = x.created_at ? Math.max(0, (r.data.expire_days || 7) - Math.floor((Date.now() - Date.parse(x.created_at)) / 86400000)) : null;
-      return '<a href="#/new/prep/' + enc(x.job_id) + '"><span>' + esc((x.status === "done" ? "Ready for models: " : "Upload preparing: ") + (typeof anName === "function" ? anName(x) : x.job_id)) + '</span><span>' +
+      return '<a href="#/new/prep/' + enc(x.job_id) + '"><span>' + esc((x.status === "done" ? "Ready for models: " : "Upload preparing: ") + (typeof anName === "function" ? anName(x) : x.job_id) + (x.max_flows ? ", " + fmtNum(x.max_flows) + " alerts" : "") + (x.created_at ? ", uploaded " + String(x.created_at).slice(0, 16).replace("T", " ") : "")) + '</span><span>' +
         (left != null ? left + " day" + (left === 1 ? "" : "s") + " left" : "Open") + '</span></a>';
     }));
   });

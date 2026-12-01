@@ -17,7 +17,7 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.goto(APP + '/app.html'); await p.waitForSelector('#login-form:not([hidden])');
     await p.fill('#login-user', 'admin'); await p.fill('#login-pass', 'admin-password-123');
     await p.click('#login-go');
-    await p.waitForSelector('#svc-gpu-off:not([hidden])', { timeout: 30000 });
+    await p.waitForFunction(() => /offline/i.test(document.getElementById('svc-backend-badge').textContent), null, { timeout: 30000 });
     await p.goto(APP + '/app.html#/new?src=url');
     await p.waitForSelector('#src-url:not([hidden])');
     await p.fill('#svc-url', 'https://example.org/half-typed.csv');

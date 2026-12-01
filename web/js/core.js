@@ -393,7 +393,6 @@ function show(view) {
   VIEWS.forEach(function (v) { $("view-" + v).hidden = v !== view; });
   $("view-offline").hidden = true;
   document.querySelector(".mainnav").hidden = view === "login";
-  if (view === "login") $("svc-gpu-off").hidden = true;
   $("side-account").hidden = view === "login";
   var nav = view === "session" ? "sessions" : view === "trends" ? "leaderboard" : view;
   document.querySelectorAll("[data-nav]").forEach(function (a) {

@@ -109,7 +109,7 @@ var LB_MEASURES = [["efficiency", "SAW score"], ["latency", "Latency"], ["vram",
 var LB = { tab: "setup", data: null, info: {} };
 var LB_TABS = ["setup", "overall"];
 var LBF = (function () {
-  var d = { owner: "", gpu: "", set: "", input: "", demo: false, sort: "efficiency", setup: "", model: "", size: "4bit", agents: "4" };
+  var d = { owner: "", gpu: "", set: "", input: "", demo: false, sort: "efficiency", setup: "", model: "", size: "4bit", agents: "4", kind: "models", sg: "", sgm: "latency_s" };
   try { var k = JSON.parse(localStorage.getItem("agentmeter.lbf") || "{}"); Object.keys(d).forEach(function (x) { if (k[x] != null) d[x] = k[x]; }); } catch (e) { /* defaults */ }
   return d;
 })();
@@ -194,7 +194,7 @@ function lbBar(owners) {
   var people = gPeople(sids).length, any = LBF.owner || LBF.gpu || LBF.set || LBF.input;
   var count = !seesAll() && CP ? "Your sessions only, " + sids.length + " session" + (sids.length === 1 ? "" : "s")
     : shown.length + " setup" + (shown.length === 1 ? "" : "s") + ", " + sids.length + " session" + (sids.length === 1 ? "" : "s") + (showOwners() && people ? " from " + people + (people === 1 ? " person" : " people") : "");
-  $("lb-fbar").innerHTML = (seesAll() ? fpill("lb-owner", "Sessions", ownerOpts(owners), LBF.owner, "") : "") +
+  $("lb-fbar").innerHTML = (LB.tab === "setup" ? lbKind() : "") + (seesAll() ? fpill("lb-owner", "Sessions", ownerOpts(owners), LBF.owner, "") : "") +
     (uniq(function (g) { return g.gpu; }).length > 1 || LBF.gpu ? fpill("lb-gpu", "GPU", opts(uniq(function (g) { return g.gpu; })), LBF.gpu, "") : "") +
     fpill("lb-set", "Data set", opts(uniq(gName)), LBF.set, "") +
     fpill("lb-input", "Input", opts(uniq(function (g) { return g.input_type; })), LBF.input, "") +
@@ -213,6 +213,7 @@ function lbBar(owners) {
   });
 }
 function loadLeaderboard() {
+  if (LB.tab === "setup" && LBF.kind === "setups") { loadSetupGroups(); return; }
   var host = LB.tab === "overall" ? $("lb-overall") : $("lb-groups");
   host.innerHTML = skel(5, true);
   $("lb-lede").textContent = CP && !seesAll() ? "Rank and compare the models you ran. Models are only ranked against others on the same flows, GPU and settings."
@@ -226,6 +227,7 @@ function loadLeaderboard() {
   });
 }
 function lbRender() {
+  if (LB.tab === "setup" && LBF.kind === "setups") { if (SG.groups) sgRender(); return; }
   if (!LB.data) return;
   lbBar(LB.owners);
   if (LB.tab === "overall") renderOverall(); else renderBySetup();
@@ -273,6 +275,145 @@ function renderBySetup() {
   });
   wirePanel(g);
 }
+// ---- By setup › Size & agents: one model's setups on the same base (INSIGHTS.setupGroups) ----
+// Fair by construction: only the setups of one Size & agents group (same alerts, GPU and settings) are
+// compared, a model against itself, at one GPU price per hour; ties share a place; a setup with fewer
+// usable answers is flagged and never named best (see docs/superpowers/specs/2026-12-01-fair-setup-comparison-design.md).
+var SG = { groups: null };
+var SG_MEASURES = [["latency_s", "Time per flow", function (v) { return fmtTime(v); }], ["total_mb", "GPU memory", function (v) { return fmtNum(v / 1024, 1) + " GB"; }],
+                   ["tokens_per_flow", "Tokens", function (v) { return fmtNum(Math.round(v)); }], ["cost_per_1k_usd", "Cost / 1,000 flows", function (v) { return "$" + fmtNum(v, v >= 0.1 ? 2 : 4); }],
+                   ["wh_per_flow", "Energy / flow", function (v) { return fmtNum(v, v >= 1 ? 2 : 3) + " Wh"; }]];
+var SG_SIZES = ["4bit", "8bit", "16bit"];
+function sgMeasure(k) { return SG_MEASURES.filter(function (m) { return m[0] === k; })[0] || SG_MEASURES[0]; }
+function sgLabel(c) { return LB_SIZE[c.precision] + ", " + c.agents + " agent" + (c.agents === 1 ? "" : "s"); }
+function sgKeys(g) {
+  var ks = [];
+  g.cells.forEach(function (c) { var k = c.precision + "/" + c.agents; if (ks.indexOf(k) < 0) ks.push(k); });
+  return ks.sort(function (a, b) { var x = a.split("/"), y = b.split("/"); return SG_SIZES.indexOf(x[0]) - SG_SIZES.indexOf(y[0]) || x[1] - y[1]; });
+}
+function sgSw(g, c) { return '<i class="sw" style="background:var(--ag-' + (sgKeys(g).indexOf(c.precision + "/" + c.agents) % 10 + 1) + ')"></i>'; }
+function lbKind() {
+  return '<span class="seg lb-kind" role="group" aria-label="Compare" id="lb-kind">' + [["models", "Models"], ["setups", "Size & agents"]].map(function (k) {
+    return '<button type="button" data-lbkind="' + k[0] + '" aria-pressed="' + String((LBF.kind || "models") === k[0]) + '">' + k[1] + '</button>'; }).join("") + '</span>';
+}
+document.addEventListener("click", function (ev) {
+  var b = ev.target.closest && ev.target.closest("[data-lbkind]");
+  if (!b || LBF.kind === b.getAttribute("data-lbkind")) return;
+  LBF.kind = b.getAttribute("data-lbkind"); lbSave(); loadLeaderboard();
+});
+function loadSetupGroups() {
+  $("lb-groups").innerHTML = skel(5, true);
+  Promise.all([allSessions(true), loadOwners()]).then(function (rs) {
+    var r = rs[0];
+    if (!r.ok) { $("lb-groups").innerHTML = '<div class="notice error">' + esc((r.data || {}).error || "Could not load the sessions.") + '</div>'; return; }
+    var all = INSIGHTS.setupGroups(r.data.sessions || []), real = all.filter(function (g) { return !g.demo; });
+    SG.groups = real.length ? real : all;          // demo groups only when nothing real was run (as the ranking)
+    LB.owners = rs[1];
+    sgRender();
+  });
+}
+function sgShown() {
+  return (SG.groups || []).filter(function (g) {
+    return (!LBF.owner || (LBF.owner === "me" ? isMe(g.owner) : g.owner === LBF.owner)) && (!LBF.gpu || g.gpu === LBF.gpu) &&
+      (!LBF.set || g.name === LBF.set) && (!LBF.input || g.input_type === LBF.input);
+  });
+}
+function sgBar() {
+  var gs = SG.groups || [], uniq = function (f) { var o = []; gs.forEach(function (g) { var v = f(g); if (v && o.indexOf(v) < 0) o.push(v); }); return o.sort(); };
+  var opts = function (vals) { return [["", "All"]].concat(vals.map(function (v) { return [v, v]; })); };
+  var shown = sgShown(), n = shown.reduce(function (t, g) { return t + g.sessions.length; }, 0), any = LBF.owner || LBF.gpu || LBF.set || LBF.input;
+  $("lb-fbar").innerHTML = lbKind() + (seesAll() ? fpill("lb-owner", "Sessions", ownerOpts(LB.owners), LBF.owner, "") : "") +
+    (uniq(function (g) { return g.gpu; }).length > 1 || LBF.gpu ? fpill("lb-gpu", "GPU", opts(uniq(function (g) { return g.gpu; })), LBF.gpu, "") : "") +
+    fpill("lb-set", "Data set", opts(uniq(function (g) { return g.name; })), LBF.set, "") +
+    fpill("lb-input", "Input", opts(uniq(function (g) { return g.input_type; })), LBF.input, "") +
+    (any ? '<button type="button" class="fclear" id="lb-clear">Clear filters</button>' : "") +
+    '<span class="fcount" id="lb-count">' + esc(shown.length + " comparison" + (shown.length === 1 ? "" : "s") + ", " + n + " session" + (n === 1 ? "" : "s")) + '</span>';
+  [["lb-owner", "owner"], ["lb-gpu", "gpu"], ["lb-set", "set"], ["lb-input", "input"]].forEach(function (k) {
+    var el = $(k[0]); if (el) el.addEventListener("change", function () { LBF[k[1]] = this.value; lbSave(); sgRender(); });
+  });
+  if ($("lb-clear")) $("lb-clear").addEventListener("click", function () { LBF.owner = LBF.gpu = LBF.set = LBF.input = ""; lbSave(); sgRender(); });
+}
+// the best usable setup of one model on one measure, for the list and the answer
+function sgLead(g, key, model) { return INSIGHTS.rankSetups(g, key, model).rows.filter(function (r) { return r.best; }); }
+function sgRender() {
+  sgBar();
+  var host = $("lb-groups"), gs = sgShown();
+  if (!gs.length) {
+    host.innerHTML = '<div class="card empty" id="lb-sg-none"><p>' + ((SG.groups || []).length ? "No comparison matches these filters." :
+      "No model has been run at several model sizes or numbers of agents on the same alerts yet.") + '</p>' +
+      ((SG.groups || []).length ? "" : '<p class="small muted">On New benchmark, open Compare model sizes and agents to run one file at several setups.</p><a class="btn primary" href="#/new">New benchmark</a>') + '</div>';
+    return;
+  }
+  var g = gs.filter(function (x) { return x.id === LBF.sg; })[0] || gs[0], m = sgMeasure(LBF.sgm);
+  LBF.sg = g.id;
+  host.innerHTML = '<div class="md2"><div class="slist" id="lb-sglist"><div class="slist-h"><span>Size &amp; agents</span><span>Most setups first</span></div>' +
+    gs.map(function (x) {
+      var lead = x.models.length === 1 ? sgLead(x, m[0], x.models[0]) : [];
+      return '<button type="button" class="sitem" data-sg="' + esc(x.id) + '" aria-current="' + String(x === g) + '">' +
+        '<span class="t"><span>' + esc(x.name) + '</span><span class="chip">' + x.n_setups + ' setups</span></span>' +
+        '<span class="m">' + esc(gpuShortName(x.gpu) + ", " + (x.input_type || "") + ", " + fmtNum(x.n_flows) + " alerts, " + x.models.map(nick).join(", ")) + (x.demo ? ", demo" : "") + '</span>' +
+        '<span class="lead">' + (lead.length === 1 ? '<span class="trophy" aria-hidden="true">1</span><b>' + esc(sgLabel(lead[0])) + '</b> ' + esc(m[2](lead[0][m[0]]))
+          : lead.length > 1 ? '<span class="trophy tie" aria-hidden="true">=</span><b>Tie</b> ' + esc(lead.map(sgLabel).join(", ")) : esc(x.models.length > 1 ? x.models.length + " models" : "")) +
+        (showOwners() && x.owner ? avatars([x.owner]) : "") + '</span></button>';
+    }).join("") + '</div><div class="lpanel card" id="lb-sgpanel">' + sgPanel(g) + '</div></div>';
+  host.querySelectorAll("[data-sg]").forEach(function (b) { b.addEventListener("click", function () { LBF.sg = b.getAttribute("data-sg"); lbSave(); sgRender(); }); });
+  host.querySelectorAll("[data-sgm]").forEach(function (b) { b.addEventListener("click", function () { LBF.sgm = b.getAttribute("data-sgm"); lbSave(); sgRender(); }); });
+  addExports($("lb-sgpanel"));
+}
+function sgAnswer(g) {
+  var t = function (model) {
+    var rk = INSIGHTS.rankSetups(g, "latency_s", model).rows.filter(function (r) { return r.place != null; });
+    var fast = rk.filter(function (r) { return r.best; }), slow = rk[rk.length - 1];
+    if (!fast.length || rk.length < 2) return "";
+    var cheap = sgLead(g, "cost_per_1k_usd", model), both = fast.length === 1 && cheap.length === 1 && cheap[0].session_id === fast[0].session_id;
+    var who = (g.models.length > 1 ? nick(model) + ": " : "") + (fast.length > 1 ? fast.map(sgLabel).join(" and ") + " are the fastest" : sgLabel(fast[0]) + " is the fastest" + (both ? " and cheapest" : ""));
+    var x = slow.latency_s / fast[0].latency_s;
+    return who + (slow.place !== fast[0].place && x >= 1.15 ? ". " + sgLabel(slow) + " takes " + fmtNum(x, 1) + " times as long." : ".");
+  };
+  return g.models.map(t).filter(Boolean).join(" ");
+}
+function sgPanel(g) {
+  var m = sgMeasure(LBF.sgm), keys = sgKeys(g), one = g.models.length === 1;
+  var same = ['✓ same ' + fmtNum(g.n_flows) + ' alerts', '✓ ' + gpuShortName(g.gpu), '✓ same settings'].concat(g.price_per_hour != null ? ['✓ $' + fmtNum(g.price_per_hour, 2) + ' per GPU hour'] : []);
+  var h = '<h2 id="lb-sg-h">' + esc(g.name) + ' · ' + esc(one ? nick(g.models[0]) : g.models.length + " models") + ' at ' + g.n_setups + ' setups</h2>' +
+    '<div class="sg-same" id="lb-sg-same">' + same.map(function (s) { return '<span class="chip ok">' + esc(s) + '</span>'; }).join("") + '<span class="chip">varies: model size, agents</span>' +
+      infoI("These runs come from one upload run at several setups, so the alerts, GPU and settings are the same and only the model size and the number of agents differ. Cost uses one GPU price per hour for every setup. Results within 10% on time, cost and energy, or 5% on tokens and memory, share a place.") + '</div>' +
+    '<p class="sg-answer" id="lb-sg-answer">' + esc(sgAnswer(g)) + '</p>' +
+    '<div class="seg" role="group" aria-label="Rank by" id="lb-sgm">' + SG_MEASURES.map(function (x) { return '<button type="button" data-sgm="' + x[0] + '" aria-pressed="' + String(x[0] === m[0]) + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>';
+  if (one) {
+    var rk = INSIGHTS.rankSetups(g, m[0], g.models[0]), max = Math.max.apply(null, rk.rows.map(function (r) { return r[m[0]] || 0; }).concat([1e-9]));
+    h += '<div class="table-wrap"><table class="lb-table rk" id="lb-sg-table"><thead><tr><th class="num">Place</th><th>Setup</th><th><span class="sr-only">Bar</span></th><th class="num">' + esc(m[1]) + ' (lower is better)</th>' +
+      '<th class="num">Usable answers</th><th class="num">Label match</th><th><span class="sr-only">Session</span></th></tr></thead><tbody>' +
+      rk.rows.map(function (r) {
+        var lab = r.accuracy == null ? "—" : r.n_flows ? Math.round(r.accuracy * r.n_flows) + " of " + fmtNum(r.n_flows) : fmtPct(r.accuracy);
+        return '<tr class="' + (r.best ? "first" : "") + '"><td class="rn">' + (r.place == null ? '<span class="muted small">—</span>' : (r.tied ? "=" : "") + r.place) + '</td>' +
+          '<td class="nm">' + sgSw(g, r) + esc(sgLabel(r)) + (r.standard ? ' <span class="chip std">standard</span>' : "") + (r.low_usable ? ' <span class="chip warn">fewer usable answers</span>' : "") + '</td>' +
+          '<td class="bar-c" aria-hidden="true"><div class="rbar"><b style="width:' + (r[m[0]] == null ? 0 : Math.max(3, 100 * r[m[0]] / max)).toFixed(1) + '%"></b></div></td>' +
+          '<td class="v">' + (r[m[0]] == null ? '<span class="muted">not measured</span>' : esc(m[2](r[m[0]]))) + '</td>' +
+          '<td class="num">' + (r.valid_rate == null ? "—" : fmtPct(r.valid_rate)) + '</td><td class="num muted">' + esc(lab) + '</td>' +
+          '<td><a class="btn small-btn" href="#/session/' + enc(r.session_id) + '/overview">Open</a></td></tr>';
+      }).join("") + '</tbody></table></div>';
+  } else {
+    h += '<div class="table-wrap"><table class="mx" id="lb-sg-matrix"><thead><tr><th>' + esc(m[1]) + '</th>' + keys.map(function (k) {
+        var c = g.cells.filter(function (x) { return x.precision + "/" + x.agents === k; })[0]; return '<th>' + sgSw(g, c) + esc(sgLabel(c)) + '</th>'; }).join("") + '</tr></thead><tbody>' +
+      g.models.map(function (md) {
+        var rows = INSIGHTS.rankSetups(g, m[0], md).rows;
+        return '<tr><th scope="row">' + esc(nick(md)) + '</th>' + keys.map(function (k) {
+          var r = rows.filter(function (x) { return x.precision + "/" + x.agents === k; })[0];
+          if (!r) return '<td class="mx-na">not run</td>';
+          return '<td class="' + (r.best ? "mx-best" : "") + '">' + (r[m[0]] == null ? "—" : esc(m[2](r[m[0]]))) + (r.low_usable ? ' <span class="chip warn" title="Fewer usable answers than the other setups">!</span>' : "") + '</td>';
+        }).join("") + '</tr>';
+      }).join("") + '</tbody></table></div><p class="small muted">Each model is compared with itself: its best setup is outlined. A setup a model did not run is not counted.</p>';
+  }
+  var notes = [];
+  if ((g.n_flows || 0) < INSIGHTS.SMALL_N) notes.push(fmtNum(g.n_flows) + " alerts is too few to be sure about close results. Label match is shown for reference and not ranked.");
+  if (g.cells.some(function (c) { return INSIGHTS.rankSetups(g, m[0], c.model).rows.some(function (r) { return r.low_usable; }); }))
+    notes.push("A setup with fewer usable answers than the others (more than 5 points below the best) is not named best.");
+  if (g.left_out.length) notes.push(g.left_out.length + " run" + (g.left_out.length === 1 ? " of this group is" : "s of this group are") + " left out: the GPU, data or number of alerts differs.");
+  return h + notes.map(function (n) { return '<p class="notice warn small sg-note">' + esc(n) + '</p>'; }).join("") +
+    '<div class="actions" style="margin-top:14px"><a class="btn" href="#/session/' + enc(g.sessions[0]) + '/variants">Open the group page</a></div>';
+}
+function gpuShortName(n) { return String(n || "GPU").replace(/^NVIDIA\s+(GeForce\s+)?/i, ""); }
 function lbHiddenNote() {
   var n = lbHidden();
   return n ? '<p class="small muted lb-hidden" id="lb-hidden">' + n + ' setup' + (n === 1 ? " is" : "s are") + ' at another model size or number of agents. Choose them under Model size and Agents.</p>' : "";

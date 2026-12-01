@@ -2,7 +2,7 @@
 // GPU time, GPUs needed, usable answers, cost and energy per day, from its latest real benchmark on a GPU
 // (INSIGHTS.projectCost). Reads the stored sessions only: no GPU needed. One of the app's scripts (web/app.html).
 "use strict";
-var PLAN = { sessions: null, alerts: null };
+var PLAN = { sessions: null, alerts: null, groups: [] };
 var PL_TIGHT = 0.8;                         // busier than this, a busy hour or a slow alert has no room left
 var PL_PICKS = [1000, 10000, 50000];
 var PL_USABLE = 0.9;                        // fewer usable answers than this, and the model is flagged as often unusable
@@ -21,6 +21,14 @@ function loadPlanner(q) {
       list.map(function (g) { return '<option value="' + esc(g) + '">' + esc(plGpuName(g)) + '</option>'; }).join("");
     if (cur && gpus[cur]) sel.value = cur;
     $("pl-gpu-field").hidden = list.length < 2;      // one GPU measured: nothing to choose (the table names it)
+    // a Size & agents group: its setups on the same alerts, at one price per hour (fair comparison)
+    var all = INSIGHTS.setupGroups(PLAN.sessions), real = all.filter(function (g) { return !g.demo; });
+    PLAN.groups = real.length ? real : all;
+    var from = $("pl-from"), was = from.value || (q && q.from) || "";
+    from.innerHTML = '<option value="">Each model\'s standard run (4-bit, 4 agents)</option>' + PLAN.groups.map(function (g) {
+      return '<option value="' + esc(g.id) + '">Size &amp; agents: ' + esc(g.name + ", " + fmtNum(g.n_flows) + " alerts (" + g.n_setups + " setups" + (g.demo ? ", demo" : "") + ")") + '</option>'; }).join("");
+    from.value = PLAN.groups.some(function (g) { return g.id === was; }) ? was : "";
+    $("pl-from-field").hidden = !PLAN.groups.length;
     renderPlanner();
   });
   // the alerts of the latest traffic analysis (control plane): one click fills the volume with them
@@ -41,6 +49,10 @@ function renderPlanner() {
   if (!PLAN.sessions) return;
   var n = plFlows(), gpu = $("pl-gpu").value || null;
   plPicks();
+  var grp = PLAN.groups.filter(function (g) { return g.id === $("pl-from").value; })[0];
+  $("pl-price-field").hidden = !grp;
+  $("pl-gpu-field").hidden = !!grp || $("pl-gpu").options.length < 2;
+  if (grp) { planGroup(grp, n); return; }
   var rows = INSIGHTS.projectCost(PLAN.sessions, { flows: n, gpu: gpu });
   if (!rows.length) {
     $("pl-body").innerHTML = '<p class="muted" id="pl-none" style="margin:0">No model has been benchmarked on a GPU yet, so there is nothing to plan from. ' +
@@ -76,6 +88,49 @@ function renderPlanner() {
       infoI("Cost uses the GPU price per hour your benchmark paid, recorded on a rented GPU or read from pricing.gpu_usd_per_hour in the configuration. Energy needs power readings from a real GPU. Not recorded means the benchmark had neither.") + '</p>';
   addExports($("pl-body").parentNode.parentNode);
 }
+// one Size & agents group: a row per model and setup, all measured on the same alerts, at one price per hour
+function planGroup(g, n) {
+  var pin = $("pl-price");
+  if (pin.getAttribute("data-g") !== g.id) { pin.setAttribute("data-g", g.id); pin.value = g.price_per_hour == null ? "" : fmtNum(g.price_per_hour, 2).replace(/,/g, ""); }
+  var price = pin.value === "" ? null : Math.max(0, +pin.value);
+  var rows = INSIGHTS.projectSetups(g, { flows: n, price: price }), many = g.models.length > 1;
+  var lab = function (x) { return LB_SIZE[x.precision] + ", " + x.agents + " agent" + (x.agents === 1 ? "" : "s"); };
+  var keys = rows.map(function (x) { return x.precision + "/" + x.agents; }).filter(function (k, i, a) { return a.indexOf(k) === i; })
+    .sort(function (a, b) { var x = a.split("/"), y = b.split("/"); return ["4bit", "8bit", "16bit"].indexOf(x[0]) - ["4bit", "8bit", "16bit"].indexOf(y[0]) || x[1] - y[1]; });
+  var sw = function (x) { return '<i class="sw" style="background:var(--ag-' + (keys.indexOf(x.precision + "/" + x.agents) % 10 + 1) + ')"></i>'; };
+  var cheap = rows.filter(function (x) { return x.cheapest; }), gpusC = cheap.length ? cheap[0].gpus_all_day : null;
+  var dear = rows.filter(function (x) { return x.day_usd != null && !x.low_usable; }).sort(function (a, b) { return b.day_usd - a.day_usd; })[0];
+  var same = rows.filter(function (x) { return x.all_cheapest; })[0];
+  var answer = same && same.day_usd != null ? "Every setup costs the same per day: " + same.gpus_all_day + " GPU" + (same.gpus_all_day === 1 ? "" : "s") + ", $" + fmtNum(same.day_usd, 2) + ". The GPU time per day shows which leaves the GPU more free time." :
+    !cheap.length ? "" : (cheap.length > 1 ? cheap.map(function (x) { return (many ? nick(x.model) + " " : "") + lab(x); }).join(" and ") + " fit on " : (many ? nick(cheap[0].model) + " " : "") + lab(cheap[0]) + " fits on ") +
+    gpusC + " GPU" + (gpusC === 1 ? "" : "s") + " at $" + fmtNum(cheap[0].day_usd, 2) + " a day." +
+    (dear && dear.day_usd > cheap[0].day_usd ? " " + (many ? nick(dear.model) + " " : "") + lab(dear) + " needs " + dear.gpus_all_day + " GPU" + (dear.gpus_all_day === 1 ? "" : "s") + ", $" + fmtNum(dear.day_usd, 2) + " a day." : "");
+  $("pl-body").innerHTML = '<p class="pl-lede" id="pl-group-lede">' + fmtNum(n) + ' alerts a day on <b>' + esc(plGpuName(g.gpu)) + '</b>' + (price != null ? ' at <b>$' + fmtNum(price, 2) + '</b> per GPU hour' : "") +
+      ', from ' + g.n_setups + ' setups of ' + esc(g.models.map(nick).join(", ")) + ' measured on the same ' + fmtNum(g.n_flows) + ' alerts.' +
+      infoI("Only the model size and the number of agents differ between these rows: the same upload, alerts, GPU and settings. Every row uses the same price per hour, so no setup looks cheaper because its GPU was rented for less. Setups that need the same number of GPUs cost the same per day.") + '</p>' +
+    '<div class="table-wrap"><table id="pl-table" class="pl-table"><thead><tr><th>Setup</th><th class="num">Time per alert</th><th class="num">GPU time per day</th>' +
+    '<th class="num">GPUs needed</th><th class="num">Usable answers</th><th class="num">Cost per day</th><th class="num">Energy per day</th></tr></thead><tbody>' +
+    rows.map(function (x) {
+      var h = x.gpu_hours || 0, gpus = x.gpus_all_day || 1, busy = h / (24 * gpus), tight = busy > PL_TIGHT, v = x.valid_rate;
+      return '<tr data-setup="' + esc(x.precision + "/" + x.agents) + '"><td><span class="pl-nm">' + sw(x) + (many ? esc(nick(x.model)) + ", " : "") + esc(lab(x)) + '</span>' +
+          (x.standard ? ' <span class="chip std">standard</span>' : "") + (x.cheapest ? '<span class="pl-tag c">Cheapest</span>' : "") + (x.fastest ? '<span class="pl-tag f">Fastest</span>' : "") +
+          (x.low_usable ? ' <span class="chip warn">fewer usable answers</span>' : "") +
+          '<span class="pl-sub"><a href="#/session/' + enc(x.source_session) + '">' + esc(plDay(x.measured_at)) + '</a>, ' + fmtNum(x.measured_flows) + ' alerts</span></td>' +
+        '<td class="num">' + fmtNum(x.latency_s_per_flow, 2) + ' s</td>' +
+        '<td class="num"><span class="pl-day' + (h > 24 ? " over" : "") + '" aria-hidden="true"><i style="width:' + Math.min(100, h / 24 * 100) + '%"></i></span>' + plHours(h) +
+          '<span class="pl-sub">' + (h > 24 ? "over one GPU-day" : "of 24 hours") + '</span></td>' +
+        '<td class="num pl-gp' + (tight ? " tight" : gpus === 1 ? " ok" : "") + '">' + gpus + ' GPU' + (gpus === 1 ? "" : "s") + '<span class="pl-sub">' + Math.round(100 * busy) + '% busy' + (tight ? ", tight" : "") + '</span></td>' +
+        '<td class="num pl-ua' + (x.low_usable ? " low" : "") + '">' + (v == null ? '<span class="muted">not recorded</span>' : fmtNum(100 * v, 0) + '%') + '</td>' +
+        '<td class="num pl-cost">' + (x.day_usd == null ? '<span class="muted">enter a price</span>' : '<b>$' + fmtNum(x.day_usd, 2) + '</b><span class="pl-sub">' + gpus + ' × 24 h</span>' +
+          (x.cost_usd == null ? "" : '<span class="pl-sub">$' + fmtNum(x.cost_usd, 2) + ' busy hours only</span>')) + '</td>' +
+        '<td class="num">' + (x.energy_wh == null ? '<span class="muted">not recorded</span>' : fmtNum(x.energy_wh / 1000, 2) + " kWh") + '</td></tr>';
+    }).join("") + '</tbody></table></div>' +
+    (answer ? '<p class="sg-answer" id="pl-group-answer">' + esc(answer) + '</p>' : "") +
+    (g.n_flows < INSIGHTS.SMALL_N ? '<p class="notice warn small" id="pl-small">Measured on ' + fmtNum(g.n_flows) + ' alerts. Close results may change with more alerts.</p>' : "") +
+    (rows.some(function (x) { return x.low_usable; }) ? '<p class="small muted">A setup with fewer usable answers than the others is not tagged cheapest or fastest.</p>' : "") +
+    '<p class="pl-foot">Cost per day is for GPUs rented all day, since a rented GPU is billed whether busy or idle. Above ' + Math.round(100 * PL_TIGHT) + '% busy is tight, so plan one more GPU.</p>';
+  addExports($("pl-body").parentNode.parentNode);
+}
 function plHours(x) { return x < 1 ? fmtNum(x * 60, 0) + " min" : fmtNum(x, 1) + " h"; }
 // a session time (20261105_100000 or ISO) as its day, 5 Nov
 function plDay(s) {
@@ -86,6 +141,8 @@ function plDay(s) {
 $("pl-flows").addEventListener("input", renderPlanner);
 $("pl-flows").addEventListener("blur", function () { var n = plFlows(); if (n) this.value = fmtNum(n); });
 $("pl-gpu").addEventListener("change", renderPlanner);
+$("pl-from").addEventListener("change", renderPlanner);
+$("pl-price").addEventListener("input", renderPlanner);
 $("pl-form").addEventListener("submit", function (ev) { ev.preventDefault(); renderPlanner(); });
 $("pl-form").addEventListener("click", function (ev) {
   var b = ev.target.closest && ev.target.closest("[data-pl-n]");

@@ -655,3 +655,59 @@ def test_verdict_vs_score_explains_a_tie_or_a_disagreement_and_stays_quiet_other
     other = call("verdictVsScore", _verdict_session([62.3, 64.1]))
     assert "comes first, 64.1 against 62.3" in other
     assert call("verdictVsScore", _verdict_session([70.0, 62.3])) is None        # they agree
+
+
+# ---- fair setup comparison (Leaderboard "Size & agents", Cost planner "Plan from") ----
+def _run(sid, idx, p, n, lat, mb, tok, cost, wh, valid, acc, flows=10, exp="exp_1", gpu="RTX 3090", ps="abc"):
+    return {"session_id": sid, "status": "Done", "experiment": {"id": exp, "index": idx, "total": 4}, "variant": {"precision": p, "agents": n},
+            "gpu": gpu, "prepared_set_sha256": ps, "n_flows": flows, "run_name": "runs/cicids_full_300_20261129-092511_ab12", "input_type": "CSV",
+            "finished_at": "2026-11-29T09:%02d:00Z" % idx,
+            "metrics": {"Qwen/Qwen2.5-7B-Instruct": {"mean_latency_s": lat, "total_peak_mb": mb, "mean_tokens_per_flow": tok,
+                                                      "cost_per_1k_flows_usd": cost, "wh_per_flow": wh, "valid_rate": valid, "accuracy": acc, "n_flows": flows}}}
+
+
+GROUP = [_run("s1", 1, "4bit", 2, 3.4116, 6606.9, 2231.8, 0.22902, 0.2321, 1, 0.2),
+         _run("s2", 2, "4bit", 4, 4.4948, 6606.9, 2668.1, 0.30173, 0.3073, 1, 0.2),
+         _run("s3", 3, "8bit", 2, 9.9172, 10488.9, 2236.9, 0.66574, 0.6222, 0.9, 0.3),
+         _run("s4", 4, "8bit", 4, 12.0862, 10488.9, 2602.1, 0.81134, 0.7565, 1, 0.4),
+         # the same file and GPU, but 5 alerts: another group (its own experiment)
+         _run("s5", 1, "16bit", 1, 1.5, 15704.9, 1066, 0.1007, 0.0937, 1, 0.4, flows=5, exp="exp_2"),
+         _run("s6", 2, "16bit", 10, 14.08, 15870.9, 5615.8, 0.9452, 0.9735, 0.6, 0.2, flows=5, exp="exp_2")]
+
+
+def test_setup_groups_keep_only_the_same_base_and_one_price():
+    gs = call("setupGroups", GROUP + [_run("s7", 5, "16bit", 4, 5.0, 16000, 2000, 0.3, 0.3, 1, 0.2, gpu="A100")])
+    assert [g["id"] for g in gs] == ["exp_1", "exp_2"] and gs[0]["name"] == "cicids_full_300"
+    assert gs[0]["n_setups"] == 4 and gs[0]["left_out"] == ["s7"]          # another GPU: left out, said so
+    assert abs(gs[0]["price_per_hour"] - 0.2417) < 0.001                   # the price every run paid
+    assert all(abs(c["cost_per_1k_usd"] - 1000 * c["latency_s"] / 3600 * gs[0]["price_per_hour"]) < 1e-9 for c in gs[0]["cells"])
+
+
+def test_rank_setups_ties_and_usable_first():
+    g = call("setupGroups", GROUP)[0]
+    lat = call("rankSetups", g, "latency_s", None)
+    assert [(r["precision"], r["agents"], r["place"]) for r in lat["rows"]] == [("4bit", 2, 1), ("4bit", 4, 2), ("8bit", 2, 3), ("8bit", 4, 4)]
+    assert lat["small"] and [r["best"] for r in lat["rows"]] == [True, False, False, False]
+    assert [r["low_usable"] for r in lat["rows"]] == [False, False, True, False]   # 90% against 100%: flagged
+    mem = call("rankSetups", g, "total_mb", None)
+    assert [r["place"] for r in mem["rows"]] == [1, 1, 3, 3] and mem["rows"][0]["tied"]
+    tok = call("rankSetups", g, "tokens_per_flow", None)                   # 2232 and 2237: within 5%, one place
+    assert [r["place"] for r in tok["rows"]][:2] == [1, 1] and [r["best"] for r in tok["rows"]][:2] == [True, False]
+
+
+def test_project_setups_one_price_and_cheapest_ties():
+    g = call("setupGroups", GROUP)[0]
+    rows = call("projectSetups", g, {"flows": 10000})
+    by = {(r["precision"], r["agents"]): r for r in rows}
+    assert by[("4bit", 2)]["gpus_all_day"] == 1 and by[("8bit", 4)]["gpus_all_day"] == 2
+    assert by[("4bit", 2)]["cheapest"] and by[("4bit", 4)]["cheapest"] and not by[("8bit", 4)]["cheapest"]
+    assert by[("4bit", 2)]["fastest"] and not by[("8bit", 2)]["fastest"] and by[("8bit", 2)]["low_usable"]
+    assert abs(by[("4bit", 4)]["day_usd"] - 24 * g["price_per_hour"]) < 1e-9
+    priced = call("projectSetups", g, {"flows": 10000, "price": 1.0})
+    assert all(r["usd_per_gpu_hour"] == 1.0 and r["day_usd"] == r["gpus_all_day"] * 24 for r in priced)
+
+
+def test_project_setups_no_tag_when_every_setup_ties():
+    g = call("setupGroups", GROUP)[0]
+    rows = call("projectSetups", g, {"flows": 100})                   # every setup fits on 1 GPU
+    assert not any(r["cheapest"] for r in rows) and all(r["all_cheapest"] for r in rows)

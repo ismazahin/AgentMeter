@@ -1554,7 +1554,108 @@
              measured_on: { attacks: na, benign: nb } };
   }
 
-  var api = { SMALL_N: SMALL_N, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
+  // ---- Fair setup comparison (Leaderboard "Size & agents", Cost planner "Plan from") ----
+  // Setups are compared only inside one Size & agents group: one upload, run together, so the same alerts,
+  // GPU and settings, and only the model size and the number of agents differ. A run whose GPU, prepared set
+  // or number of alerts differs from the group's is left out (and listed). Cost is GPU time x one price per hour.
+  var SETUP_BAND = { latency_s: 0.10, cost_per_1k_usd: 0.10, wh_per_flow: 0.10, tokens_per_flow: 0.05, total_mb: 0.05 };
+  var SETUP_LOWER = { latency_s: true, cost_per_1k_usd: true, wh_per_flow: true, tokens_per_flow: true, total_mb: true };
+  function median(a) { a = a.slice().sort(function (x, y) { return x - y; }); var n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2) : null; }
+  function setupGroups(summaries, opts) {
+    opts = opts || {};
+    var by = {};
+    (summaries || []).forEach(function (s) {
+      var x = s.experiment;
+      if (!x || !x.id || (s.status !== "Done" && s.status !== "Demo") || !s.metrics || !Object.keys(s.metrics).length) return;
+      (by[x.id] = by[x.id] || []).push(s);
+    });
+    var out = [];
+    Object.keys(by).forEach(function (id) {
+      var runs = by[id].slice().sort(function (a, b) { return (a.experiment.index || 0) - (b.experiment.index || 0); });
+      var ps = function (s) { return (s.identity || {}).prepared_set_sha256 || s.prepared_set_sha256 || null; };
+      var base = runs[0], keep = [], left = [];
+      runs.forEach(function (s) {
+        (s.gpu === base.gpu && ps(s) === ps(base) && num(s.n_flows) === num(base.n_flows) && !!s.demo === !!base.demo ? keep : left).push(s);
+      });
+      var cells = [];
+      keep.forEach(function (s) {
+        var v = variantOf(s);
+        Object.keys(s.metrics).forEach(function (m) {
+          var x = s.metrics[m] || {}, lat = num(x.mean_latency_s);
+          if (lat == null) return;
+          var paid = num(x.cost_per_1k_flows_usd);
+          cells.push({ model: m, precision: v.precision, agents: v.agents, standard: v.precision === STD.precision && v.agents === STD.agents,
+            session_id: s.session_id, at: s.finished_at || s.created_at || "", n_flows: num(x.n_flows) || num(s.n_flows),
+            latency_s: lat, total_mb: num(x.total_peak_mb), tokens_per_flow: num(x.mean_tokens_per_flow), wh_per_flow: num(x.wh_per_flow),
+            valid_rate: num(x.valid_rate), accuracy: num(x.accuracy),
+            paid_per_hour: paid == null ? null : paid / (1000 * lat / 3600) });
+        });
+      });
+      var setups = {};
+      cells.forEach(function (c) { setups[c.precision + "/" + c.agents] = true; });
+      if (Object.keys(setups).length < 2) return;
+      var price = median(cells.map(function (c) { return c.paid_per_hour; }).filter(function (v) { return v != null && isFinite(v); }));
+      out.push({ id: id, name: String(base.run_name || "").split("/").pop().replace(/_\d{8}-\d{6}_[0-9a-f]+$/, "") || "upload " + id.slice(-6),
+        gpu: base.gpu, input_type: base.input_type, n_flows: num(base.n_flows), demo: !!base.demo, owner: base.owner || base.owner_username || null,
+        at: keep.map(function (s) { return s.finished_at || s.created_at || ""; }).sort().pop(),
+        models: cells.reduce(function (a, c) { if (a.indexOf(c.model) < 0) a.push(c.model); return a; }, []),
+        n_setups: Object.keys(setups).length, sessions: keep.map(function (s) { return s.session_id; }),
+        left_out: left.map(function (s) { return s.session_id; }), price_per_hour: price,
+        cells: setPrice(cells, price) });
+    });
+    return out.sort(function (a, b) { return b.n_setups - a.n_setups || (b.at > a.at ? 1 : b.at < a.at ? -1 : 0); });
+  }
+  function setPrice(cells, price) {
+    return cells.map(function (c) { return Object.assign({}, c, { cost_per_1k_usd: price == null ? null : 1000 * c.latency_s / 3600 * price }); });
+  }
+  // usable first (R6): more than 5 points below the group's best usable-answer rate
+  function lowUsable(cells) {
+    var best = Math.max.apply(null, cells.map(function (c) { return c.valid_rate == null ? -1 : c.valid_rate; }));
+    return function (c) { return best >= 0 && c.valid_rate != null && c.valid_rate < best - 0.05 - 1e-9; };
+  }
+  // one model's setups ranked on one measure: places shared within the tie band (R5), low-usable flagged (R6)
+  function rankSetups(group, key, model) {
+    var cells = group.cells.filter(function (c) { return !model || c.model === model; }), low = lowUsable(cells), lower = SETUP_LOWER[key] !== false;
+    var ok = cells.filter(function (c) { return c[key] != null; }).sort(function (a, b) { return lower ? a[key] - b[key] : b[key] - a[key]; });
+    var rows = [], lead = null, place = 0;
+    ok.forEach(function (c, i) {
+      if (lead == null || Math.abs(c[key] - lead) > Math.abs(lead) * (SETUP_BAND[key] || 0)) { lead = c[key]; place = i + 1; }
+      rows.push(Object.assign({ place: place, low_usable: low(c) }, c));
+    });
+    rows.forEach(function (r) { r.tied = rows.filter(function (x) { return x.place === r.place; }).length > 1; });
+    cells.filter(function (c) { return c[key] == null; }).forEach(function (c) { rows.push(Object.assign({ place: null, low_usable: low(c), tied: false }, c)); });
+    var usable = rows.filter(function (r) { return r.place != null && !r.low_usable; }), top = usable.length ? usable[0].place : null;
+    rows.forEach(function (r) { r.best = top != null && r.place === top && !r.low_usable; });
+    return { key: key, model: model || null, rows: rows, small: (group.n_flows || 0) < SMALL_N };
+  }
+  // the Cost planner from a group: one row per model and setup at one price per hour
+  function projectSetups(group, opts) {
+    opts = opts || {};
+    var n = num(opts.flows), price = num(opts.price) != null ? num(opts.price) : group.price_per_hour;
+    var cells = setPrice(group.cells, price), low = lowUsable(cells);
+    var rows = cells.map(function (c) {
+      var gpus = n == null ? null : Math.max(1, Math.ceil(n * c.latency_s / 86400));
+      return { model: c.model, precision: c.precision, agents: c.agents, standard: c.standard, source_session: c.session_id, measured_at: c.at,
+        measured_flows: c.n_flows, latency_s_per_flow: c.latency_s, gpu_hours: n == null ? null : n * c.latency_s / 3600, gpus_all_day: gpus,
+        usd_per_gpu_hour: price, day_usd: price == null || gpus == null ? null : gpus * 24 * price,
+        cost_usd: n == null || c.cost_per_1k_usd == null ? null : n / 1000 * c.cost_per_1k_usd,
+        energy_wh: n == null || c.wh_per_flow == null ? null : n * c.wh_per_flow, valid_rate: c.valid_rate, low_usable: low(c) };
+    });
+    var use = rows.filter(function (r) { return !r.low_usable; });
+    var minDay = use.filter(function (r) { return r.day_usd != null; }).reduce(function (m, r) { return m == null || r.day_usd < m ? r.day_usd : m; }, null);
+    var minLat = use.reduce(function (m, r) { return m == null || r.latency_s_per_flow < m ? r.latency_s_per_flow : m; }, null);
+    rows.forEach(function (r) {
+      r.cheapest = !r.low_usable && minDay != null && Math.abs(r.day_usd - minDay) < 1e-9;
+      r.fastest = !r.low_usable && minLat != null && r.latency_s_per_flow <= minLat * (1 + SETUP_BAND.latency_s);
+    });
+    // a tag every usable row shares says nothing: no tag, and the planner says they cost the same
+    ["cheapest", "fastest"].forEach(function (k) {
+      if (use.length > 1 && use.every(function (r) { return r[k]; })) rows.forEach(function (r) { r[k] = false; r["all_" + k] = true; });
+    });
+    return rows.sort(function (a, b) { return (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) || a.latency_s_per_flow - b.latency_s_per_flow; });
+  }
+
+  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
               weightStability: weightStability, stabilitySentence: stabilitySentence, classMetrics: classMetrics,
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,

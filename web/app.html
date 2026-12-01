@@ -713,6 +713,11 @@
   table.pl-table th, table.pl-table td { padding-left: 8px; padding-right: 8px; }
   table.pl-table th { white-space: normal; }
   .pl-nm { font-weight: 700; }
+  .pl-price { width: 120px; }
+  .sg-same { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+  .sg-answer { font-family: var(--font-head); font-weight: 600; font-size: 17px; margin: 12px 0 0; }
+  .sg-note { margin: 10px 0 0; }
+  .seg.lb-kind { margin-top: 0; }
   .pl-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 400; }
   .pl-tag { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
   .pl-tag.c { background: var(--cta); color: var(--cta-ink); } .pl-tag.f { background: var(--accent-soft); color: var(--accent-text); }
@@ -1998,6 +2003,8 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
         <input type="text" inputmode="numeric" id="pl-flows" value="10,000" class="pl-num" autocomplete="off">
         <div class="pl-picks" id="pl-picks" role="group" aria-label="Pick a volume"></div></div>
       <div id="pl-gpu-field"><label for="pl-gpu">GPU</label><span class="fpill"><select id="pl-gpu"><option value="">Every GPU measured</option></select></span></div>
+      <div id="pl-from-field" hidden><label for="pl-from">Plan from</label><span class="fpill"><select id="pl-from"></select></span></div>
+      <div id="pl-price-field" hidden><label for="pl-price">GPU price per hour (USD)</label><input type="number" id="pl-price" min="0" step="0.01" class="pl-price" autocomplete="off"></div>
     </form>
     <div class="card"><div id="pl-body"></div></div>
   </section>

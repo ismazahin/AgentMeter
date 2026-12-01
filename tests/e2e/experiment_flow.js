@@ -172,6 +172,33 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     log(v8.length === 3 && v8.every(t => /^8-bit/.test(t)) && !/experiment/i.test(await p.textContent('#lb-slist')),
         'Leaderboard: 8-bit setups by their size and agents, no other label: ' + JSON.stringify(v8));
     await p.selectOption('#lb-size', '4bit'); await p.selectOption('#lb-agents', '4');
+    // By setup › Size & agents: the group's 6 setups compared fairly, a model against itself
+    await p.click('#lb-kind [data-lbkind="setups"]');
+    await p.waitForSelector('#lb-sg-table tbody tr', { timeout: 30000 });
+    const sg = await p.$$eval('#lb-sg-table tbody tr', trs => trs.map(t => t.cells[0].innerText.trim() + ' ' + t.cells[1].innerText.trim()));
+    log(sg.length === 6 && /same \d+ alerts/.test(await p.textContent('#lb-sg-same')) && /fastest/.test(await p.textContent('#lb-sg-answer')) &&
+        !(await p.$('#lb-size')) && /1 comparison/.test(await p.textContent('#lb-count')),
+        'Leaderboard › Size & agents: one comparison, 6 setups ranked, what is the same, the answer: ' + sg.join(' | '));
+    await p.click('#lb-sgm [data-sgm="tokens_per_flow"]');
+    await p.waitForFunction(() => /Tokens/.test(document.querySelector('#lb-sg-table thead').textContent));
+    log((await p.$$('#lb-sg-table tr.first')).length >= 1 && !/SAW/.test(await p.textContent('#lb-sgpanel')), 'Leaderboard › Size & agents: ranked by tokens, no SAW score');
+    await p.click('#lb-kind [data-lbkind="models"]');
+    await p.waitForSelector('#lb-slist', { timeout: 30000 });
+    log(!!(await p.$('#lb-size')), 'Leaderboard › Models: the ranking and its size and agents filters are back');
+    // Cost planner: plan from the group, one price for every setup
+    await p.goto(BASE + '/app.html#/planner');
+    await p.waitForSelector('#pl-from-field:not([hidden]) #pl-from option[value^="exp"]', { state: 'attached', timeout: 30000 });
+    await p.selectOption('#pl-from', { index: 1 });
+    await p.waitForSelector('#pl-price-field:not([hidden])');
+    await p.fill('#pl-price', '1');
+    await p.waitForFunction(() => document.querySelectorAll('#pl-table tbody tr').length === 6 && /\$1\.00/.test(document.getElementById('pl-group-lede').textContent));
+    const pl = await p.$$eval('#pl-table tbody tr', trs => trs.map(t => t.cells[0].innerText.replace(/\s+/g, ' ').trim()));
+    log(pl.length === 6 && !pl.every(t => /Cheapest/i.test(t)) && pl.some(t => /Fastest/i.test(t)) && /GPU/.test(await p.textContent('#pl-group-answer')) && /same \d+ alerts/.test(await p.textContent('#pl-group-lede')),
+        'Cost planner › Plan from a Size & agents group: a row per setup at one price: ' + pl.join(' | '));
+    await p.screenshot({ path: S + '/09-planner-group.png', fullPage: true });
+    await p.selectOption('#pl-from', '');
+    await p.waitForFunction(() => document.getElementById('pl-price-field').hidden);
+    log(true, 'Cost planner: back to each model\'s standard run');
   } catch (e) {
     log(false, 'walk-through crashed: ' + e.message.split('\n')[0]);
   }

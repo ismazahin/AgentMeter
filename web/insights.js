@@ -1172,7 +1172,8 @@
     // cost
     var ce = ((res.cost_energy || {}).per_model || []).filter(function (r) { return r.cost_per_1k_flows_usd != null; })
       .sort(function (a, b) { return a.cost_per_1k_flows_usd - b.cost_per_1k_flows_usd; });
-    if (ce.length) out.cost = { h: nick(ce[0].model) + " is the cheapest: $" + ce[0].cost_per_1k_flows_usd.toFixed(4) + " per 1,000 flows.",
+    var usd2 = function (v) { return "$" + v.toFixed(v >= 0.1 ? 2 : 4); };
+    if (ce.length) out.cost = { h: ce.length > 1 ? nick(ce[0].model) + " is the cheapest: " + usd2(ce[0].cost_per_1k_flows_usd) + " per 1,000 flows." : nick(ce[0].model) + " costs " + usd2(ce[0].cost_per_1k_flows_usd) + " per 1,000 flows.",
                                 s: ce[0].wh_per_flow != null ? "It uses " + (ce[0].wh_per_flow * 1000).toFixed(0) + " Wh of GPU energy per 1,000 flows." : null,
                                 chips: ce.map(function (r, i) { return chip(r.model, "$" + r.cost_per_1k_flows_usd.toFixed(4) + " per 1,000", i === 0 && ce.length > 1, r.cost_per_1k_flows_usd); }) };
     else if (res.cost_energy) out.cost = { h: "Cost and energy were not measured in this run.", s: "There was no GPU price or power reading. The projection below still shows the method.", chips: [] };

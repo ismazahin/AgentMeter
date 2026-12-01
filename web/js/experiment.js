@@ -580,10 +580,11 @@ function acrossPerformance(rows) {
   var top = Math.max.apply(null, ok.map(function (d) { return d.p95 != null ? d.p95 : d.mean; }));
   var showLim = lim <= top * 3, scale = (showLim ? Math.max(top, lim) : top) * 1.08;
   var under = ok.filter(function (d) { return (d.p95 != null ? d.p95 : d.mean) <= lim; });
-  var lede = !showLim ? "Every run stays far under " + fmtTime(lim) + " on its slowest flows." :
-    under.length === ok.length ? "Every run stays under " + fmtTime(lim) + " on its slowest flows." :
-    !under.length ? "No run stays under " + fmtTime(lim) + " on its slowest flows." :
-    "Only " + andJoin(under.map(function (d) { return d.r.label; })) + " stay" + (under.length === 1 ? "s" : "") + " under " + fmtTime(lim) + " on the slowest flows.";
+  var limT = (+lim.toFixed(2)) + " s";
+  var lede = !showLim ? "Every run stays far under " + limT + " on its slowest flows." :
+    under.length === ok.length ? "Every run stays under " + limT + " on its slowest flows." :
+    !under.length ? "No run stays under " + limT + " on its slowest flows." :
+    "Only " + andJoin(under.map(function (d) { return d.r.label; })) + " stay" + (under.length === 1 ? "s" : "") + " under " + limT + " on the slowest flows.";
   var pc = function (v) { return (100 * v / scale).toFixed(1); };
   return acrossCard("Fast enough?" + infoI("Dot: the average time per flow. Bar end: the slowest 5% of flows (p95). Dashed line: your p95 limit (Recommendations, Your limits), 10 s when none is set."), lede,
     groupToggle(rows) + '<div class="ac-rows">' + lanes(data, function (d) { return d.r; }, function (d, name) {
@@ -610,10 +611,10 @@ function acrossCost(rows) {
     var c = acrossPick((r.res.cost_energy || {}).per_model, r.model);
     return c.cost_per_1k_flows_usd == null && c.wh_per_flow == null ? null :
       { bar: c.cost_per_1k_flows_usd != null ? c.cost_per_1k_flows_usd : c.wh_per_flow, usd: c.cost_per_1k_flows_usd, wh: c.wh_per_flow != null ? c.wh_per_flow * 1000 : null };
-  }, function (v) { return (v.usd != null ? fmtUsd(v.usd) + " / 1,000" : "") + (v.wh != null ? (v.usd != null ? " · " : "") + fmtNum(v.wh, 0) + " Wh / 1,000" : ""); }, function (rows, vals) {
+  }, function (v) { return (v.usd != null ? money(v.usd) + " / 1,000" : "") + (v.wh != null ? (v.usd != null ? " · " : "") + fmtNum(v.wh, 0) + " Wh / 1,000" : ""); }, function (rows, vals) {
     var pr = acrossPair(rows, vals); if (!pr || pr[0].v.usd == null || pr[1].v.usd == null) return "";
     var c = pr[0].v.usd <= pr[1].v.usd ? pr[0] : pr[1], d = c === pr[0] ? pr[1] : pr[0];
-    return d.r.label + " costs " + acrossX(d.v.usd, c.v.usd) + " more per 1,000 flows than " + c.r.label + ", " + fmtUsd(d.v.usd) + " against " + fmtUsd(c.v.usd) + ", on the same GPU.";
+    return d.r.label + " costs " + acrossX(d.v.usd, c.v.usd) + " more per 1,000 flows than " + c.r.label + ", " + money(d.v.usd) + " against " + money(c.v.usd) + ", on the same GPU.";
   });
 }
 // the session's own cards, redrawn with one entry per run of the group

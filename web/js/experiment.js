@@ -435,14 +435,19 @@ var RUNCARDS = [["agents-handoffs", function (r) { return handoffCard(r); }], ["
                 ["svc-samplesize", function (r) { return sampleSizeCard(r); }], ["agents-remove", function (r) { return removeAgentCard(r); }],
                 ["agents-timeline-card", fromAgentsTab("agents-timeline-card")],
                 ["agents-model-0", fromAgentsTab("agents-model-0")], ["agents-model-1", fromAgentsTab("agents-model-1")],
-                ["agents-model-2", fromAgentsTab("agents-model-2")], ["agents-model-3", fromAgentsTab("agents-model-3")]];
+                ["agents-model-2", fromAgentsTab("agents-model-2")], ["agents-model-3", fromAgentsTab("agents-model-3")],
+                ["rel-card", function (r) { return reliabilityCard(r); }], ["rel-ids", function (r) { return idsCard(r); }], ["rel-triage", function (r) { return triageCard(r); }],
+                ["rel-consistency", function (r) { return consistencyCard(r); }], ["rel-agreement", function (r) { return agreementCard(r); }], ["rel-failures", function (r) { return failureCard(r); }],
+                ["rel-workload", function (r) { return workloadCard(r); }], ["rel-accuracy-stats", function (r) { return accuracyStatsCard(r); }],
+                ["rel-confusion", function (r) { return confusionCard(r); }], ["rel-soc", function (r) { return socCard(r); }],
+                ["svc-stage3", function (r) { return recContextTab(r); }]];
 function fromAgentsTab(id) {             // one card of Agent Analysis, drawn for another run
   return function (r) { var d = document.createElement("div"); d.innerHTML = agentsTab(r); var c = d.querySelector("#" + id); return c ? c.outerHTML : ""; };
 }
 var PICKRUNS = { runs: [], of: {} };
 function addRunPick(id) {                 // the picker under a detail card's heading (also after the card redraws itself)
   var el = $(id), runs = PICKRUNS.runs, h2 = el && el.querySelector("h2");
-  if (!h2 || runs.length < 2) return;
+  if (!h2 || runs.length < 2) return;   // (a form: the picker goes under its heading too)
   var old = el.querySelector(".run-pick"); if (old) old.remove();
   var pick = runs.indexOf(PICK[id]) >= 0 ? PICK[id] : runs.indexOf(SESSION.id) >= 0 ? SESSION.id : runs[0];
   h2.insertAdjacentHTML("afterend", (id === "agents-handoffs" ? handoffLanes(selRows(RUNSEL.rows)) : "") + '<div class="run-pick" role="group" aria-label="Run shown"><span class="small muted">Run</span>' + runs.map(function (sid) {
@@ -489,7 +494,7 @@ function drawRunCards(rows) {
     var html = c[1](r.res);
     if (typeof setAgentSlots === "function") setAgentSlots(SESSION.res);
     if (!html) { $(id).innerHTML = '<h2>' + esc($(id).querySelector("h2") ? $(id).querySelector("h2").textContent : "") + '</h2><p class="muted small">Not measured in this run.</p>'; }
-    else { $(id).outerHTML = html; asReport($(id)); }
+    else { var small = $(id).hasAttribute("data-small"), was = $(id).hidden; $(id).outerHTML = html; asReport($(id)); if (small) { $(id).setAttribute("data-small", ""); $(id).hidden = was; } }
     PICKRUNS = { runs: runs, of: resOf };
     addRunPick(id);
     if (id === "agents-timeline-card" && typeof wireAgents === "function") wireAgents(r.res);
@@ -500,6 +505,7 @@ function drawRunCards(rows) {
   PICKRUNS = { runs: runs, of: resOf };
   if ($("flows-card")) { addRunPick("flows-card"); var fp = runs.indexOf(PICK["flows-card"]) >= 0 ? PICK["flows-card"] : SESSION.id; if (typeof loadFlows === "function" && FLOWS.id && FLOWS.id !== fp) loadFlows(fp); }
   drawEmbedPick();
+  if ($("dh-form")) addRunPick("dh-form");
 }
 function drawEmbedPick() {
   var host = $("embed-host");
@@ -525,6 +531,11 @@ document.addEventListener("click", function (ev) {
   PICK[card] = sid;
   if (card === "embed-pick") { switchEmbed(sid); addRunPick("embed-pick"); return; }
   if (card === "flows-card") { addRunPick("flows-card"); loadFlows(sid); return; }
+  if (card === "dh-form") {          // the limits check: the picked run's numbers; check again if it was checked
+    DH.sid = sid; addRunPick("dh-form"); if (DH.pdf) DH.pdf();
+    var out = $("dh-result"); if (out && out.innerHTML.trim() && $("dh-form").requestSubmit) $("dh-form").requestSubmit();
+    return;
+  }
   drawRunCards(selRows(RUNSEL.rows));
 });
 // draw every card that compares the runs, with the run bar's selection
@@ -541,6 +552,7 @@ function renderAcross() {
     if (host) { host.innerHTML = matrixCard(rows, "mx-" + k[0], k[3], k[2]) + (rows.length > 1 && k[1] ? k[1](rows) : ""); addExports(host); }
   });
   acrossSwap("cost-runs", runCostCard(rows));
+  if ($("fit-card")) { acrossSwap("fit-card", fitCard(SESSION.res, rows)); if ($("fit-card")) asReport($("fit-card")); }
   if (typeof PROJ !== "undefined" && PROJ.draw) { PROJ.list = rows; PROJ.draw(); }
   if (typeof PRICES !== "undefined" && PRICES.out) { PRICES.list = rows; PRICES.out(); }
   if (multiModel(rows) && $("svc-changed-host")) {

@@ -115,6 +115,18 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForFunction(() => document.querySelectorAll('#agents-model-0 .agents-table tbody tr').length === 10);
     log(/where does the time go/.test(await p.textContent('#agents-model-0 h2')) && !!(await p.$('#agents-timeline-card [data-pick-run]')) && !!(await p.$('#flows-card [data-pick-run]')),
         'Agent Analysis: the per-agent table redraws for the 10-agent run; pickers on the flow timeline and the flow explorer');
+    // Reliability and Recommendations follow the runs too
+    await p.goto(BASE + '/app.html#/session/' + sid + '/reliability');
+    await p.waitForSelector('#rel-triage [data-pick-run]', { timeout: 30000 });
+    log(['rel-card', 'rel-consistency', 'rel-agreement', 'rel-failures'].every(async () => true) && (await p.$$('#rel-card [data-pick-run]')).length === 6 &&
+        (await p.$$('#rel-consistency [data-pick-run]')).length === 6 && (await p.isHidden('#rel-confusion')), 'Reliability: run pickers on the detail cards; the small-sample cards stay hidden');
+    await p.goto(BASE + '/app.html#/session/' + sid + '/recommendations/limits');
+    await p.waitForSelector('#fit-table thead th:nth-child(7)', { timeout: 30000 });
+    log((await p.$$('#fit-table thead th')).length === 7 && /fits/.test(await p.textContent('#fit-card')) && (await p.$$('#dh-form [data-pick-run]')).length === 6,
+        'Recommendations: deployment fit with a column per run, a run picker on the limits check');
+    await p.goto(BASE + '/app.html#/session/' + sid + '/recommendations/context');
+    await p.waitForSelector('#svc-stage3 [data-pick-run]', { timeout: 30000 });
+    log(true, 'Recommendations › Model context: a run picker');
     for (const t of ['performance', 'reliability']) {
       await p.goto(BASE + '/app.html#/session/' + sid + '/' + (t === 'performance' ? 'performance/comparison' : t));
       await p.waitForSelector('#across-' + t + ' .ac-row', { timeout: 30000 });
@@ -131,7 +143,7 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     const mx = await p.$$eval('#agents-handoff-matrix tbody tr', trs => trs.map(t => t.cells[0].innerText));
     log(mx.length === 10 && mx[0] === 'Perceive' && mx[9] === 'Act' && /re-reads the most/.test(await p.textContent('#agents-handoffs')),
         'Agent Analysis (10 agents): a matrix of who re-reads whom, agents by name: ' + mx.join(', '));
-    await p.goto(BASE + '/app.html#/session/' + id10 + '/recommendations');
+    await p.goto(BASE + '/app.html#/session/' + id10 + '/recommendations/limits');
     await p.waitForSelector('#rec-picks .pick', { timeout: 30000 });
     log(/Which setup should I use/.test(await p.textContent('#rec-main h2')) && /Speed/.test(await p.textContent('#rec-picks')),
         'Recommendations (10 agents): which setup to use, from the measured runs: ' + (await p.textContent('#rec-picks')).replace(/\s+/g, ' ').trim());

@@ -762,8 +762,12 @@ function recLimitsTab(res) {
 }
 // Recommendations: each model against common deployment profiles (fixed thresholds, view only)
 var FIT_MARK = { pass: ["✓", "fits", "ok"], fail: ["✗", "does not fit", "bad"], no_data: ["–", "no data", ""] };
-function fitCard(res) {
+function fitCard(res, list) {
   var fit = window.INSIGHTS && INSIGHTS.deploymentFit(res);
+  if (fit && list) fit.models = list.filter(function (x) { return x.res; }).map(function (x) {        // a group: one column per run
+    var m = pickBare(INSIGHTS.deploymentFit(x.res).models, x.model);
+    return m.cells ? Object.assign({}, m, { label: runName(x), x: x }) : null;
+  }).filter(Boolean);
   if (!fit || !fit.models.length) return "";
   var fmtV = function (p, v) { return p.unit === "MB" ? fmtMB(v) : p.unit === "s" ? fmtTime(v) : p.unit === "USD" ? fmtUsd(v) : fmtNum(v) + " flows/day"; };
   var group = null;
@@ -772,14 +776,19 @@ function fitCard(res) {
     group = p.group;
     return head + '<tr data-profile="' + p.id + '"><td>' + esc(p.label) + '</td>' + fit.models.map(function (m) {
       var c = m.cells[i], k = FIT_MARK[c.result];
-      var t = short(m.model) + ", " + p.label + ": " + k[1] + (c.value != null ? " (" + fmtV(p, c.value) + ")" : ", " + c.reason);
+      var t = (m.label || short(m.model)) + ", " + p.label + ": " + k[1] + (c.value != null ? " (" + fmtV(p, c.value) + ")" : ", " + c.reason);
       return '<td class="fit-cell"><span class="chip ' + k[2] + '" tabindex="0" data-result="' + c.result + '" data-hover="' + esc(t) + '" aria-label="' + esc(t) + '"><b aria-hidden="true">' + k[0] + '</b> ' + k[1] + '</span>' +
         (c.value != null ? '<span class="muted small fit-v">' + esc(fmtV(p, c.value)) + '</span>' : "") + '</td>';
     }).join("") + '</tr>';
   }).join("");
   return '<div class="card" id="fit-card"><h2>Deployment fit at a glance</h2><p class="muted small" style="margin-top:0">Each model against common deployment profiles, using this session\'s measured numbers (total peak VRAM, p95 / mean time per flow, flows one GPU can do in a day, cost per 1,000 flows). These are fixed thresholds, and you can set your own below.</p>' +
-    '<div class="table-wrap"><table id="fit-table"><thead><tr><th>Profile</th>' + fit.models.map(function (m) { return '<th><i class="sw" style="--c:' + modelColor(m.model) + '"></i>' + esc(short(m.model)) + '<br><span class="muted small">' + m.passes + ' of ' + fit.profiles.length + ' fit</span></th>'; }).join("") + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    (list ? fitLede(fit) : "") + '<div class="table-wrap"><table id="fit-table"><thead><tr><th>Profile</th>' + fit.models.map(function (m) { return '<th>' + (m.x ? swatch(m.x) : '<i class="sw" style="--c:' + modelColor(m.model) + '"></i>') + esc(m.label || short(m.model)) + '<br><span class="muted small">' + m.passes + ' of ' + fit.profiles.length + ' fit</span></th>'; }).join("") + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
     '<p class="muted small">"no data" means it was not measured in this run, for example no GPU memory or price on a CPU or mock run. A fit is not a sign-off, because the run\'s flows, GPU and settings apply.</p></div>';
+}
+function fitLede(fit) {
+  var n = function (m) { return m.cells.filter(function (c) { return c.result === "pass"; }).length; }, all = fit.models.slice().sort(function (a, b) { return n(b) - n(a); });
+  var best = all[0], worst = all[all.length - 1], of = best.cells.filter(function (c) { return c.result !== "no_data"; }).length;
+  return '<p class="rsec-a">' + esc(n(best) === n(worst) ? "Every run fits " + n(best) + " of " + of + " profiles." : best.label + " fits the most, " + n(best) + " of " + of + ". " + worst.label + " fits " + n(worst) + ".") + '</p>';
 }
 function recContextTab(res) {
   var s3 = res.recommendation_stage3, h = [], rel = res.relative_comparison;
@@ -825,10 +834,13 @@ function renderDecision(d) {
         m.rows.map(function (r) { return '<td class="small">' + (r.result === "not_set" ? '<span class="muted">—</span>' : esc(r.result) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : "")) + '</td>'; }).join("") + '</tr>';
     }).join("") + '</tbody></table></div>';
 }
+var DH = { sid: null };
 function wireDecision(res) {
   var f = $("dh-form");
+  DH.sid = null;
   if (!f) return;
-  var pdf = function () { var q = dhQuery(); setDl($("dh-pdf"), "/api/jobs/" + enc(SESSION.id) + "/report.pdf" + (q ? "?" + q : ""), "agentmeter_report_" + SESSION.id + ".pdf"); };
+  var pdf = function () { var q = dhQuery(), sid = DH.sid || SESSION.id; setDl($("dh-pdf"), "/api/jobs/" + enc(sid) + "/report.pdf" + (q ? "?" + q : ""), "agentmeter_report_" + sid + ".pdf"); };
+  DH.pdf = pdf;
   pdf();
   f.addEventListener("input", pdf);
   f.addEventListener("submit", function (ev) {
@@ -836,7 +848,7 @@ function wireDecision(res) {
     $("dh-error").hidden = true;
     var q = dhQuery();
     saveLimits(); refreshLimits();
-    api((CP ? "/api/sessions/" : "/api/jobs/") + enc(SESSION.id) + "/constraints" + (q ? "?" + q : "")).then(function (r) {
+    api((CP ? "/api/sessions/" : "/api/jobs/") + enc(DH.sid || SESSION.id) + "/constraints" + (q ? "?" + q : "")).then(function (r) {
       if (!r.ok) { showError($("dh-error"), r.data); return; }
       renderDecision(r.data);
     });

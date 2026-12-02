@@ -33,6 +33,8 @@
     var q = new URLSearchParams(location.search), d = document.documentElement;
     if (q.get("embed") !== "1") return;
     d.classList.add("embed");
+    // solo views: stay hidden until only the asked-for sections are shown (no flash of the whole page)
+    if (q.get("solo") === "1") { d.classList.add("solo-boot"); setTimeout(function () { d.classList.remove("solo-boot"); }, 10000); }
     var t = q.get("theme");
     if (t === "dark" || t === "light") d.setAttribute("data-theme", t);
     var l = document.createElement("link");
@@ -674,6 +676,7 @@
   body.solo .panel > h2 .hint, body.solo .panel h2 > .hint { display: none !important; }      /* explained by its ? help */
   body.solo .panel > h2, body.solo .hcard h3 { font-family: var(--sans); font-weight: 650; font-size: 19px; letter-spacing: 0; }
   /* inside a session report: the same section look as the app (no box, a hairline above, serif question) */
+  html.solo-boot body { visibility: hidden; }
   html.embed:has(body.solo), body.solo, body.solo .app, body.solo .main { background: transparent !important; }
   body.solo .panel[data-part] { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 28px 0 0; margin: 28px 0 0; }
   /* inside the app: the app's type (Inter, equal-width digits), no serif headings or monospace numbers */
@@ -3961,6 +3964,10 @@
     if (want.modelctx) MODELCTX.load();
     if (want.pareto) setTimeout(function () { try { renderPareto(); } catch (e) { /* non-fatal */ } }, 30);   // drawn at its visible width
   }
+  // shown once the sections are filtered (and painted), see solo-boot in the head
+  function soloReveal() {
+    requestAnimationFrame(function () { requestAnimationFrame(function () { document.documentElement.classList.remove("solo-boot"); }); });
+  }
   function validParts(list) {
     var known = { highlights: 1, faq: 1, glossary: 1 };
     Object.keys(PART_OF_HELP).forEach(function (k) { known[PART_OF_HELP[k]] = 1; });
@@ -4028,13 +4035,16 @@
       renderSessionPanel(d, SESSION_ID);
       MODELCTX.load();
       if (SOLO) soloShow(SOLO);
+      soloReveal();
     }).catch(function (e) {
+      soloReveal();
       var b = document.getElementById("banner");
       b.className = "banner unvalidated";
       b.innerHTML = "<b>Session analysis unavailable</b><span>" + esc(e.message) + "</span><span><a href='/app.html#/sessions'>Sessions</a>, <a href='/baseline'>Validation baseline</a></span>";
     });
     return;
   }
+  soloReveal();
   MODELCTX.load();
   // Optional convenience: if a real analysis.json sits next to this page (served
   // over http, or some browsers allow it over file://), auto-load it.

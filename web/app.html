@@ -1528,8 +1528,8 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
 :root:root[data-theme="light"] tr.first .rbar b { background: #7FA82A !important; }
 
 @media (min-width: 1024px) {
-  /* (1)(2) no empty band: content always starts beside the sidebar, at a fixed gutter, expanded or collapsed */
-  main.wrap, footer .wrap, main.wrap:has(> #view-session:not([hidden])) { max-width: 1560px; margin-left: 0; margin-right: auto; padding: 0 40px; }
+  /* (1)(2) no empty band: content always starts beside the sidebar, at a fixed gutter. Collapsing the sidebar gives its freed width to the content */
+  main.wrap, footer .wrap, main.wrap:has(> #view-session:not([hidden])) { max-width: calc(1920px - var(--side)); margin-left: 0; margin-right: auto; padding: 0 40px; }
 
   /* (3) sidebar footer: plain rows, no framed boxes */
   .top-right { gap: 2px; flex-direction: column; align-items: stretch; padding-top: 12px; }

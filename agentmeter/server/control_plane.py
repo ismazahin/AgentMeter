@@ -325,7 +325,32 @@ class ControlPlane:
                 self._store(base, name, data, ctype)
             self.client.call("PUT", f"{base}/summary", {"summary": summary, "owner_username": summary.get("owner_username")})
             mgr._update(job_id, cp_uploaded=True, cp_identification_stripped=not keep)
-            return True
+        self.refresh_group_pdfs(job)
+        return True
+
+    def refresh_group_pdfs(self, job: dict) -> int:
+        """When the last run of a Size & agents group is done, rebuild the PDF of its other runs, so
+        each one carries the whole group's triage gate (a run's PDF is first built before the runs
+        after it exist). Only once nothing of the group is queued or running: a PDF build never runs
+        next to a measurement of that group. Returns how many PDFs were replaced."""
+        exp = (job.get("experiment") or {}).get("id")
+        if not exp:
+            return 0
+        mgr = self.get_manager()
+        runs = mgr.experiment(exp)
+        if any(j.get("status") in ("queued", "running") for j in runs):
+            return 0
+        n = 0
+        from .jobs_api import report_pdf_bytes
+        for j in runs:
+            if j.get("job_id") == job.get("job_id") or j.get("status") != "done" or not j.get("cp_uploaded"):
+                continue
+            try:
+                self._store(f"/api/backend/sessions/{j['job_id']}", "report.pdf", report_pdf_bytes(mgr, j["job_id"]), "application/pdf")
+                n += 1
+            except Exception as e:  # noqa: BLE001 - the older PDF stays; the start-up rebuild tries again
+                log.warning("group PDF not refreshed for %s: %s", j["job_id"], e)
+        return n
 
     def _store(self, base: str, name: str, data: bytes, content_type: str) -> None:
         """One file of a session. A large one goes straight to Storage (single-use upload URL, then

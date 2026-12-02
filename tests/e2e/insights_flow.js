@@ -283,7 +283,8 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     // up to 4 models in one session (Phase H): one verdict over all of them, every pair, 4 colours
     const four = await session(p, REPO + '/data/sample_csv/cicids2017_sample.csv', 20, [0, 1, 2, 3]);
     await tab(p, four, 'overview', '#svc-headline');
-    log(/most efficient of 4 models|no model beats all 3 others|All 4 models tie/.test(await p.textContent('#svc-headline')), 'four models: the headline speaks about all 4 (' + await p.textContent('#svc-headline') + ')');
+    log(/best model for triage|No model meets the triage gate/.test(await p.textContent('#svc-headline')) &&
+        /most efficient of 4 models|no model beats all 3 others|All 4 models tie/.test(await p.textContent('#svc-gate-line')), 'four models: the gate headline, then the efficiency line about all 4 (' + await p.textContent('#svc-headline') + ' | ' + await p.textContent('#svc-gate-line') + ')');
     log((await p.$$('#svc-models-table tbody tr')).length === 4 && /Fair comparison/.test(await p.textContent('#svc-caveats')), 'four models: per-model table has 4 rows; caveat says "Fair comparison"');
     await tab(p, four, 'performance/comparison', '#svc-relative-table');
     log((await p.$$('#svc-relative-table thead th')).length === 6 && (await p.$$('#svc-pairs-table tbody tr')).length === 6 && (await p.$$('#svc-pair-ranking li')).length === 4,

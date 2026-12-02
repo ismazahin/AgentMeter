@@ -708,7 +708,7 @@ function groupPage(rows) {
   });
   // Overview: the group, not the opened run
   if ($("svc-headline")) $("svc-headline").textContent = heads.overview || "The " + rows.length + " runs";
-  ["svc-tiles", "svc-scores", "svc-full-verdict", "svc-verdict-note", "svc-findings", "svc-rep-line"].forEach(function (id) { if ($(id)) $(id).hidden = true; });
+  ["svc-tiles", "svc-scores", "svc-full-verdict", "svc-verdict-note", "svc-gate-line", "svc-findings", "svc-rep-line"].forEach(function (id) { if ($(id)) $(id).hidden = true; });
   var f = groupFindings(rows), box = $("svc-group-findings");
   if (!box && $("svc-changed-host")) { $("svc-changed-host").insertAdjacentHTML("beforebegin", '<div class="card rsec" id="svc-group-findings"><h2>Key findings</h2><ul class="findings"></ul></div>'); box = $("svc-group-findings"); }
   var g = gateResult(rows), gc = $("svc-gate");

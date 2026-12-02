@@ -91,7 +91,10 @@ def test_missing_values_say_not_measured(rendered):
 def test_single_model_report(rendered):
     t = text_of(rendered["mock-one"])
     assert "Is this model a fit" in t and "Pick " not in t and "Best: " not in t
-    assert "One model, so no head-to-head comparison" in t
+    # the verdict is the triage gate first (labelled input), then speed and cost
+    assert "Mistral 7B does not meet the triage gate. 14 alerts away." in t
+    assert "It missed 16 of 16 attacks." in t and "limit at most 15%" in t
+    assert "One model, so no head-to-head comparison" not in t
     assert "Target" in t                                           # bars compare with the score targets
 
 
@@ -169,3 +172,46 @@ def test_a_run_of_a_size_and_agents_group_has_an_across_the_runs_part():
     t = text_of(build_report_html(a, job={"job_id": "s1"}, group=rows))
     assert "Across the runs" in t and "4-bit, 1 agent (this run)" in t and "4-bit, 10 agents" in t
     assert "Across the runs" not in text_of(build_report_html(load("mock-one"), job={"job_id": "x"}))
+
+
+def test_page_one_leads_with_the_triage_gate(rendered):
+    """Gate first, then the efficiency head-to-head as a second line (it is no longer the headline)."""
+    t = text_of(rendered["synth-real-two"])
+    assert "No model meets the triage gate. Closest: Qwen2.5 7B, 14 alerts away." in t
+    assert "On resource efficiency alone: Qwen2.5 7B is more resource-efficient than Llama 3 8B" in t
+    assert "10.80 s and $0.77 per 1,000 flows." in t
+    assert 'class="gchecks"' in rendered["synth-real-two"]
+
+
+def test_unlabelled_session_keeps_the_efficiency_headline():
+    res = load("synth-real-two")
+    res = {**res, "triage": {**(res.get("triage") or {}),
+                             "per_model": [{k: v for k, v in m.items() if k not in ("n_attacks", "missed_attacks")} for m in res["triage"]["per_model"]]}}
+    t = text_of(build_report_html(res, job={"job_id": "x"}))
+    assert "triage gate" not in t.split("In plain words")[0]
+    assert "Qwen2.5 7B is more resource-efficient than Llama 3 8B" in t
+
+
+def test_group_run_shows_the_groups_gate():
+    """A run of a Size & agents group: its place in the group's gate, with the group table."""
+    from agentmeter.session.experiment import across_rows
+    base = load("mock-one")
+    runs = []
+    for i, (missed, fe, saw) in enumerate([(0, 1, 100.0), (6, 0, 99.7), (1, 0, 75.2), (3, 1, 69.4)]):
+        r = json.loads(json.dumps(base))
+        r["session"]["variant"] = {"precision": ["4bit", "4bit", "8bit", "8bit"][i], "agents": [2, 4, 2, 4][i], "label": ["4-bit, 2 agents", "4-bit, 4 agents", "8-bit, 2 agents", "8-bit, 4 agents"][i]}
+        r["session"]["n_flows"] = 10
+        tm = r["triage"]["per_model"][0]
+        tm.update(missed_attacks=missed, n_attacks=8, false_escalations=fe, n_benign=2)
+        r["output_reliability"]["per_model"][0]["valid_rate"] = 0.9 if i == 2 else 1.0
+        r["per_model"][0]["saw_efficiency_only"] = {**(r["per_model"][0].get("saw_efficiency_only") or {}), "composite_100": saw}
+        runs.append((f"job_{i}", r))
+    group = across_rows(runs, "job_0")
+    h = build_report_html(runs[0][1], job={"job_id": "job_0"}, group=group)
+    t = text_of(h)
+    assert "Mistral 7B, 4-bit, 2 agents does not meet the triage gate. One alert away." in t
+    assert "It escalated 1 of 2 benign alerts. It caught all 8 attacks and every answer was usable." in t
+    assert "In its Size & agents group" in t
+    assert "No setup meets the triage gate. This one is the closest, one alert away." in t
+    assert "Small sample (10 flows), the gate needs 20 to be firm" in t and "Only 2 benign alerts" in t
+    assert 'class="gtable"' in h and "4-bit, 2 agents (this run)" in t

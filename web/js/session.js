@@ -1056,7 +1056,11 @@ function overviewTab(res) {
   var real = env.provider === "real";
   var vNote = window.INSIGHTS ? INSIGHTS.verdictVsScore(res) : null;   // headline and score disagree: say why
   var items = caveatItems((rel ? rel.caveats : s.caveats) || []);
-  h.push('<div class="card" id="svc-verdict-card"><h2 class="headline" id="svc-headline">' + esc(rel ? headline(rel, pm) : oneHeadline(res)) + '</h2>' +
+  // the triage gate first (labelled input), then efficiency: the same rule as the PDF report and a Size & agents group
+  var gv = window.INSIGHTS && INSIGHTS.gateVerdict ? INSIGHTS.gateVerdict(res) : null, eff = rel ? headline(rel, pm) : oneHeadline(res);
+  var gateLine = gv ? gv.sub + " " + (rel ? "On resource efficiency alone: " + eff + (/[.!?]$/.test(eff) ? "" : ".") : eff.replace(/^.*? takes /, "It takes ")) : "";
+  h.push('<div class="card" id="svc-verdict-card"><h2 class="headline" id="svc-headline">' + esc(gv ? gv.head : eff) + '</h2>' +
+    (gv ? '<p class="verdict-note" id="svc-gate-line">' + esc(gateLine) + '</p>' : '') +
     (vNote ? '<p class="verdict-note" id="svc-verdict-note">' + esc(vNote) + '</p>' : '') + (rel ? tiles(res) : kpiTiles(res)) +
     '<p id="svc-env" class="small" style="margin:6px 0 0">' + (real ? '<span class="chip ok">Real GPU, ' + esc(gpuShort(env.gpu_name) || "unknown") + '</span>'
       : '<span class="chip warn">Demo (mock), not a model measurement</span>') + (lab ? "" : ' <span class="chip">Efficiency only</span>') + '</p>' +

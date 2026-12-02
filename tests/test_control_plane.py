@@ -549,3 +549,27 @@ def test_analyse_traffic_reads_addresses_only_from_the_owner_only_file():
     for col in ("src_ip", "dst_ip", "src_port"):
         assert re.findall(rf"\.{col}\b", src) and all(
             "x." + col in line or "x.src_ip" in line for line in src.splitlines() if re.search(rf"\.{col}\b", line)), col
+
+
+def test_last_run_of_a_group_refreshes_the_other_runs_pdfs(monkeypatch):
+    """A run's PDF is built before the later runs of its Size & agents group exist. When the last
+    run is done, the earlier runs' PDFs are rebuilt (so each carries the group's triage gate), and
+    never while a run of the group is still queued or running."""
+    from agentmeter.server import jobs_api
+    runs = [{"job_id": "a", "status": "done", "cp_uploaded": True, "experiment": {"id": "x"}},
+            {"job_id": "b", "status": "done", "cp_uploaded": True, "experiment": {"id": "x"}},
+            {"job_id": "c", "status": "running", "experiment": {"id": "x"}}]
+
+    class Mgr:
+        def experiment(self, exp):
+            return runs if exp == "x" else []
+    stored = []
+    monkeypatch.setattr(jobs_api, "report_pdf_bytes", lambda mgr, jid: b"%PDF " + jid.encode())
+    cp = control_plane.ControlPlane(control_plane.Client("http://127.0.0.1:9", "s" * 32), get_manager=Mgr, mode="test",
+                                    environment=lambda: {})
+    monkeypatch.setattr(cp, "_store", lambda base, name, data, ct: stored.append((base, name, data)))
+    assert cp.refresh_group_pdfs(runs[1]) == 0 and not stored              # c is still running
+    runs[2].update(status="done", cp_uploaded=True)
+    assert cp.refresh_group_pdfs(runs[2]) == 2
+    assert stored == [("/api/backend/sessions/a", "report.pdf", b"%PDF a"), ("/api/backend/sessions/b", "report.pdf", b"%PDF b")]
+    assert cp.refresh_group_pdfs({"job_id": "solo"}) == 0                  # outside a group: nothing

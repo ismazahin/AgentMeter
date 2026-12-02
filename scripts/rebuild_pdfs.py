@@ -36,11 +36,12 @@ sys.path.insert(0, str(REPO))
 from agentmeter.server import control_plane  # noqa: E402
 
 
-def build_pdf(res: dict, job_id: str, explanation: Optional[dict], prepared: Optional[dict]) -> tuple[bytes, str]:
+def build_pdf(res: dict, job_id: str, explanation: Optional[dict], prepared: Optional[dict],
+              group: Optional[list] = None) -> tuple[bytes, str]:
     """(pdf bytes, which layout): the full report, or the plain one when it cannot be built here."""
     try:
         from agentmeter.session.report_html import build_report_pdf
-        return build_report_pdf(res, job={"job_id": job_id}, explanation=explanation, prepared=prepared), "full"
+        return build_report_pdf(res, job={"job_id": job_id}, explanation=explanation, prepared=prepared, group=group), "full"
     except Exception as e:  # noqa: BLE001 - missing WeasyPrint/Pango/QuickJS: the plain report, said so
         from agentmeter.session.pdf_report import build_report_pdf as plain
         print(f"  full layout not available here ({e}), using the plain report")
@@ -88,7 +89,31 @@ def _turn(gentle: bool):
 def rebuild(client: control_plane.Client, only: Optional[str] = None, dry_run: bool = False,
             log: Callable[[str], None] = print, stale_only: bool = False, gentle: bool = False) -> dict[str, int]:
     out = {"rebuilt": 0, "skipped": 0, "failed": 0, "current": 0}
-    for s in client.call("GET", "/api/backend/sessions").get("sessions", []):
+    listed = client.call("GET", "/api/backend/sessions").get("sessions", [])
+    cache: dict[str, dict] = {}
+
+    def results(sid: str) -> dict:
+        if sid not in cache:
+            cache[sid] = json.loads(client.request("GET", f"/api/backend/sessions/{sid}/results").decode("utf-8"))
+        return cache[sid]
+
+    def group_of(sid: str, res: dict) -> list:
+        """Every stored run of this run's Size & agents group (the report's group gate and Across the runs)."""
+        exp = ((res.get("session") or {}).get("experiment") or {}).get("id")
+        if not exp:
+            return []
+        from agentmeter.session.experiment import across_rows
+        runs = []
+        for x in listed:
+            try:
+                r = res if x["id"] == sid else results(x["id"])
+            except Exception:  # noqa: BLE001 - a run whose results cannot be read is left out
+                continue
+            if ((r.get("session") or {}).get("experiment") or {}).get("id") == exp:
+                runs.append((x["id"], r))
+        return across_rows(runs, sid) if len(runs) > 1 else []
+
+    for s in listed:
         sid, files = s["id"], set(s.get("files") or [])
         if only and sid != only:
             continue
@@ -103,12 +128,12 @@ def rebuild(client: control_plane.Client, only: Optional[str] = None, dry_run: b
             out["skipped"] += 1
             continue
         try:
-            res = json.loads(client.request("GET", f"/api/backend/sessions/{sid}/results").decode("utf-8"))
+            res = results(sid)
             get = lambda n, sid=sid: json.loads(client.request("GET", f"/api/backend/sessions/{sid}/files/{n}").decode("utf-8"))  # noqa: E731
             explanation = get("explanation.json") if "explanation.json" in files else None
             prepared = (get("manifest.json") or {}).get("prepared_set") if "manifest.json" in files else None
             with _turn(gentle):
-                pdf, layout = build_pdf(res, sid, explanation, prepared)
+                pdf, layout = build_pdf(res, sid, explanation, prepared, group_of(sid, res))
             client.call("PUT", f"/api/backend/sessions/{sid}/files/report.pdf", raw=pdf, content_type="application/pdf")
             log(f"{sid}: rebuilt ({layout} layout, {len(pdf):,} bytes"
                 + (", with the reading paragraphs" if (explanation or {}).get("report") else "") + ")")

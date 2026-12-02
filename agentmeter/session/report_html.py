@@ -45,7 +45,7 @@ _DIR = Path(__file__).resolve().parent / "report_templates"
 # Written into every PDF's metadata (Keywords). scripts/rebuild_pdfs.py --stale-only rebuilds a stored
 # PDF only when it lacks the current marker, so each rental redoes nothing that is already current.
 # Raise the number whenever the report's layout or content rules change.
-LAYOUT = "agentmeter-report-layout-3"
+LAYOUT = "agentmeter-report-layout-4"   # 4: page one leads with the triage gate
 
 
 # ---------------------------------------------------------------- number formats (as the web shows them)
@@ -243,7 +243,81 @@ class Report:
                 f'<div class="meta">{meta}</div></header>')
 
     # ================================================================ FRONT
+    # ---- the triage gate first (the same rule as the website), then efficiency
+    def gate_name(self) -> str:
+        """The subject of a one-model verdict: "Qwen2.5 7B, 4-bit, 2 agents"."""
+        lab = ((self.s.get("variant") or {}).get("label")) if isinstance(self.s.get("variant"), dict) else None
+        return self.nick(self.models[0]) + (f", {lab}" if lab else "") if self.models else ""
+
+    def gate_verdict(self) -> Optional[dict]:
+        if not hasattr(self, "_gv"):
+            self._gv = self.I.call("gateVerdict", self.gate_name() if len(self.models) == 1 else None, default=None)
+        return self._gv
+
+    def group_gate(self) -> Optional[dict]:
+        """This run's place in its Size & agents group's gate (None outside a group or before its other runs finish)."""
+        g = self.group
+        if len(g) < 2:
+            return None
+        lim = next((r.get("gate_limits") for r in g if r.get("gate_limits")), None) or (self.res.get("triage") or {}).get("gate")
+        cells = [{"key": r.get("session_id") + "|" + str(i), "label": r.get("label"), "missed": r.get("missed"), "n_attacks": r.get("n_attacks"),
+                  "fe": r.get("fe"), "n_benign": r.get("n_benign"), "valid_rate": r.get("valid"), "n_flows": r.get("n_flows"), "saw": r.get("saw"),
+                  "me": bool(r.get("me"))} for i, r in enumerate(g)]
+        me = next((c["key"] for c in cells if c["me"]), None)
+        return self.I.call("groupGateLine", cells, lim, me, default=None, with_res=False)
+
+    def gate_block(self) -> str:
+        """Page one under the verdict: the three gate checks, sample warnings and the group's gate table."""
+        v = self.gate_verdict()
+        if not v:
+            return ""
+        r, g = v["row"], v["g"]
+        L = g["limits"]
+        ck = r["checks"]
+
+        def box(c, label, val, lim):
+            if c["na"]:
+                return f'<div class="gck na"><span class="k">{e(label)}</span><span class="v">nothing to check</span><span class="l">{e(lim)}</span></div>'
+            return (f'<div class="gck {"ok" if c["ok"] else "no"}"><span class="k">{e(label)}</span><span class="v">{e(val)}</span>'
+                    f'<span class="l">{e(lim)} {"✓" if c["ok"] else "✗"}</span></div>')
+        pct = lambda x: fpct(x, 0) if x is not None and abs(x * 100 - round(x * 100)) < 1e-6 else fpct(x)   # noqa: E731
+        boxes = (box(ck["missed"], "Attacks missed", f'{r["missed"]} of {r["n_attacks"]}', f'{pct(ck["missed"]["value"])}, limit at most {pct(L["missed"])}')
+                 + box(ck["fe"], "Benign escalated", f'{r["fe"]} of {r["n_benign"]}', f'{pct(ck["fe"]["value"])}, limit at most {pct(L["fe"])}')
+                 + box(ck["valid"], "Usable answers", pct(r.get("valid_rate")), f'limit at least {pct(L["valid"])}'))
+        who = (f'<p class="gwho">{self.mname(r["key"])}</p>' if len(self.models) > 1 else "")
+        warn = []
+        if g.get("small"):
+            warn.append(f'Small sample ({fint(g.get("n_flows"))} flows), the gate needs {self.I._ctx.eval("INSIGHTS.SMALL_N")} to be firm')
+        if g.get("few_benign"):
+            warn.append(f'Only {fint(g.get("n_benign"))} benign alert{"" if g.get("n_benign") == 1 else "s"}')
+        chips = ('<p class="gwarn">' + "".join(f"<span>{e(w)}</span>" for w in warn) + "</p>") if warn else ""
+        out = f'{who}<div class="gchecks">{boxes}</div>{chips}'
+        gg = self.group_gate()
+        if gg:
+            rows = []
+            for c in gg["g"]["rows"]:
+                k = c["checks"]
+                cell = lambda x, t: (f'<span class="gx">{e(t)}</span>' if not x["ok"] and not x["na"] else ("nothing to check" if x["na"] else e(t)))  # noqa: E731
+                lab = e(c.get("label") or "") + (" (this run)" if c.get("me") else "")
+                rows.append([f"<b>{lab}</b>" if c.get("me") else lab,
+                             cell(k["missed"], f'{c["missed"]} of {c["n_attacks"]}'), cell(k["fe"], f'{c["fe"]} of {c["n_benign"]}'),
+                             cell(k["valid"], pct(c.get("valid_rate"))),
+                             "passes" if c["pass"] else (f'{c["away"]} alert{"" if c["away"] == 1 else "s"} away'),
+                             fnum(c.get("saw"), 1) if c.get("saw") is not None else "–"])
+            out += ('<div class="ggroup"><p class="kicker">In its Size &amp; agents group</p>'
+                    f'<p class="gline">{e(gg["line"])}</p>'
+                    + self.table(["Setup", f"Attacks missed<small>at most {pct(L['missed'])}</small>", f"Benign escalated<small>at most {pct(L['fe'])}</small>",
+                                  f"Usable answers<small>at least {pct(L['valid'])}</small>", "Gate", "SAW efficiency"], rows, num=(1, 2, 3, 5), cls="gtable")
+                    + "</div>")
+        return out
+
     def headline(self) -> str:
+        v = self.gate_verdict()
+        if v:
+            return v["head"]
+        return self.efficiency_headline()
+
+    def efficiency_headline(self) -> str:
         rel = self.rel
         if not rel:
             return f"{self.nick(self.models[0])} on its own. One model, so no head-to-head comparison."
@@ -517,9 +591,21 @@ class Report:
                '<span class="tag nt">Not tested</span> shown for context.'
                + (' <span class="likely">Highlighted text</span> is a likely reason from a model\'s design, not a measurement.'
                   if self.ex.get("cards") or self.ex.get("why") else "") + '</p>')
+        v = self.gate_verdict()
+        if v:
+            # the gate decides the headline: what the run did against it, then speed and cost, then the efficiency head-to-head
+            r = v["row"]
+            pm = next((m for m in self.pm if m.get("model") == r["key"]), {})
+            lat = ((pm.get("efficiency") or {}).get("end_to_end") or {}).get("mean_latency_s")
+            cost = next((c.get("cost_per_1k_flows_usd") for c in (self.res.get("cost_energy") or {}).get("per_model") or [] if c.get("model") == r["key"]), None)
+            pace = (f" {ftime(lat)}" + (f" and {fusd(cost)} per 1,000 flows." if cost is not None else " per flow.")) if lat is not None else ""
+            eff = (f'<p class="vnote">On resource efficiency alone: {e(self.efficiency_headline())}</p>' if self.rel else "")
+            top = (f'<h1>{e(self.headline())}</h1><p class="gsub">{e(self.plain(v["sub"]))}{e(pace)}</p>' + self.gate_block() + eff)
+        else:
+            top = (f'<h1>{e(self.headline())}</h1>'
+                   + (f'<p class="vnote">{e(self.plain(self.I.call("verdictVsScore")))}</p>' if self.I.call("verdictVsScore") else ""))
         return (f'<section class="page front">{self.head(True)}{demo}<p class="kicker">Verdict</p>'
-                f'<h1>{e(self.headline())}</h1>'
-                + (f'<p class="vnote">{e(self.plain(self.I.call("verdictVsScore")))}</p>' if self.I.call("verdictVsScore") else "")
+                + top
                 + f'<p class="sub">{e(sub)}</p>'
                 f'<p class="kicker">In plain words</p>{self.takeaways()}{self.picks()}{key}{self.setup()}{self.caveats()}</section>')
 

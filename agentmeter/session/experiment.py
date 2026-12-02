@@ -164,7 +164,7 @@ def ungrade(payload: dict[str, Any]) -> int:
 def across_rows(runs: list[tuple[str, dict[str, Any]]], me: str) -> list[dict[str, Any]]:
     """One row per (run, model) of a Size & agents group, for the report's "Across the runs" part:
     [(session id, results)] -> label, agents, time and the slowest step, tokens, re-sent share,
-    valid answers, cost and energy. The same reading as the web's Across the runs cards."""
+    valid answers, cost and energy, and the triage gate's inputs. The same reading as the web's Across the runs cards."""
     def v(res):
         x = (res.get("session") or {}).get("variant") or {}
         return x.get("precision") or STANDARD_PRECISION, int(x.get("agents") or STANDARD_AGENTS)
@@ -176,6 +176,7 @@ def across_rows(runs: list[tuple[str, dict[str, Any]]], me: str) -> list[dict[st
         ag = {m.get("model"): m for m in (res.get("agents") or {}).get("per_model") or []}
         rel = {m.get("model"): m for m in (res.get("output_reliability") or {}).get("per_model") or []}
         ce = {m.get("model"): m for m in (res.get("cost_energy") or {}).get("per_model") or []}
+        tri = {m.get("model"): m for m in (res.get("triage") or {}).get("per_model") or []}
         for pm in res.get("per_model") or []:
             m = pm.get("model")
             e2e = (pm.get("efficiency") or {}).get("end_to_end") or {}
@@ -189,5 +190,11 @@ def across_rows(runs: list[tuple[str, dict[str, Any]]], me: str) -> list[dict[st
                         "resent": ((ag.get(m) or {}).get("overhead") or {}).get("handoff_share_of_total"),
                         "valid": (rel.get(m) or {}).get("valid_rate"),
                         "cost_1k": c.get("cost_per_1k_flows_usd"),
-                        "wh_1k": c["wh_per_flow"] * 1000 if c.get("wh_per_flow") is not None else None})
+                        "wh_1k": c["wh_per_flow"] * 1000 if c.get("wh_per_flow") is not None else None,
+                        # the triage gate's inputs (the report leads with the group's gate verdict)
+                        "missed": (tri.get(m) or {}).get("missed_attacks"), "n_attacks": (tri.get(m) or {}).get("n_attacks"),
+                        "fe": (tri.get(m) or {}).get("false_escalations"), "n_benign": (tri.get(m) or {}).get("n_benign"),
+                        "n_flows": (res.get("session") or {}).get("n_flows"),
+                        "saw": (pm.get("saw_efficiency_only") or pm.get("saw") or {}).get("composite_100"),
+                        "gate_limits": (res.get("triage") or {}).get("gate")})
     return out

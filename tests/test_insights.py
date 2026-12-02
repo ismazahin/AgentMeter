@@ -711,3 +711,38 @@ def test_project_setups_no_tag_when_every_setup_ties():
     g = call("setupGroups", GROUP)[0]
     rows = call("projectSetups", g, {"flows": 100})                   # every setup fits on 1 GPU
     assert not any(r["cheapest"] for r in rows) and all(r["all_cheapest"] for r in rows)
+
+
+def _gate_session(rows):
+    """rows: (model, missed, n_attacks, false escalations, n_benign, valid rate, SAW efficiency)."""
+    lim = {"max_missed_attack_rate": 0.15, "max_false_escalation_rate": 0.3, "min_valid_rate": 0.95}
+    return {"session": {"n_flows": 10},
+            "triage": {"gate": lim, "per_model": [{"model": m, "missed_attacks": a, "n_attacks": na, "false_escalations": f, "n_benign": nb} for m, a, na, f, nb, _, _ in rows]},
+            "output_reliability": {"per_model": [{"model": m, "valid_rate": v} for m, *_, v, _ in rows]},
+            "per_model": [{"model": m, "saw_efficiency_only": {"composite_100": s}} for m, *_, s in rows]}
+
+
+def test_gate_verdict_puts_the_triage_gate_first():
+    one = call("gateVerdict", _gate_session([("Qwen/Qwen2.5-7B-Instruct", 0, 8, 1, 2, 1.0, 100)]), "Qwen2.5 7B, 4-bit, 2 agents")
+    assert one["head"] == "Qwen2.5 7B, 4-bit, 2 agents does not meet the triage gate. One alert away."
+    assert one["sub"] == "It escalated 1 of 2 benign alerts. It caught all 8 attacks and every answer was usable."
+    two = call("gateVerdict", _gate_session([("a/Fast", 6, 8, 0, 2, 1.0, 99), ("b/Careful", 1, 8, 0, 2, 1.0, 70)]))
+    assert two["head"] == "Careful is the best model for triage."              # passes, though less efficient
+    assert two["sub"].startswith("It meets every triage limit, the only one of the 2 models that does.")
+    none = call("gateVerdict", _gate_session([("a/A", 3, 8, 0, 2, 1.0, 90), ("b/B", 2, 8, 0, 2, 1.0, 80)]))
+    assert none["head"] == "No model meets the triage gate. Closest: B, one alert away."
+    unlabelled = _gate_session([("a/A", 0, 8, 0, 2, 1.0, 90)])
+    unlabelled["triage"]["per_model"][0].pop("n_attacks")
+    assert call("gateVerdict", unlabelled) is None                              # no labels: the efficiency headline stays
+
+
+def test_group_gate_line_places_this_run_in_its_group():
+    lim = {"max_missed_attack_rate": 0.15, "max_false_escalation_rate": 0.3, "min_valid_rate": 0.95}
+    cells = [{"key": k, "label": k, "missed": a, "n_attacks": 8, "fe": f, "n_benign": 2, "valid_rate": v, "n_flows": 10, "saw": s}
+             for k, a, f, v, s in [("4-bit, 2 agents", 0, 1, 1.0, 100), ("4-bit, 4 agents", 6, 0, 1.0, 99.7),
+                                   ("8-bit, 2 agents", 1, 0, 0.9, 75.2), ("8-bit, 4 agents", 3, 1, 1.0, 69.4)]]
+    me = call("groupGateLine", cells, lim, "4-bit, 2 agents")["line"]
+    assert me == ("No setup meets the triage gate. This one is the closest, one alert away. 8-bit, 2 agents is also one alert away, "
+                  "and this one has the better SAW efficiency (100 against 75).")
+    assert call("groupGateLine", cells, lim, "8-bit, 2 agents")["line"].endswith("This one is also one alert away, with a lower SAW efficiency.")
+    assert call("groupGateLine", cells, lim, "4-bit, 4 agents")["line"].endswith("This one is 5 alerts away.")

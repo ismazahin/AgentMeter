@@ -69,3 +69,20 @@ def test_stale_only_rebuilds_old_pdfs_once_and_skips_current_ones(monkeypatch, t
     assert set(c.put) == {"/api/backend/sessions/job_old/files/report.pdf",
                           "/api/backend/sessions/job_explained_later/files/report.pdf"}
     assert not (tmp_path / "busy.lock.info").exists()                      # the machine lock was released
+
+
+def test_a_group_run_is_rebuilt_with_its_groups_other_runs(monkeypatch):
+    """The rebuilt PDF of a Size & agents run gets every stored run of its group (its gate table)."""
+    res = json.loads((ROOT / "tests" / "fixtures" / "report" / "mock-one.json").read_text())
+    runs = {}
+    for i, sid in enumerate(["job_a", "job_b", "job_c"]):
+        r = json.loads(json.dumps(res))
+        r["session"]["experiment"] = {"id": "exp_1" if i < 2 else "exp_2", "index": i + 1, "total": 2}
+        r["session"]["variant"] = {"precision": "4bit", "agents": [2, 4, 2][i]}
+        runs[sid] = {"results": r, "files": {}}
+    seen = {}
+    monkeypatch.setattr(rb, "build_pdf", lambda res, sid, ex, prep, group=None: (seen.__setitem__(sid, group) or b"%PDF-1", "full"))
+    out = rb.rebuild(FakeClient(runs), log=lambda s: None)
+    assert out["rebuilt"] == 3
+    assert [r["session_id"] for r in seen["job_a"]] == ["job_a", "job_b"] and seen["job_a"][0]["me"]
+    assert seen["job_c"] == []                                   # alone in its group: no group table

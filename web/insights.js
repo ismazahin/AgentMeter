@@ -1690,7 +1690,78 @@
       small: nf < SMALL_N, n_flows: nf, n_attacks: Math.max.apply(null, rows.map(function (r) { return num(r.n_attacks) || 0; })), n_benign: nb, few_benign: nb > 0 && nb <= 3 };
   }
 
-  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, triageGate: triageGate, rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
+  // The triage gate of one session, per model (the same rule as a Size & agents group): a model
+  // must meet every gate limit, then the SAW efficiency score ranks those that do. The session
+  // page and the PDF report lead with it. null without labels (the gate cannot be checked).
+  function gateCells(res) {
+    var o = {}, s = {}, nf = ((res || {}).session || {}).n_flows;
+    (((res || {}).output_reliability || {}).per_model || []).forEach(function (m) { o[m.model] = m; });
+    ((res || {}).per_model || []).forEach(function (m) { s[m.model] = m; });
+    return (((res || {}).triage || {}).per_model || []).map(function (m) {
+      var p = s[m.model] || {}, e = (p.efficiency || {}).end_to_end || {};
+      return { key: m.model, missed: m.missed_attacks, n_attacks: m.n_attacks, fe: m.false_escalations, n_benign: m.n_benign,
+        valid_rate: (o[m.model] || {}).valid_rate, n_flows: nf, saw: (p.saw_efficiency_only || p.saw || {}).composite_100, latency: e.mean_latency_s };
+    });
+  }
+  function sessionGate(res) { return triageGate(gateCells(res), ((res || {}).triage || {}).gate); }
+  function gateAwayText(n) { return n === 1 ? "one alert away" : n + " alerts away"; }
+  // what a gate row did, failures first: "It escalated 1 of 2 benign alerts. It caught all 8 attacks and every answer was usable."
+  function gateDetail(r) {
+    var bad = [], good = [], k = r.checks, pl = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
+    if (!k.missed.na) {
+      if (k.missed.ok) good.push(r.missed === 0 ? (r.n_attacks === 1 ? "caught the 1 attack" : "caught all " + pl(r.n_attacks, "attack")) : "caught " + (r.n_attacks - r.missed) + " of " + pl(r.n_attacks, "attack"));
+      else bad.push("missed " + r.missed + " of " + pl(r.n_attacks, "attack"));
+    }
+    if (!k.fe.na) (k.fe.ok ? good : bad).push(r.fe === 0 ? (r.n_benign === 1 ? "did not escalate the 1 benign alert" : "escalated none of the " + pl(r.n_benign, "benign alert")) : "escalated " + r.fe + " of " + pl(r.n_benign, "benign alert"));
+    if (!k.valid.na) {
+      if (k.valid.ok) good.push(r.valid_rate >= 1 - 1e-9 ? "every answer was usable" : pct(r.valid_rate) + " of answers were usable");
+      else bad.push("gave usable answers for only " + pct(r.valid_rate) + " of flows");
+    }
+    var it = function (xs) { return xs.length ? "It " + andList(xs) + "." : ""; };
+    return [it(bad), it(good)].filter(Boolean).join(" ");
+  }
+  // The headline of a session: {head, sub, g}. name names the subject of a one-model session
+  // ("Qwen2.5 7B, 4-bit, 2 agents"); without it the headline starts with the verb.
+  function gateVerdict(res, name) {
+    var g = sessionGate(res);
+    if (!g) return null;
+    var cap = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+    if (g.rows.length === 1) {
+      var r = g.rows[0], v = r.pass ? "meets the triage gate." : "does not meet the triage gate. " + cap(gateAwayText(r.away)) + ".";
+      return { head: name ? name + " " + v : cap(v), sub: gateDetail(r), g: g, row: r };
+    }
+    var n = g.rows.length;
+    if (g.best) {
+      return { head: nick(g.best.key) + " is the best model for triage.", g: g, row: g.best,
+        sub: (g.pass.length > 1 ? "It meets every triage limit and has the best SAW efficiency of the " + g.pass.length + " models that do. "
+          : "It meets every triage limit, the only one of the " + n + " models that does. ") + gateDetail(g.best) };
+    }
+    var c = g.closest;
+    return { head: "No model meets the triage gate. Closest: " + nick(c.key) + ", " + gateAwayText(c.away) + ".", g: g, row: c,
+      sub: gateDetail(c) };
+  }
+  // A Size & agents group's gate, said about one of its runs (me: the cell key of this run).
+  // cells: {key, label, missed, n_attacks, fe, n_benign, valid_rate, n_flows, saw}.
+  function groupGateLine(cells, limits, me) {
+    var g = triageGate(cells, limits);
+    if (!g || g.rows.length < 2) return null;
+    var lab = function (r) { return r.label || nick(r.key); }, mine = g.rows.filter(function (r) { return r.key === me; })[0];
+    var line;
+    if (g.best) {
+      line = g.best === mine ? (g.pass.length > 1 ? "This setup is the best for triage in its group. It meets every limit and has the best SAW efficiency of the " + g.pass.length + " setups that do."
+          : "This setup is the best for triage in its group, the only one of the " + g.rows.length + " setups that meets every limit.")
+        : lab(g.best) + " is the best setup for triage in this group." + (mine ? (mine.pass ? " This one also passes, with a lower SAW efficiency." : " This one is " + gateAwayText(mine.away) + ".") : "");
+    } else {
+      var c = g.closest;
+      line = "No setup meets the triage gate. " + (c === mine
+        ? "This one is the closest, " + gateAwayText(c.away) + "." + (g.also ? " " + lab(g.also) + " is also " + gateAwayText(g.also.away) + ", and this one has the better SAW efficiency" +
+            (c.saw != null && g.also.saw != null ? " (" + Math.round(c.saw) + " against " + Math.round(g.also.saw) + ")." : ".") : "")
+        : "The closest is " + lab(c) + ", " + gateAwayText(c.away) + "." + (!mine ? "" : mine.away === c.away ? " This one is also " + gateAwayText(mine.away) + ", with a lower SAW efficiency." : " This one is " + gateAwayText(mine.away) + "."));
+    }
+    return { line: line, g: g, me: mine || null };
+  }
+
+  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, triageGate: triageGate, sessionGate: sessionGate, gateVerdict: gateVerdict, gateDetail: gateDetail, groupGateLine: groupGateLine,rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
               weightStability: weightStability, stabilitySentence: stabilitySentence, classMetrics: classMetrics,
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,

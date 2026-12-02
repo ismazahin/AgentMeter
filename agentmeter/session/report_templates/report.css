@@ -168,3 +168,22 @@ section.q h3 { break-after: avoid; font-size: 10pt; margin: 0 0 2px; padding-top
 .back .cols2 h4 { color: var(--text); font-size: 8.8pt; margin: 6px 0 2px; break-after: avoid; }
 .back .cols2 p { margin: 0 0 4px; }
 svg text { font-family: "Inter"; }
+
+/* page one: the triage gate (layout 4) */
+.gsub { margin: 2px 0 6px; font-size: 9.2pt; }
+.gwho { margin: 0 0 3px; font-weight: 600; }
+.gchecks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; margin: 4px 0 4px; }
+.gck { border-radius: 6px; padding: 6px 9px; background: var(--paper); }
+.gck .k { display: block; font-size: 7.4pt; color: var(--muted); font-weight: 600; }
+.gck .v { display: block; font: 800 13pt/1.15 "Inter Tight"; letter-spacing: -.01em; }
+.gck .l { display: block; font-size: 7.4pt; color: var(--muted); }
+.gck.ok { background: #E6F5EC; } .gck.ok .v { color: #157F4B; }
+.gck.no { background: #FBE7E5; } .gck.no .v { color: #B3261E; }
+.gck.na .v { font-size: 9pt; color: var(--muted); }
+.gwarn { margin: 2px 0 4px; display: flex; flex-wrap: wrap; gap: 5px; }
+.gwarn span { font-size: 7.4pt; font-weight: 600; color: #8A3A0B; background: #FFF4EC; border-radius: 9px; padding: 1px 7px; }
+.ggroup { margin-top: 2px; }
+.gline { margin: 0 0 3px; font-size: 8.6pt; }
+table.gtable td, table.gtable th { font-size: 7.6pt; white-space: nowrap; }
+table.gtable th small { display: block; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--faint); }
+.gx { color: #B3261E; font-weight: 600; }

@@ -581,11 +581,75 @@ function groupExt(rows, k) {
   var b = l[0], w = l[l.length - 1], f = MXM[k][2];
   return { best: runName(b), worst: runName(w), bv: f(mxGet(b, k)), wv: f(mxGet(w, k)), tie: f(mxGet(b, k)) === f(mxGet(w, k)), lo: mxGet(w, k) };
 }
+// ---------- Best for triage: the triage gate first, then SAW efficiency (2026-12-02 design) ----------
+function gateResult(rows) {
+  var limits = null;
+  var cells = rows.filter(function (r) { return r.res; }).map(function (r) {
+    var x = r.res, t = acrossPick((x.triage || {}).per_model, r.model), o = acrossPick((x.output_reliability || {}).per_model, r.model), pm = acrossPick(x.per_model, r.model);
+    if (!limits && (x.triage || {}).gate) limits = x.triage.gate;
+    return { key: r, missed: t.missed_attacks, n_attacks: t.n_attacks, fe: t.false_escalations, n_benign: t.n_benign, valid_rate: o.valid_rate,
+      n_flows: (x.session || {}).n_flows, saw: (pm.saw_efficiency_only || pm.saw || {}).composite_100, latency: mxGet(r, "mean_latency_s") };
+  });
+  return limits && typeof INSIGHTS !== "undefined" && INSIGHTS.triageGate ? INSIGHTS.triageGate(cells, limits) : null;
+}
+var GATE_LABEL = { missed: "attacks missed", fe: "benign escalated", valid: "usable answers" };
+function gatePct(v) { return v == null ? "—" : (Math.round(v * 1000) / 10) + "%"; }
+function gateAway(n) { return n + " alert" + (n === 1 ? "" : "s") + " away"; }
+function gateHead(g) { return g.best ? runName(g.best.key) + " is the best setup for triage" : "No setup meets the triage gate"; }
+function gateWhy(g) {
+  var caught = function (r) { return (r.n_attacks - r.missed) + " of " + r.n_attacks + " attacks"; };
+  if (g.best) {
+    var b = g.best;
+    return (g.pass.length > 1 ? "Meets every triage limit and is the most efficient of the " + g.pass.length + " setups that do. " : "Meets every triage limit, the only setup that does. ") +
+      "Catches " + caught(b) + ", " + fmtTime(b.latency) + " per flow.";
+  }
+  var c = g.closest, ck = c.checks, miss = [];
+  if (!ck.missed.ok) miss.push("misses " + c.missed + " of " + c.n_attacks + " attacks");
+  if (!ck.fe.ok) miss.push("escalated " + c.fe + " of " + c.n_benign + " benign alerts");
+  if (!ck.valid.ok) miss.push("usable answers " + gatePct(c.valid_rate));
+  var what = (ck.missed.ok && !ck.missed.na ? "Catches " + caught(c) + " but " : "") + miss.join(" and ");
+  return "Closest: " + runName(c.key) + ". " + what.charAt(0).toUpperCase() + what.slice(1) + ". " +
+    (c.away === 1 ? "One alert away from passing." : gateAway(c.away) + " from passing.");
+}
+function gateCard(g) {
+  var L = g.limits, rows = g.rows, top = g.best || g.closest;
+  var chips = (g.best ? '<span class="chip ok">Passes the triage gate</span>' : '<span class="chip bad">0 of ' + rows.length + ' setups pass</span>') +
+    (top.saw != null ? '<span class="chip">SAW efficiency ' + Math.round(top.saw) + '</span>' : "") +
+    (g.best ? '<span class="chip">' + g.pass.length + ' of ' + rows.length + ' setups pass</span>' : "") +
+    (g.few_benign ? '<span class="chip warn">Only ' + g.n_benign + ' benign alert' + (g.n_benign === 1 ? "" : "s") + '</span>' : "") +
+    (g.small ? '<span class="chip warn">Small sample (' + g.n_flows + ' flows), the gate needs ' + INSIGHTS.SMALL_N + ' to be firm</span>' : "");
+  var li = function (r, right) { return '<li>' + swatch(r.key) + '<span>' + esc(runName(r.key)) + '</span>' + right + '</li>'; };
+  var stage2 = rows.map(function (r) {
+    return li(r, r.pass ? '<span class="why-ok">passes</span>' : '<span class="why-x">' + esc(r.failed.map(function (f) { return GATE_LABEL[f]; }).join(", ")) + '</span>');
+  }).join("");
+  var stage3 = g.best
+    ? '<div class="gate-stage" id="svc-gate-pick"><span class="lbl">3. Most efficient that passes</span><span class="big">' + esc(runName(g.best.key)) + '</span><ul><li class="muted">SAW efficiency ' + Math.round(g.best.saw) +
+      (g.also ? '. Next: ' + esc(runName(g.also.key)) + ', SAW ' + Math.round(g.also.saw) : "") + '.</li></ul></div>'
+    : '<div class="gate-stage gate-none" id="svc-gate-pick"><span class="lbl">3. Most efficient that passes</span><span class="big muted">None</span><ul><li class="muted">Closest instead: ' + esc(runName(g.closest.key)) +
+      (g.closest.saw != null ? ', SAW ' + Math.round(g.closest.saw) : "") + '.' + (g.also ? ' Also ' + gateAway(g.also.away) + ': ' + esc(runName(g.also.key)) + (g.also.saw != null ? ', SAW ' + Math.round(g.also.saw) : "") + '.' : "") + '</li></ul></div>';
+  var cell = function (c, txt) { return '<td><span class="gate-ck ' + (c.na ? "na" : c.ok ? "ok" : "no") + '">' + (c.na ? "nothing to check" : c.ok ? "meets" : "misses") + '</span>' + (c.na ? "" : txt) + '</td>'; };
+  var table = '<div class="table-wrap"><table id="svc-gate-table"><thead><tr><th>Setup</th><th>Attacks missed<span class="lim">at most ' + gatePct(L.missed) + '</span></th>' +
+    '<th>Benign escalated<span class="lim">at most ' + gatePct(L.fe) + '</span></th><th>Usable answers<span class="lim">at least ' + gatePct(L.valid) + '</span></th><th>Gate</th><th>SAW efficiency</th></tr></thead><tbody>' +
+    rows.map(function (r) {
+      var k = r.checks, isTop = r === top;
+      return '<tr' + (isTop ? ' class="gate-top"' : "") + '><td>' + swatch(r.key) + esc(runName(r.key)) + (isTop ? ' <span class="chip gate-tag ' + (g.best ? "ok" : "warn") + '">' + (g.best ? "best" : "closest") + '</span>' : "") + '</td>' +
+        cell(k.missed, r.missed + " of " + r.n_attacks) + cell(k.fe, r.fe + " of " + r.n_benign) + cell(k.valid, gatePct(r.valid_rate)) +
+        '<td>' + (r.pass ? '<span class="gate-ck ok">passes</span>' : '<span class="muted">' + gateAway(r.away) + '</span>') + '</td>' +
+        '<td><span class="db"><span class="t"><i style="width:' + Math.max(2, Math.min(100, r.saw || 0)).toFixed(1) + '%"></i></span><span class="num">' + (r.saw == null ? "—" : Math.round(r.saw)) + '</span></span></td></tr>';
+    }).join("") + '</tbody></table></div>';
+  return '<div class="card rsec" id="svc-gate"><h2>Best for triage' + infoI("A setup must meet every limit of the triage gate to be recommended: attacks missed at most " + gatePct(L.missed) + ", benign alerts escalated at most " + gatePct(L.fe) +
+      ", usable answers at least " + gatePct(L.valid) + ". The limits are Tier-2 analyst level from published research (SIR-Bench), lower end. The SAW efficiency score (latency, GPU memory, tokens against fixed targets) then ranks the setups that pass. If none pass, the closest is the one the fewest alerts away from passing, then the higher SAW score.") + '</h2>' +
+    '<p class="gate-why" id="svc-gate-why">' + esc(gateWhy(g)) + '</p><div class="chips">' + chips + '</div>' +
+    '<div class="gate-funnel"><div class="gate-stage"><span class="lbl">1. Setups tested</span><span class="big">' + rows.length + '</span><ul>' + rows.map(function (r) { return li(r, ""); }).join("") + '</ul></div>' +
+    '<div class="gate-stage"><span class="lbl">2. Meet the triage gate</span><span class="big">' + g.pass.length + '</span><ul>' + stage2 + '</ul></div>' + stage3 + '</div>' + table + '</div>';
+}
 function groupHeads(rows) {
   var t = groupExt(rows, "mean_latency_s"), c = groupExt(rows, "cost"), m = groupExt(rows, "missed"), v = groupExt(rows, "valid"), k = groupExt(rows, "tokens");
   var n = rows.filter(function (r) { return r.res; }).length;
   var top = !t ? "" : c && !c.tie && c.best === t.best ? t.best + " is the fastest and cheapest of " + n + " runs" : t.tie ? "Every run takes " + t.bv + " per flow" :
     t.best + " is the fastest of " + n + " runs" + (c && !c.tie ? ", " + c.best + " the cheapest" : "");
+  var g = gateResult(rows);
+  if (g) top = gateHead(g);                  // the triage gate first, then efficiency (not speed alone)
   var two = function (x, a, b, unit) { return x.tie ? "" : a + ": " + x.best + ", " + x.bv + unit + ". " + b + ": " + x.worst + ", " + x.wv; };
   return {
     overview: top, recommendations: top,
@@ -596,7 +660,10 @@ function groupHeads(rows) {
   };
 }
 function groupFindings(rows) {
-  var out = [], add = function (k, a, b, unit) { var x = groupExt(rows, k); if (x && !x.tie) out.push([k, a + ": " + x.best + ", " + x.bv + unit + ". " + b + ": " + x.worst + ", " + x.wv + "."]); };
+  var out = [], g = gateResult(rows);
+  if (g) out.push(["gate", g.best ? g.pass.length + " of " + g.rows.length + " setups meet the triage gate. " + runName(g.best.key) + " is the most efficient of them."
+    : "No setup meets the triage gate. " + runName(g.closest.key) + (g.also ? " and " + runName(g.also.key) + " are each " : " is ") + gateAway(g.closest.away) + "."]);
+  var add = function (k, a, b, unit) { var x = groupExt(rows, k); if (x && !x.tie) out.push([k, a + ": " + x.best + ", " + x.bv + unit + ". " + b + ": " + x.worst + ", " + x.wv + "."]); };
   add("mean_latency_s", "Fastest", "Slowest", " per flow");
   add("cost", "Cheapest", "Most expensive", " per 1,000 flows");
   add("accuracy", "Best label match", "Lowest", "");
@@ -644,6 +711,9 @@ function groupPage(rows) {
   ["svc-tiles", "svc-scores", "svc-full-verdict", "svc-verdict-note", "svc-findings", "svc-rep-line"].forEach(function (id) { if ($(id)) $(id).hidden = true; });
   var f = groupFindings(rows), box = $("svc-group-findings");
   if (!box && $("svc-changed-host")) { $("svc-changed-host").insertAdjacentHTML("beforebegin", '<div class="card rsec" id="svc-group-findings"><h2>Key findings</h2><ul class="findings"></ul></div>'); box = $("svc-group-findings"); }
+  var g = gateResult(rows), gc = $("svc-gate");
+  if (g) { if (gc) gc.outerHTML = gateCard(g); else if (box) box.insertAdjacentHTML("beforebegin", gateCard(g)); else if ($("svc-changed-host")) $("svc-changed-host").insertAdjacentHTML("beforebegin", gateCard(g)); }
+  else if (gc) gc.remove();
   if (box) { box.hidden = !f.length; box.querySelector("ul").innerHTML = f.map(function (x) { return '<li data-finding="' + x[0] + '">' + esc(x[1]) + '</li>'; }).join(""); }
   if (!multiModel(rows) && $("svc-changed-host")) { $("svc-changed-host").innerHTML = groupRunsCard(rows); addExports($("svc-changed-host")); }
 }

@@ -1655,7 +1655,42 @@
     return rows.sort(function (a, b) { return (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) || a.latency_s_per_flow - b.latency_s_per_flow; });
   }
 
-  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
+  // Best for triage (2026-12-02 design): the triage gate first, then SAW efficiency ranks the setups
+  // that pass. None pass: the closest is the fewest alerts away from passing, then the higher SAW.
+  // cells: [{ key, missed, n_attacks, fe, n_benign, valid_rate, n_flows, saw }]
+  // limits: { max_missed_attack_rate, max_false_escalation_rate, min_valid_rate }
+  function triageGate(cells, limits) {
+    limits = limits || {};
+    var lm = num(limits.max_missed_attack_rate), lf = num(limits.max_false_escalation_rate), lv = num(limits.min_valid_rate);
+    if (lm == null || lf == null || lv == null) return null;
+    var rows = (cells || []).filter(function (c) { return c && num(c.n_attacks) != null && num(c.n_benign) != null && num(c.missed) != null && num(c.fe) != null; }).map(function (c) {
+      var na = num(c.n_attacks), nb = num(c.n_benign), n = num(c.n_flows), vr = num(c.valid_rate);
+      var usable = vr == null || n == null ? null : Math.round(vr * n);
+      var missed = { value: na ? c.missed / na : null, na: !na }, fe = { value: nb ? c.fe / nb : null, na: !nb }, valid = { value: vr, na: vr == null };
+      missed.ok = missed.na || missed.value <= lm + 1e-9;
+      fe.ok = fe.na || fe.value <= lf + 1e-9;
+      valid.ok = valid.na || vr >= lv - 1e-9;
+      missed.away = missed.ok ? 0 : c.missed - Math.floor(lm * na + 1e-9);
+      fe.away = fe.ok ? 0 : c.fe - Math.floor(lf * nb + 1e-9);
+      valid.away = valid.ok ? 0 : Math.max(1, Math.ceil(lv * n - 1e-9) - usable);
+      var failed = [["missed", missed], ["fe", fe], ["valid", valid]].filter(function (x) { return !x[1].ok; }).map(function (x) { return x[0]; });
+      return Object.assign({}, c, { checks: { missed: missed, fe: fe, valid: valid }, failed: failed, pass: !failed.length,
+        away: missed.away + fe.away + valid.away, saw: num(c.saw) });
+    });
+    if (!rows.length) return null;
+    var bySaw = function (a, b) { return (b.saw == null ? -1 : b.saw) - (a.saw == null ? -1 : a.saw); };
+    var pass = rows.filter(function (r) { return r.pass; }).sort(bySaw);
+    var near = rows.filter(function (r) { return !r.pass; }).sort(function (a, b) { return a.away - b.away || bySaw(a, b); });
+    var best = pass[0] || null, closest = best ? null : near[0];
+    // the next setup the same number of alerts away (named next to the closest)
+    var also = best ? pass[1] || null : near.filter(function (r) { return r !== closest && r.away === closest.away; })[0] || null;
+    var nf = Math.max.apply(null, rows.map(function (r) { return num(r.n_flows) || 0; }));
+    var nb = Math.max.apply(null, rows.map(function (r) { return num(r.n_benign) || 0; }));
+    return { rows: pass.concat(near), pass: pass, best: best, closest: closest, also: also, limits: { missed: lm, fe: lf, valid: lv },
+      small: nf < SMALL_N, n_flows: nf, n_attacks: Math.max.apply(null, rows.map(function (r) { return num(r.n_attacks) || 0; })), n_benign: nb, few_benign: nb > 0 && nb <= 3 };
+  }
+
+  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, triageGate: triageGate, rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
               weightStability: weightStability, stabilitySentence: stabilitySentence, classMetrics: classMetrics,
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,

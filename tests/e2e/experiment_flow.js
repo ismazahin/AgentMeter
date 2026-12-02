@@ -71,9 +71,19 @@ const out = []; const log = (ok, msg) => out.push((ok ? 'PASS ' : 'FAIL ') + msg
     await p.waitForSelector('#svc-group', { timeout: 30000 });
     const grp = await p.textContent('#svc-group');
     log(/The 6 runs/.test(grp) && (await p.$$('#svc-group-table tbody tr')).length === 6 && !/this run/.test(grp) &&
-        /fastest/.test(await p.textContent('#svc-headline')) && /Fastest/.test(await p.textContent('#svc-group-findings')) &&
+        /best setup for triage|No setup meets the triage gate/.test(await p.textContent('#svc-headline')) && /Fastest/.test(await p.textContent('#svc-group-findings')) &&
         (await p.isHidden('#svc-tiles')) && (await p.isHidden('#svc-scores')),
         'Overview: the group headline, findings and every run; the opened run\'s tiles and scores hidden: ' + (await p.textContent('#svc-headline')) + ' | ' + (await p.textContent('#svc-group-findings')).trim().slice(0, 120));
+    // Best for triage: the triage gate first, then SAW efficiency (funnel, then the gate table)
+    const gate = await p.textContent('#svc-gate');
+    const head = await p.textContent('#svc-headline');
+    log((await p.$$('#svc-gate .gate-stage')).length === 3 && (await p.$$('#svc-gate-table tbody tr')).length === 6 && await p.isVisible('#svc-gate-table tr.gate-top') &&
+        /1\. Setups tested/.test(gate) && /2\. Meet the triage gate/.test(gate) && /3\. Most efficient that passes/.test(gate) &&
+        /at most 15%/.test(gate) && /at least 95%/.test(gate) &&
+        (/best setup for triage/.test(head) ? /Passes the triage gate/.test(gate) : /Closest: /.test(gate) && /alerts? away/.test(gate)) &&
+        /Small sample \(8 flows\)/.test(gate) && /triage gate/.test(await p.textContent('#svc-group-findings li:first-child')) && !/;/.test(gate),
+        'Overview: best for triage, gate first then efficiency: ' + head + ' | ' + (await p.textContent('#svc-gate-why')));
+    await p.screenshot({ path: S + '/02b-gate.png', fullPage: true });
     const sid = (await p.evaluate(() => location.hash)).split('/')[2];
     await p.goto(BASE + '/app.html#/session/' + sid + '/agents');
     await p.waitForSelector('#agents-handoffs', { timeout: 30000 });

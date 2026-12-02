@@ -604,33 +604,41 @@ function logout() {
   return cpFetch("/api/auth/logout", { method: "POST" }).then(function () { refreshSet(""); needLogin(); });
 }
 $("cp-logout").addEventListener("click", logout);
-// ---------- profile menu ----------
-function closeMenu() { $("cp-menu").hidden = true; $("cp-profile-btn").setAttribute("aria-expanded", "false"); }
-function openMenu() {
-  $("cp-menu").hidden = false; $("cp-profile-btn").setAttribute("aria-expanded", "true");
-  var first = $("cp-menu").querySelector("[role=menuitem]:not([hidden])"); if (first) first.focus();
+// ---------- top bar menus: Settings (Settings, Admin) and the account menu (Account, Log out) ----------
+var TB_MENUS = [["set-btn", "set-menu", "set-wrap"], ["cp-profile-btn", "cp-menu", "cp-profile"]];
+function closeMenu(except) {
+  TB_MENUS.forEach(function (m) { if (m[1] !== except) { $(m[1]).hidden = true; $(m[0]).setAttribute("aria-expanded", "false"); } });
 }
-$("cp-profile-btn").addEventListener("click", function (ev) { ev.stopPropagation(); if ($("cp-menu").hidden) openMenu(); else closeMenu(); });
-document.addEventListener("click", function (ev) { if (!$("cp-profile").contains(ev.target)) closeMenu(); });
-$("cp-menu").addEventListener("keydown", function (ev) {
-  var items = Array.prototype.filter.call($("cp-menu").querySelectorAll("[role=menuitem]"), function (x) { return !x.hidden; });
-  var i = items.indexOf(document.activeElement);
-  if (ev.key === "Escape") { closeMenu(); $("cp-profile-btn").focus(); }
-  else if (ev.key === "ArrowDown") { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
-  else if (ev.key === "ArrowUp") { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+function openMenu(id) {
+  var m = TB_MENUS.filter(function (x) { return x[1] === (id || "cp-menu"); })[0];
+  closeMenu(m[1]);
+  $(m[1]).hidden = false; $(m[0]).setAttribute("aria-expanded", "true");
+  var first = $(m[1]).querySelector("[role=menuitem]:not([hidden])"); if (first) first.focus();
+}
+TB_MENUS.forEach(function (m) {
+  $(m[0]).addEventListener("click", function (ev) { ev.stopPropagation(); if ($(m[1]).hidden) openMenu(m[1]); else closeMenu(); });
+  $(m[1]).addEventListener("keydown", function (ev) {
+    var items = Array.prototype.filter.call($(m[1]).querySelectorAll("[role=menuitem]"), function (x) { return !x.hidden; });
+    var i = items.indexOf(document.activeElement);
+    if (ev.key === "Escape") { closeMenu(); $(m[0]).focus(); }
+    else if (ev.key === "ArrowDown") { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  });
+  $(m[1]).addEventListener("click", function (ev) { if (ev.target.closest("a")) closeMenu(); });
 });
-$("cp-menu").addEventListener("click", function (ev) { if (ev.target.closest("a")) closeMenu(); });
+document.addEventListener("click", function (ev) {
+  if (!TB_MENUS.some(function (m) { return $(m[2]).contains(ev.target); })) closeMenu();
+});
 var ROLE_TEXT = { admin: "An admin manages accounts, credentials and system limits, and can delete any session.",
                   user: "A user runs benchmarks and manages their own sessions." };
 function fillProfileMenu() {
   var u = AUTH.user, admin = isAdmin();
-  $("cp-profile").hidden = false; $("nav-settings-icon").hidden = true;
+  $("cp-profile").hidden = false;
   $("cp-user").textContent = u.username; $("cp-avatar").textContent = u.username.charAt(0);
   $("cp-role").textContent = admin ? "Admin" : "User"; $("cp-role").className = "role-chip" + (admin ? " admin" : "");
   $("cp-menu-name").textContent = u.username; $("cp-menu-role").textContent = admin ? "Admin" : "User";
   $("cp-profile-btn").setAttribute("aria-label", "Account menu: " + u.username + " (" + (admin ? "admin" : "user") + ")");
-  $("nav-admin").hidden = !admin;
-  $("side-settings").hidden = true;                  // with an account, Settings and Admin are in the name menu
+  $("nav-admin").hidden = !admin;                    // Admin sits in the Settings menu of the top bar
 }
 // ---------- ACCOUNT (Settings › Account; was the Profile page) ----------
 function deviceName(ua) {

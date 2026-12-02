@@ -71,6 +71,7 @@ async function login(p, u, pw, remember = false) {
   await p.click('#login-go');
 }
 async function menu(p) { if (await p.isHidden('#cp-menu')) await p.click('#cp-profile-btn'); await p.waitForSelector('#cp-menu:not([hidden])'); }
+async function setMenu(p) { if (await p.isHidden('#set-menu')) await p.click('#set-btn'); await p.waitForSelector('#set-menu:not([hidden])'); }
 async function logout(p) { await menu(p); await p.click('#cp-logout'); await p.waitForSelector('#login-form:not([hidden])'); }
 async function noHScroll(p) { return p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1); }
 
@@ -98,15 +99,21 @@ async function noHScroll(p) { return p.evaluate(() => document.documentElement.s
     await p.waitForSelector('#view-home:not([hidden])');
     log(/admin/i.test(await p.textContent('#cp-role')) && /admin/.test(await p.textContent('#cp-user')), 'the header shows a profile button with the name and an Admin badge');
     await menu(p);
-    log(await p.isVisible('#nav-admin') && await p.isVisible('#cp-menu a[href="#/settings/account"]') && await p.isVisible('#cp-menu a[href="#/settings"]'),
-        'the profile menu has Account, Settings and (for the admin) Admin');
+    log(await p.isVisible('#cp-menu a[href="#/settings/account"]') && await p.isVisible('#cp-logout') && !(await p.$('#cp-menu a[href="#/settings"]')),
+        'the account menu (top right) has Account and Log out');
+    await setMenu(p);
+    log(await p.isHidden('#cp-menu') && await p.isVisible('#set-menu a[href="#/settings"]') && await p.isVisible('#nav-admin'),
+        'the Settings menu (top right) has Settings and, for the admin, Admin. Opening it closes the account menu');
+    const bar = await p.evaluate(() => { const r = document.getElementById('topbar').getBoundingClientRect(), s = document.querySelector('.top').getBoundingClientRect();
+      return { top: Math.round(r.top), left: Math.round(r.left), side: Math.round(s.right), theme: !!document.querySelector('#topbar #theme-toggle') }; });
+    log(bar.top === 0 && Math.abs(bar.left - bar.side) <= 1 && bar.theme, 'the top bar sits at the top, right of the sidebar, with the light/dark switch: ' + JSON.stringify(bar));
     const sideLinks = await p.$$eval('#side-account a', l => l.filter(a => !a.hidden).map(a => a.getAttribute('data-nav')));
     const groups = await p.$$eval('.sidebar .nav-group, #side-account .nav-group, #main-nav .nav-group', l => l.map(g => g.textContent.trim().toLowerCase()));
     log(JSON.stringify(sideLinks) === '["help"]' && !groups.includes('account'),
         'the sidebar has no Account section: Settings and Admin are only in the name menu (' + sideLinks + ')');
     await p.screenshot({ path: path.join(OUT, 'profile-menu.png') });
-    await p.click('#cp-menu a[href="#/settings"]'); await p.waitForSelector('#view-settings:not([hidden])');
-    log(await p.$eval('#cp-profile-btn', b => b.classList.contains('is-current')), 'on Settings, the name in the sidebar shows as the current place');
+    await p.click('#set-menu a[href="#/settings"]'); await p.waitForSelector('#view-settings:not([hidden])');
+    log(await p.$eval('#set-btn', b => b.classList.contains('is-current')) && await p.isHidden('#set-menu'), 'on Settings, the Settings icon shows as the current place and its menu closes');
     await p.goto(APP + '/app.html#/'); await p.waitForSelector('#view-home:not([hidden])');
     log(await p.isHidden('#cp-menu'), 'Escape closes the profile menu');
     log(!(await p.evaluate(() => Object.keys(localStorage).concat(Object.keys(sessionStorage)).some(k => /access/.test(k)))), 'the access token is kept in memory only');
@@ -207,8 +214,8 @@ async function noHScroll(p) { return p.evaluate(() => document.documentElement.s
     await p.fill('#pwc-new', 'alice-password-123'); await p.click('#pwc-go');
     await p.waitForSelector('#view-home:not([hidden])');
     log(!!(await p.evaluate(() => localStorage.getItem('agentmeter.refresh'))), 'Remember me on: the login is kept in localStorage');
-    await menu(p);
-    log(!(await p.isVisible('#nav-admin')) && /User/.test(await p.textContent('#cp-role')), 'alice (user) changed her password; User badge, no Admin link');
+    await setMenu(p);
+    log(!(await p.isVisible('#nav-admin')) && await p.isVisible('#set-menu a[href="#/settings"]') && /User/.test(await p.textContent('#cp-role')), 'alice (user) changed her password; User badge, Settings menu has no Admin link');
     await p.keyboard.press('Escape');
     const p3 = await ctx.newPage(); await p3.goto(APP + '/app.html'); await p3.waitForSelector('#view-home:not([hidden])');
     log(true, 'Remember me on: a new tab opens already logged in'); await p3.close();

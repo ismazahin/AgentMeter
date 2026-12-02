@@ -38,7 +38,7 @@ async function waitFor(fn, ms) { const end = Date.now() + ms; while (Date.now() 
   await waitFor(async () => (await api('/api/backend', 'GET', adm)).online, 30000);
   await api('/api/admin/users', 'POST', adm, { username: 'aina', password: 'aina-temporary-1', role: 'user' });
   const b = await chromium.launch();
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, colorScheme: 'light' });
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 920 }, deviceScaleFactor: 2, colorScheme: 'light' });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   const shot = async (name, sel, opts) => {

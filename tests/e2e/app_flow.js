@@ -74,7 +74,11 @@ async function frameOf(p) {
   log(true, 'Home empty state shown on first launch');
   const nav = await p.$$eval('.mainnav a:not([hidden])', as => as.map(a => a.textContent.trim()));
   log(nav.join('|') === 'Home|New Benchmark|Sessions|Leaderboard|Cost planner', 'header nav: ' + nav.join(', '));
-  log(await p.getAttribute('.top-right a.iconbtn', 'aria-label') === 'Settings', 'Settings icon button has an aria-label');
+  log(await p.getAttribute('#topbar #set-btn', 'aria-label') === 'Settings menu' && !(await p.$('#side-settings')), 'the Settings icon (top bar) has an aria-label, Settings is no longer in the sidebar');
+  await p.click('#set-btn'); await p.waitForSelector('#set-menu:not([hidden])');
+  log(await p.isVisible('#set-menu a[href="#/settings"]') && await p.isHidden('#nav-admin'), 'local mode: the Settings menu has Settings, no Admin');
+  await p.keyboard.press('Escape');
+  log(await p.isHidden('#set-menu'), 'Escape closes the Settings menu');
   log(/Demo mode \(no GPU\)/.test(await p.textContent('#svc-backend-badge')), 'GPU chip: ' + await p.textContent('#svc-backend-badge'));
   const body0 = await p.textContent('body');
   log(!/Validation baseline/.test(body0) && !/Mistral-7B|gemma-2/.test(await p.textContent('#view-home')), 'no Validation baseline in nav/Home, no study data on first launch');
@@ -351,7 +355,7 @@ async function frameOf(p) {
   await p.screenshot({ path: S + '/11c-help.png', fullPage: true });
 
   // 10. Settings: theme toggle (persisted)
-  await p.click('.sidenav-account a[data-nav="settings"]'); await p.waitForSelector('#view-settings:not([hidden])');   // the sidebar's Account group
+  await p.click('#set-btn'); await p.click('#set-menu a[data-nav="settings"]'); await p.waitForSelector('#view-settings:not([hidden])');   // the top bar's Settings menu
   await p.check('#set-theme-light');
   log(await p.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'light', 'Settings: Light applies');
   await p.reload(); await p.waitForSelector('#view-settings:not([hidden])');

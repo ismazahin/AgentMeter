@@ -1505,6 +1505,8 @@ h2, .lpanel h2, .cs-q h2, .ov-band-h h2 { font-family: var(--font-head); font-we
 .card, .card.flat, .page-head + .card, .page-head + * > .card:first-child, .notice + .card, .cta + .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 20px 22px; margin: 0 0 16px; }
 .cta { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 20px 22px; margin: 0 0 16px; }
+/* the login form sits straight on the page (the card rule above would frame it without padding) */
+.login-box .card, .login-box .page-head + .card { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; }
 .page-head { border-bottom: 0; padding-bottom: 12px; }
 .slist, .lpanel, .pl-form { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
 .md2 { gap: 16px; }

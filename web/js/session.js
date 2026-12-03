@@ -964,9 +964,9 @@ function gpuShort(n) { return String(n || "").replace(/^NVIDIA\s+/, "").replace(
 function headline(rel, pm) {
   if (!rel) return short((pm[0] || {}).model) + ": single-model run";
   var ev = rel.efficiency_verdict || {}, a = short(rel.models[0]), b = short(rel.models[1]), n = rel.models.length;
-  if (n > 2) return ev.verdict === "more_efficient" ? short(ev.model) + " is the most efficient of " + n + " models"
+  if (n > 2) return ev.verdict === "more_efficient" ? nick(ev.model) + " is the most efficient of " + n + " models"
     : ev.verdict === "mixed" ? "Mixed result, no model beats all " + (n - 1) + " others" : "All " + n + " models tie on efficiency";
-  if (ev.verdict === "more_efficient") return short(ev.model) + " is more efficient than " + (ev.model === rel.models[0] ? b : a);
+  if (ev.verdict === "more_efficient") return nick(ev.model) + " is more efficient than " + (ev.model === rel.models[0] ? b : a);
   if (ev.verdict === "mixed") return "Mixed result, each model wins somewhere";
   return a + " and " + b + " are tied on efficiency";
 }
@@ -1798,7 +1798,7 @@ function h2hCard(res) {
     '<div class="table-wrap"><table id="svc-pairs-table"><thead><tr><th>Pair</th><th>Result</th></tr></thead><tbody>' +
     rel.pairs.map(function (p) {
       var ev = p.efficiency_verdict;
-      return '<tr><td>' + esc(short(p.models[0]) + " vs " + short(p.models[1])) + '</td><td>' + esc(ev.verdict === "more_efficient" ? short(ev.model) + " is more efficient" : ev.verdict === "mixed" ? "mixed, each wins a metric" : "tie") + '</td></tr>';
+      return '<tr><td>' + esc(nick(p.models[0]) + " vs " + nick(p.models[1])) + '</td><td>' + esc(ev.verdict === "more_efficient" ? nick(ev.model) + " is more efficient" : ev.verdict === "mixed" ? "mixed, each wins a metric" : "tie") + '</td></tr>';
     }).join("") + '</tbody></table></div>' +
     '<ol class="small" id="svc-pair-ranking">' + rel.ranking.map(function (r) { return '<li><b>' + esc(short(r.model)) + '</b>, ' + r.pair_wins + ' pair win' + (r.pair_wins === 1 ? "" : "s") + ', ' + r.pair_losses + ' loss' + (r.pair_losses === 1 ? "" : "es") + '</li>'; }).join("") + '</ol>';
   return '<div class="card"><h2>' + (multi ? "All " + names.length + " models" : "Head-to-head") + '</h2><p class="muted small">Fair comparison, with the same flows and the same GPU.' +

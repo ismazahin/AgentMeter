@@ -613,7 +613,7 @@ function sessionsTable(rows, id, actions) {
         '</span>' + (s._seen ? '<span class="chip xp-chip small">' + esc(xpRunsText(s)) + '</span>' : "") +
         (tags ? '<div class="tag-row">' + tags + '</div>' : "") + (s.notes ? '<div class="small note-snip" title="' + esc(s.notes) + '">' + esc(s.notes.length > 90 ? s.notes.slice(0, 88) + "…" : s.notes) + '</div>' : "") +
         '</td>' + (own ? '<td data-l="Owner">' + whoTag(s.owner) + '</td>' : "") + '<td data-l="Input">' + esc(s.input_type || "—") + '</td><td class="num" data-l="Flows">' + fmtNum(s.n_flows) + '</td><td data-l="GPU">' + esc(s.gpu || "—") +
-        '</td><td data-l="More efficient">' + esc(s.more_efficient ? (s.more_efficient.indexOf("/") > 0 ? short(s.more_efficient) : s.more_efficient) : "—") +
+        '</td><td data-l="More efficient">' + esc(s.more_efficient ? nick(s.more_efficient) : "—") +
         '</td><td class="row-status">' + statusChip(s.status) + '</td><td class="row-acts">' + sessionLink(s) +
         (actions && s.can_edit ? rowMenu("More actions for session " + (s.title || shortId(s.session_id)), [
           { label: "Rename", icon: "rename", attr: 'data-rename="' + sid + '"' },

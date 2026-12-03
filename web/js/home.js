@@ -5,8 +5,8 @@
 // ---------- HOME ----------
 function homeHeadline(row, models) {
   var w = row.more_efficient;
-  if (models.length < 2) return short(models[0] || "") + ": single-model run";
-  if (w && w !== "tie" && w !== "—" && w !== "mixed") return short(w) + " is more efficient";
+  if (models.length < 2) return nick(models[0] || "") + ": single-model run";
+  if (w && w !== "tie" && w !== "—" && w !== "mixed") return nick(w) + " is more efficient";
   return w === "mixed" ? "Mixed result, each model wins somewhere" : "Tied on efficiency";
 }
 // first-visit guides: shown until "Got it" (per browser; nothing breaks without storage)

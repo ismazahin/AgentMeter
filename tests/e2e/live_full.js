@@ -81,8 +81,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     if (await p.$('#an-bench-go')) {
       await shot(p, key + '_01_your_data');
       await p.waitForFunction(() => !document.getElementById('an-bench-go').disabled, null, { timeout: 10 * 60000 });
-      await p.click('#an-bench-go');
-      await p.waitForFunction(() => /^#\/new\/models\?/.test(location.hash), null, { timeout: 5 * 60000 });
+      // the GPU server holds at most 4 waiting sessions: while it is full, try again every 2 min
+      const until = Date.now() + Number(process.env.WAIT_MIN || 120) * 60000;
+      for (;;) {
+        await p.click('#an-bench-go');
+        const ok = await p.waitForFunction(() => /^#\/new\/models\?/.test(location.hash) || /did not accept/.test((document.getElementById('an-bench-msg') || {}).textContent || ''), null, { timeout: 5 * 60000 })
+          .then(() => p.evaluate(() => /^#\/new\/models\?/.test(location.hash)));
+        if (ok) break;
+        const msg = await p.textContent('#an-bench-msg');
+        if (!/queue is full/.test(msg) || Date.now() > until) { issues.push('run ' + key + ' :: ' + msg); return null; }
+        note('  queue full, trying again in 2 min');
+        await sleep(120000);
+        await p.waitForFunction(() => !document.getElementById('an-bench-go').disabled);
+      }
     }
     await p.waitForFunction(() => /Ready|Failed/.test((document.querySelector('#wiz-data-chip') || {}).textContent || ''), null, { timeout: 30 * 60000 });
     if (/Failed/.test(await p.textContent('#wiz-data-chip'))) { issues.push('run ' + key + ' :: data preparation failed'); await shot(p, key + '_prep_failed'); return null; }

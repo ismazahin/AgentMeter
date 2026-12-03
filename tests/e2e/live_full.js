@@ -114,7 +114,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         mine.forEach(s => { note('  ' + s.session_id + ' ' + s.status + (s.variant ? ' ' + s.variant.precision + '/' + s.variant.agents + ' agents' : '') + ' ' + (s.models || []).join(', ')); if (s.status !== 'Done') issues.push('run ' + key + ' :: ' + s.session_id + ' ended ' + s.status + ': ' + (s.error || s.message || '')); });
         return mine.map(s => s.session_id);
       }
-      if (Date.now() - start > 120 * 60000) { issues.push('run ' + key + ' :: still running after 2 h'); return mine.map(s => s.session_id); }
+      if (Date.now() - start > Number(process.env.WAIT_MIN || 120) * 60000) { issues.push('run ' + key + ' :: still running after ' + (process.env.WAIT_MIN || 120) + ' min'); return mine.map(s => s.session_id); }
     }
   }
 

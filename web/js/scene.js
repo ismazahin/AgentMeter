@@ -210,7 +210,8 @@
     cam.position.set(a.p[0] + (b.p[0] - a.p[0]) * f + smx * 1.2, a.p[1] + (b.p[1] - a.p[1]) * f - smy * 0.8, a.p[2] + (b.p[2] - a.p[2]) * f);
     cam.lookAt(a.t[0] + (b.t[0] - a.t[0]) * f, a.t[1] + (b.t[1] - a.t[1]) * f, a.t[2] + (b.t[2] - a.t[2]) * f);
   }
-  function resize() { var w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  var loginFit = 1, LOGIN_FILL = 0.86;          // login view: zoom-out factor, and the share of the width the pipeline may fill
+  function resize() { var w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; loginFit = 1; cam.updateProjectionMatrix(); }
   addEventListener("resize", resize);
 
   var pr = new THREE.Vector3();
@@ -231,7 +232,17 @@
     smx += (mx - smx) * 0.04; smy += (my - smy) * 0.04;
     sp += (scrollP - sp) * (reduce ? 1 : 0.08);
     var W = canvas.clientWidth, H = canvas.clientHeight;
-    if (inLogin) { frontier = 99; cam.clearViewOffset(); var zf = Math.max(1, Math.min(1.8, 1.18 / (W / H))); cam.position.set(-16 + smx * 1.5, 10 * zf - smy, 56 * zf); cam.lookAt(-4.5, -0.5, 0); }
+    if (inLogin) {
+      frontier = 99; cam.clearViewOffset();
+      var zf = Math.max(1, Math.min(1.8, 1.18 / (W / H))) * loginFit;
+      cam.position.set(-16 + smx * 1.5, 10 * zf - smy, 56 * zf); cam.lookAt(-4.5, -0.5, 0);
+      cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+      // centre the pipeline (IDS gate to the bars) in the panel, and step back until it fits with a margin
+      pr.set(X.ids - 1.5, -0.5, 0).project(cam); var lx = pr.x;
+      pr.set(X.cmp + 3, -0.5, 0).project(cam); var rx = pr.x;
+      if ((rx - lx) / 2 > LOGIN_FILL) loginFit = Math.min(2.5, loginFit * (rx - lx) / 2 / LOGIN_FILL);
+      cam.setViewOffset(W, H, (lx + rx) / 2 * W / 2, 0, W, H);
+    }
     else { camAt(sp); var ko = 1 - ease(sp - (STEPS.length - 2)); tagLayer.classList.toggle("whole", ko < 0.5); if (W < 1024) cam.clearViewOffset(); else cam.setViewOffset(W, H, -W * 0.2 * ko, 0, W, H); }
     cam.updateProjectionMatrix();
 

@@ -432,9 +432,41 @@ def rule_problem(t: str, digest: dict) -> Optional[str]:
     why = _budget_contradiction(t, digest)
     if why:
         return why
+    why = _rank_or_tier_problem(t, digest)
+    if why:
+        return why
     if (digest.get("session") or {}).get("n_models") == 1 and re.search(
             r"\b(ranks? (first|top|highest)|most efficient|best model|outperform|beats?)\b", t, re.I):
         return "ranks a model in a one-model session"
+    return None
+
+
+_TOP_CLAIM = re.compile(r"\b(the )?(most efficient|ranks? (first|top|highest)|top[- ]ranked|best model|best overall)\b", re.I)
+_TIER = re.compile(r"\b(Healthy|Degraded|Critical)\b(?= tier)", re.I)
+
+
+def _rank_or_tier_problem(t: str, digest: dict) -> Optional[str]:
+    """A sentence may call a model the most efficient (or first) only when it ranks first, and may
+    put a model in a tier only when that is its tier. The model meant is the one named last before
+    the claim (or, with none before it, the first one named)."""
+    rows = {str(p.get("name")): p for p in digest.get("per_model") or [] if p.get("name")}
+    if not rows:
+        return None
+    def subject(at: int) -> Optional[dict]:
+        hits = sorted((m.start(), n) for n in rows for m in re.finditer(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", t))
+        before = [n for pos, n in hits if pos < at]
+        n = before[-1] if before else (hits[0][1] if hits else None)
+        return rows.get(n) if n else None
+    for m in _TOP_CLAIM.finditer(t):
+        if re.search(r"\b(not|never|no longer|least)\b[^.]{0,20}$", t[:m.start()], re.I):
+            continue
+        p = subject(m.start())
+        if p and p.get("rank") not in (None, 1):
+            return f"calls {p['name']} the most efficient or first, but it ranks {p.get('rank')}"
+    for m in _TIER.finditer(t):
+        p = subject(m.start())
+        if p and p.get("tier") and str(p["tier"]).lower() != m.group(1).lower():
+            return f"puts {p['name']} in the {m.group(1)} tier, but it is {p['tier']}"
     return None
 
 

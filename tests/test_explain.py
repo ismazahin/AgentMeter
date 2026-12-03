@@ -536,3 +536,19 @@ def test_an_error_trace_reads_only_this_runs_log(tmp_path):
         f.write("===== new run =====\nImportError: no vllm\n")
     t = E._tail(p, start=start)
     assert "old run line" not in t and "ImportError" in t
+
+
+def test_a_sentence_may_not_crown_or_regrade_a_model():
+    # run A on the RTX 3090: the written summary called the slowest model "the most efficient,
+    # in the Degraded tier". A sentence may only call the first-ranked model that, and use its own tier.
+    from agentmeter.session.explain import rule_problem
+    digest = {"session": {"n_models": 2, "models": ["Mistral 7B", "Qwen2.5 7B"]},
+              "per_model": [{"name": "Qwen2.5 7B", "rank": 1, "tier": "Degraded"},
+                            {"name": "Mistral 7B", "rank": 3, "tier": "Critical"}]}
+    bad = "Mistral 7B is the most efficient model in the Degraded tier, with an average of 40.82 seconds per flow."
+    assert "ranks 3" in (rule_problem(bad, digest) or "")
+    assert "Critical" in (rule_problem("Mistral 7B scores 59.3 of 100, in the Degraded tier.", digest) or "")
+    assert rule_problem("Qwen2.5 7B is the most efficient model, in the Degraded tier.", digest) is None
+    assert rule_problem("Mistral 7B scores 59.3 of 100, in the Critical tier.", digest) is None
+    assert rule_problem("Qwen2.5 7B ranks first, 7.4 points ahead of Mistral 7B.", digest) is None
+    assert rule_problem("Mistral 7B is not the most efficient model.", digest) is None

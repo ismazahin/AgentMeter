@@ -1,6 +1,6 @@
 # Landing page and login redesign: live verdict with a 3D hero
 
-Date: 2026-12-03. For after the 4 December presentation.
+Date: 2026-12-03. For after the 4 December presentation. Status: approved by the owner.
 
 ## Why
 
@@ -69,10 +69,9 @@ hero becomes a 3D version of A's gate funnel, and the rest of the page is A.
    - Cost: seconds and dollars per 1,000 flows.
 3. **Method** (for examiners): same alerts, same pipeline, same GPU for every setup. Limits and their
    source (SIR-Bench). SAW and the Kruskal-Wallis and Dunn tests. Small-sample warning below 20 alerts.
-4. **Sample report**: page one of a real PDF as an image, with a link to the full PDF.
-5. **FAQ**: short answers to examiners' and admins' likely questions (why these limits, why open models,
+4. **FAQ**: short answers to examiners' and admins' likely questions (why these limits, why open models,
    what "usable answer" means, what the GPU costs).
-6. **Close**: "Log in", "Accounts are created by your admin."
+5. **Close**: "Log in", "Accounts are created by your admin."
 
 ### Login view (`web/app.html`)
 
@@ -110,7 +109,7 @@ hero becomes a 3D version of A's gate funnel, and the rest of the page is A.
 ### Tech
 
 - Three.js, one pinned version, served from `web/vendor/` (no runtime CDN dependency on presentation day).
-- New files: `web/js/scene.js` (the shared 3D scene), `web/assets/landing-run.json`, the sample report image and PDF.
+- New files: `web/js/scene.js` (the shared 3D scene), `web/assets/landing-run.json`.
 - Changed: `web/index.html` (rewritten), `web/landing.js`, `web/app.html` (login view only).
 - Tests: an e2e check that the landing page shows the verdict text and the four setups, works with
   WebGL disabled, and that the login form still signs in.
@@ -120,7 +119,6 @@ hero becomes a 3D version of A's gate funnel, and the rest of the page is A.
 - Exact particle counts, ring geometry, camera path, easing, and colours within the palette.
 - FAQ wording, within the copy rules (no em dashes, no semicolons, no "experiment" wording, no role labels).
 
-## Owner decisions needed
+## Owner decisions
 
-- The public sample report: OK to publish the PDF of the Size & agents run on the public page?
-  It needs a rebuilt layout-4 copy from the GPU machine.
+- No public sample report. Reports stay behind the login.

@@ -933,7 +933,7 @@ def _load_generator(spec: dict) -> tuple[Callable, float]:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(mid)
-    model = AutoModelForCausalLM.from_pretrained(mid, dtype="auto", device_map="cuda")
+    model = AutoModelForCausalLM.from_pretrained(mid, dtype="auto", device_map="cuda", use_kernels=False)
 
     deadline = spec.get("deadline")
 

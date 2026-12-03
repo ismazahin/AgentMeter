@@ -118,7 +118,10 @@ class HFProvider(ModelProvider):
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
-        kwargs: dict = {"token": token}
+        # use_kernels=False: transformers 5 otherwise swaps in Hub kernels (kernels-community/...)
+        # when the `kernels` package is present. Offline they fail to load and crash the worker, and
+        # online they would change what is measured between servers. Plain PyTorch layers everywhere.
+        kwargs: dict = {"token": token, "use_kernels": False}
         if self.quantized:
             # bitsandbytes: model must be placed via device_map at load time and
             # must NOT be moved with .to() afterward.

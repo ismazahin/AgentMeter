@@ -74,10 +74,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await p.setInputFiles('#svc-file', r.file);
     await p.fill('#svc-max-flows', String(r.flows));
     await p.click('#svc-upload-btn');
-    await p.waitForFunction(() => /^#\/new\/models\?prep=/.test(location.hash), null, { timeout: 120000 });
+    // the live site shows step 3 "Your data" at #/new/prep/<id> first, with a Continue button to models and settings
+    await p.waitForFunction(() => /^#\/new\/models\?prep=/.test(location.hash) || !!document.getElementById('an-bench-go') || /Failed/.test(document.body.innerText.slice(0, 4000)) && /^#\/new\/prep\//.test(location.hash), null, { timeout: 30 * 60000 });
+    if (await p.$('#an-bench-go')) {
+      await shot(p, key + '_01_your_data');
+      await p.waitForFunction(() => !document.getElementById('an-bench-go').disabled, null, { timeout: 10 * 60000 });
+      await p.click('#an-bench-go');
+      await p.waitForFunction(() => /^#\/new\/models\?prep=/.test(location.hash), null, { timeout: 5 * 60000 });
+    }
     await p.waitForFunction(() => /Ready|Failed/.test((document.querySelector('#wiz-data-chip') || {}).textContent || ''), null, { timeout: 30 * 60000 });
     if (/Failed/.test(await p.textContent('#wiz-data-chip'))) { issues.push('run ' + key + ' :: data preparation failed'); await shot(p, key + '_prep_failed'); return null; }
-    await shot(p, key + '_01_your_data');
     await p.waitForSelector('#svc-models input');
     for (const m of r.models) {
       const box = p.locator('#svc-models input[value="' + m + '"], #svc-extra-models input[value="' + m + '"]');

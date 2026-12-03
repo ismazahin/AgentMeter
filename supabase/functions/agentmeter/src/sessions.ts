@@ -142,7 +142,7 @@ export async function listSessions(req: Request, env: Env): Promise<Response> {
   // can_edit: the owner or an admin may delete the session and edit its notes (the rows' buttons)
   const mine = (x: Row) => sees(a.user, x);
   return json({ sessions: r.results.map((x) => ({ ...view(x), can_edit: mine(x), mine: !!x.owner_id && x.owner_id === a.user.id })),
-                statuses: ["Done", "Demo", "Running", "Failed", "Interrupted", "Stopped"],
+                statuses: ["Done", "Demo", "Running", "Queued", "Failed", "Interrupted", "Stopped"],
                 next_offset: more ? offset + limit : null, scope: scopeOf(a.user, q.get("owner")) });
 }
 
@@ -162,7 +162,7 @@ export async function getResults(req: Request, env: Env, id: string): Promise<Re
     const o = await env.STORE.get(r.results_key);
     if (o) return new Response(o.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
-  return fail(409, "not_ready", r.status === "Running" ? "the session is still running" : "no results stored for this session");
+  return fail(409, "not_ready", r.status === "Running" || r.status === "Queued" ? "the session is still running" : "no results stored for this session");
 }
 
 export async function getFile(req: Request, env: Env, id: string, name: string): Promise<Response> {

@@ -52,8 +52,15 @@ function renderPlanner() {
   var grp = PLAN.groups.filter(function (g) { return g.id === $("pl-from").value; })[0];
   $("pl-price-field").hidden = !grp;
   $("pl-gpu-field").hidden = !!grp || $("pl-gpu").options.length < 2;
-  if (grp) { planGroup(grp, n); return; }
-  var rows = INSIGHTS.projectCost(PLAN.sessions, { flows: n, gpu: gpu });
+  if (grp) { $("pl-set-field").hidden = true; planGroup(grp, n); return; }
+  // models are only compared on the same alerts: one data set at a time
+  var sets = INSIGHTS.plannerSets(PLAN.sessions, gpu), ss = $("pl-set"), was = ss.value;
+  ss.innerHTML = sets.map(function (g) {
+    return '<option value="' + esc(g.id) + '">' + esc(g.name + (g.n_flows != null ? ", " + fmtNum(g.n_flows) + " alerts" : "") + " (" + g.models.length + " model" + (g.models.length === 1 ? "" : "s") + ")") + '</option>'; }).join("");
+  if (sets.some(function (g) { return g.id === was; })) ss.value = was;
+  $("pl-set-field").hidden = !!grp || sets.length < 2;
+  var set = ss.value || null;
+  var rows = INSIGHTS.projectCost(PLAN.sessions, { flows: n, gpu: gpu, set: set });
   if (!rows.length) {
     $("pl-body").innerHTML = '<p class="muted" id="pl-none" style="margin:0">No model has been benchmarked on a GPU yet, so there is nothing to plan from. ' +
       'Run a benchmark on the GPU server and its measured time per alert shows here.</p>';
@@ -64,7 +71,7 @@ function renderPlanner() {
   rows.forEach(function (x) { x.day_usd = x.usd_per_gpu_hour == null ? null : x.gpus_all_day * 24 * x.usd_per_gpu_hour; });
   var cheapest = rows.filter(function (x) { return x.day_usd != null; }).sort(function (a, b) { return a.day_usd - b.day_usd || a.latency_s_per_flow - b.latency_s_per_flow; })[0];
   var fastest = rows.slice().sort(function (a, b) { return a.latency_s_per_flow - b.latency_s_per_flow; })[0];
-  $("pl-body").innerHTML = '<p class="pl-lede">' + fmtNum(n) + ' alerts a day' + (many ? " on each GPU measured" : ' on <b>' + esc(plGpuName(rows[0].gpu)) + '</b>') + ', from each model\'s latest standard run (<b>4-bit, 4 agents</b>), one alert at a time.' +
+  $("pl-body").innerHTML = '<p class="pl-lede">' + fmtNum(n) + ' alerts a day' + (many ? " on each GPU measured" : ' on <b>' + esc(plGpuName(rows[0].gpu)) + '</b>') + ', from each model\'s latest standard run (<b>4-bit, 4 agents</b>) on the same alerts, one alert at a time.' +
       infoI("Each GPU answers one alert after another, at the time per alert its benchmark measured. Runs at another model size or number of agents are not used here, they are compared in a session's Size & agents tab. A projection: it assumes the same GPU, the same settings and similar alerts.") + '</p>' +
     '<div class="table-wrap"><table id="pl-table" class="pl-table"><thead><tr><th>Model</th><th class="num">Time per alert</th><th class="num">GPU time per day</th>' +
     '<th class="num">GPUs needed</th><th class="num">Usable answers</th><th class="num">Cost per day</th><th class="num">Energy per day</th></tr></thead><tbody>' +
@@ -142,6 +149,7 @@ $("pl-flows").addEventListener("input", renderPlanner);
 $("pl-flows").addEventListener("blur", function () { var n = plFlows(); if (n) this.value = fmtNum(n); });
 $("pl-gpu").addEventListener("change", renderPlanner);
 $("pl-from").addEventListener("change", renderPlanner);
+$("pl-set").addEventListener("change", renderPlanner);
 $("pl-price").addEventListener("input", renderPlanner);
 $("pl-form").addEventListener("submit", function (ev) { ev.preventDefault(); renderPlanner(); });
 $("pl-form").addEventListener("click", function (ev) {

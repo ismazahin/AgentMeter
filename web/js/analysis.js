@@ -91,7 +91,7 @@ function trCard(x, s) {
   var focus = TR.focus ? ts.points.map(function (p) { return p.session_id; }).indexOf(TR.focus) : -1;
   var titles = ts.points.map(function (p) { return fmtDate(p.at) + ": " + (p.v == null ? "not measured" : trFmt(key, p.v)); });
   return '<div class="cs-card' + (TR.series === s.id ? " sel" : "") + '" data-series="' + esc(s.id) + '">' +
-    '<div class="cs-card-h"><div><h3>' + mdot(x.model) + esc(nick(x.model)) + extraTag(x.model) + '</h3><div class="sub">' + esc(name + ", " + (s.setup.gpu || "GPU") + ", " + x.runs + " runs") + '</div></div>' +
+    '<div class="cs-card-h"><div><h3>' + mdot(x.model) + esc(nick(x.model)) + extraTag(x.model) + '</h3><div class="sub">' + esc(trSetup(s) + ", " + name + ", " + (s.setup.gpu || "GPU") + ", " + x.runs + " runs") + '</div></div>' +
       '<span class="cs-chip ' + v[1] + '"><span class="cs-dot ' + v[1] + '"></span>' + esc(v[0]) + '</span></div>' +
     trStrip(vals, m[2], { moved: x.status === "moved", focus: focus >= 0 ? focus : null, titles: titles, label: m[1] + " of each run, oldest first" }) +
     '<div class="cs-axis" aria-hidden="true"><span>first run</span><span>' + esc(m[1].toLowerCase()) + ', each dot one run</span><span>latest</span></div>' +
@@ -99,6 +99,11 @@ function trCard(x, s) {
     '<div class="cs-card-f"><span>Last run ' + esc(x.last_at ? fmtDate(x.last_at) : "") + '</span><span class="actions">' +
       (x.status === "few" ? '<a class="btn primary small-btn" href="#/new" title="Upload the same file and pick the same number of flows">New benchmark</a>' : "") +
       '<button type="button" class="btn small-btn" data-tr-open="' + esc(s.id) + '">See every run</button></span></div></div>';
+}
+// the model size and agent count a series was measured at, e.g. "4-bit, 2 agents"
+function trSetup(s) {
+  var v = (s.setup || {}).variant || { precision: "4bit", agents: 4 };
+  return String(v.precision).replace(/bit$/, "-bit") + ", " + v.agents + " agent" + (v.agents === 1 ? "" : "s");
 }
 function renderTrends() {
   if (!TR.data || !window.INSIGHTS) return;
@@ -128,9 +133,9 @@ function renderTrends() {
   } else {
     $("tr-summary").innerHTML = '<div class="cs-cards" id="tr-cards">' + cards.map(function (x) { return trCard(x, x.s); }).join("") + '</div>';
   }
-  $("tr-once").innerHTML = !once.length ? "" : '<div class="card" id="tr-once-card"><p style="margin:0"><b>' + once.length + ' model' + (once.length === 1 ? " has" : "s have") +
-    ' only one run so far.</b> Run ' + (once.length === 1 ? "it" : "them") + ' again to check.</p><ul class="small">' + once.map(function (x) {
-      return '<li><a href="#/session/' + enc(x.s.points[0].session_id) + '">' + esc(nick(x.model)) + '</a>' + extraTag(x.model) + ' on ' + esc(x.set + ", " + x.gpu) + '</li>';
+  $("tr-once").innerHTML = !once.length ? "" : '<div class="card" id="tr-once-card"><p style="margin:0"><b>' + once.length + ' run' + (once.length === 1 ? " has" : "s have") +
+    ' no repeat yet.</b> Run the same model and setup again on the same data to check.</p><ul class="small">' + once.map(function (x) {
+      return '<li><a href="#/session/' + enc(x.s.points[0].session_id) + '">' + esc(nick(x.model)) + '</a>' + extraTag(x.model) + ' at ' + esc(trSetup(x.s)) + ' on ' + esc(x.set + ", " + x.gpu) + '</li>';
     }).join("") + '</ul></div>';
   if (TR.series && bySeries[TR.series]) {
     TR.metric = TRF.measure;
@@ -556,12 +561,18 @@ function agentsTab(res) {
   h.push('<div class="card" id="agents-timeline-card"><h2>Pipeline timeline for one flow</h2><div class="row" style="margin-top:0"><div class="field"><label for="agents-flow">Flow</label><select id="agents-flow">' +
     flows.map(function (f) { return '<option>' + esc(f) + '</option>'; }).join("") + '</select></div></div><div id="agents-gantt" class="gantt" style="margin-top:14px"></div>' +
     '<div class="legend">' + ag.agent_order.map(function (a) { return '<span style="--c:' + agColor(a) + '">' + esc(agName(a)) + '</span>'; }).join("") + '</div>' +
-    '<p class="muted small">' + esc(ag.notes.timeline) + '</p></div>');
+    '<p class="muted small">The agents run one after another. A flow\'s timeline adds up each agent\'s own measured time, so the short gaps between calls are not part of it.</p></div>');
   h.push(handoffCard(res), compositionCard(res), removeAgentCard(res), budgetCard(res), classAgentCard(res), '<div class="card" id="flows-card"><h2>Flow explorer</h2><p class="muted small" id="flows-status">Loading the flows…</p><div id="flows-body"></div></div>');
-  h.push('<div class="card flat"><h2>How these are measured</h2><ul class="list">' +
-    ["latency", "vram", "overhead", "failures"].map(function (k) { return '<li>' + esc(ag.notes[k]) + '</li>'; }).join("") + '</ul></div>');
+  h.push('<div class="card flat"><h2>How these are measured</h2><ul class="list">' + AG_HOW.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") + '</ul></div>');
   return h.join("");
 }
+// the same for every session, in plain words (older sessions stored a technical version)
+var AG_HOW = [
+  "Time per agent is how long that agent's own model call took. A step's share is of the summed agent time, which is the flow's whole time.",
+  "Working memory per agent is the most GPU memory the call used above what was in use just before it. The model's own weights are not included.",
+  "Hand-off tokens are the earlier agents' answers that each later prompt sends again. They are worked out from the recorded answer lengths. The rest of the prompt, such as the instructions and the flow's features, is the task input.",
+  "An empty answer has no tokens. A cut-off answer used the agent's whole token budget, so it may be incomplete. An unreadable label is a reply that matched none of the allowed labels. Each agent is called once, with no time limit and no retry."
+];
 // hand-off diagram: which step's output each later prompt re-sends, and how many tokens
 function oneAgent(res) { var o = ((res.agents || {}).agent_order || []); return o.length === 1; }
 // above four agents the arrows overlap: a matrix of who re-reads whose answer (tokens per flow)

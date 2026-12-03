@@ -53,13 +53,13 @@ export function checkUrl(env: Env, url: unknown): string {
   return u.origin;
 }
 
-const STATUS = (s: string) => ({ queued: "Running", running: "Running", done: "Done", failed: "Failed", interrupted: "Interrupted", stopped: "Stopped" } as Record<string, string>)[s] || "Running";
+const STATUS = (s: string) => ({ queued: "Queued", running: "Running", done: "Done", failed: "Failed", interrupted: "Interrupted", stopped: "Stopped" } as Record<string, string>)[s] || "Running";
 
 async function reconcile(env: Env, jobs: unknown) {
   if (!Array.isArray(jobs)) return;
   const known = new Map<string, string>();
   for (const j of jobs as { job_id?: string; status?: string }[]) if (j && typeof j.job_id === "string") known.set(j.job_id, String(j.status || ""));
-  const open = await env.DB.prepare("SELECT id FROM sessions WHERE status='Running' AND deleted_at IS NULL").all<{ id: string }>();
+  const open = await env.DB.prepare("SELECT id FROM sessions WHERE status IN ('Running','Queued') AND deleted_at IS NULL").all<{ id: string }>();
   const stmts = [];
   for (const r of open.results) {
     const st = known.get(r.id);

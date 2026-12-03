@@ -459,7 +459,7 @@ function xpRunsText(s) {
   return "Size & agents: " + fmtNum(total) + " runs" + (c.Done === total ? "" : ", " + parts.join(", "));
 }
 function sessionLink(row) {
-  var running = row.status === "Running";
+  var running = row.status === "Running" || row.status === "Queued";
   if (row._seen) return '<a href="#/session/' + enc(row.session_id) + '" data-open="' + esc(row.session_id) + '">Open</a>';
   return '<a href="#/session/' + enc(row.session_id) + '" data-open="' + esc(row.session_id) + '">' + (running ? "Watch" : "Open") + '</a>';
 }
@@ -605,11 +605,11 @@ function sessionsTable(rows, id, actions) {
   return '<table class="stable" id="' + id + '"><thead><tr>' + (sel ? '<th class="sel-c"><input type="checkbox" class="sel-all" aria-label="Select every session you can delete"></th>' : "") + '<th>Session</th>' + (own ? "<th>Owner</th>" : "") + '<th>Input</th><th class="num">Flows</th><th>GPU</th><th>More efficient</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>' +
     rows.map(function (s) {
       var tags = (s.tags || []).map(function (t) { return '<button type="button" class="chip tag-chip" data-tag="' + esc(t) + '" title="Show sessions tagged ' + esc(t) + '">' + esc(t) + '</button>'; }).join("");
-      var sid = esc(s.session_id), canDel = actions && s.can_edit && CP && s.status !== "Running" && !s._seen;   // one run of an experiment row: open it to delete
+      var sid = esc(s.session_id), canDel = actions && s.can_edit && CP && s.status !== "Running" && s.status !== "Queued" && !s._seen;   // one run of an experiment row: open it to delete
       var pick = !sel ? "" : '<td class="sel-c">' + (delOk(s) ? '<input type="checkbox" class="sel-row" data-ids="' + esc((s._ids || [s.session_id]).join(",")) + '" data-n="' + (s._ids || [1]).length + '" aria-label="Select session ' + esc(s.title || shortId(s.session_id)) + '">'
         : s.can_edit ? '<input type="checkbox" class="sel-row" disabled title="Running or waiting: stop it first" aria-label="Running or waiting: stop it first">' : "") + '</td>';
       return '<tr data-sid="' + sid + '">' + pick + '<td>' + (s.title ? '<span class="row-name">' + esc(s.title) + '</span><span class="row-sub mono small muted" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>'
-          : '<span class="mono" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>') + '<span class="muted small' + (s.title ? "" : " row-sub") + '">' + esc((s.models || []).map(short).join(" vs ")) +
+          : '<span class="mono" title="' + sid + '">' + esc(shortId(s.session_id)) + '</span>') + '<span class="muted small' + (s.title ? "" : " row-sub") + '">' + esc((s.models || []).map(nick).join(" vs ")) +
         '</span>' + (s._seen ? '<span class="chip xp-chip small">' + esc(xpRunsText(s)) + '</span>' : "") +
         (tags ? '<div class="tag-row">' + tags + '</div>' : "") + (s.notes ? '<div class="small note-snip" title="' + esc(s.notes) + '">' + esc(s.notes.length > 90 ? s.notes.slice(0, 88) + "…" : s.notes) + '</div>' : "") +
         '</td>' + (own ? '<td data-l="Owner">' + whoTag(s.owner) + '</td>' : "") + '<td data-l="Input">' + esc(s.input_type || "—") + '</td><td class="num" data-l="Flows">' + fmtNum(s.n_flows) + '</td><td data-l="GPU">' + esc(s.gpu || "—") +
@@ -632,7 +632,7 @@ function avatar(name) {
   var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   var me = isMe(name);
   return '<span class="av" style="background:' + (me ? "#0F1B33" : AV_COLORS[h % AV_COLORS.length]) + '" title="' + esc(meName(name)) + '" aria-hidden="true">' +
-    esc((me ? "Y" : name.charAt(0)).toUpperCase()) + '</span>';
+    esc(name.charAt(0).toUpperCase()) + '</span>';
 }
 function avatars(names) {
   var u = []; (names || []).forEach(function (n) { if (n && u.indexOf(n) < 0) u.push(n); });

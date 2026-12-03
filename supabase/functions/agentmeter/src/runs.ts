@@ -111,7 +111,7 @@ export async function authorize(req: Request, env: Env): Promise<Response> {
       const retry = used?.first ? Math.max(1, 3600 - Math.floor((Date.now() - Date.parse(used.first)) / 1000)) : 3600;
       fail(429, "rate_limited", `at most ${limits.sessions_per_hour} benchmark sessions per hour per user`, { "Retry-After": String(retry) });
     }
-    const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE status='Running' AND deleted_at IS NULL").first<{ n: number }>();
+    const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE status IN ('Running','Queued') AND deleted_at IS NULL").first<{ n: number }>();
     if ((q?.n || 0) >= limits.max_queued_sessions)
       fail(429, "queue_full", `the queue is full (${limits.max_queued_sessions} sessions waiting) — try again when one finishes`, { "Retry-After": "60" });
   }

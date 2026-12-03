@@ -344,7 +344,7 @@ function saveRunPresets(list) { try { localStorage.setItem("agentmeter.runPreset
 function fillPresets(sel) {
   var list = runPresets();
   $("wiz-preset").innerHTML = '<option value="">' + (list.length ? "Choose a saved preset…" : "No presets yet") + '</option>' + list.map(function (p, i) {
-    return '<option value="' + i + '"' + (sel === p.name ? " selected" : "") + '>' + esc(p.name + " — " + p.models.map(short).join(", ")) + '</option>';
+    return '<option value="' + i + '"' + (sel === p.name ? " selected" : "") + '>' + esc(p.name + ": " + p.models.map(nick).join(", ")) + '</option>';
   }).join("");
   $("wiz-preset-del").hidden = !$("wiz-preset").value;
 }

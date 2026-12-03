@@ -494,7 +494,7 @@
   /* chart watermark — AA's small corner mark, here the AgentMeter wordmark */
   .vbars::after, .chartwm::after {
     content: "AgentMeter"; position: absolute; top: 0; right: 0; padding-left: 13px;
-    font: 400 12px/1 var(--serif); color: var(--muted); opacity: .8; pointer-events: none;
+    font: 600 11px/1 var(--sans); color: var(--muted); opacity: .8; pointer-events: none;
     background: linear-gradient(var(--brand), var(--brand)) left center / 8px 8px no-repeat;
   }
   .chartwm { position: relative; }
@@ -771,9 +771,9 @@
         <p>One score built from four measured criteria, each normalised against a target value:</p>
         <ul>
           <li><b>Accuracy</b><span>Share of scenarios where the final label matched the true class</span></li>
-          <li><b>Latency</b><span>Wall time per scenario through all four agents</span></li>
+          <li><b>Latency</b><span>Wall time per flow through all the agents</span></li>
           <li><b>VRAM</b><span>Total device memory while the model runs</span></li>
-          <li><b>Tokens</b><span>Input + output tokens per scenario</span></li>
+          <li><b>Tokens</b><span>Input + output tokens per flow</span></li>
         </ul>
         <p class="foot">Weights renormalise to sum to 1. Move the <b>Live weights</b> sliders to change them. Accuracy is one factor, and AgentMeter measures resource efficiency, not which model is the best threat detector.</p>
       </div>
@@ -795,8 +795,8 @@
     <div class="hcard acc-missing"><div class="hhead"><h3>Accuracy</h3></div><p class="sub">Not measured</p>
       <p class="note">Accuracy is not measured for unlabelled input. This session's flows have no ground-truth labels, so it measures resource efficiency only.</p></div>
     <div class="hcard">
-      <div class="hhead"><span class="sq" style="background:var(--hi-3)"></span><h3>Latency per scenario</h3><span class="help right"><button class="help-btn" type="button" data-help="hc-latency" aria-label="What is this?">?</button></span></div>
-      <p class="sub">Mean wall time per scenario, lower is better</p>
+      <div class="hhead"><span class="sq" style="background:var(--hi-3)"></span><h3>Latency per flow</h3><span class="help right"><button class="help-btn" type="button" data-help="hc-latency" aria-label="What is this?">?</button></span></div>
+      <p class="sub">Mean wall time per flow, lower is better</p>
       <div class="vbars" id="hc-latency"></div>
     </div>
   </div>
@@ -809,7 +809,7 @@
       <thead>
         <tr>
           <th class="l">#</th><th class="l">Model</th>
-          <th>Accuracy</th><th>Latency</th><th>Total device VRAM</th><th>Tokens</th>
+          <th>Accuracy</th><th>Latency</th><th id="saw-vram-h">VRAM</th><th>Tokens</th>
           <th>Composite</th><th class="l">Tier</th>
         </tr>
       </thead>
@@ -888,13 +888,13 @@
     <h2 class="section-label">Frequently asked questions</h2>
   <div class="faq">
     <details><summary>How is the composite score weighted?</summary>
-      <p>Each of the four criteria (accuracy, latency, VRAM, tokens) is normalised against a target value and multiplied by its weight. The weights are renormalised to sum to 1. The defaults come from the study config. Move the <b>Live weights</b> sliders and the ranking recomputes in your browser with <code>saw.js</code>, the same formula the analysis uses.</p></details>
+      <p>Each of the four criteria (accuracy, latency, VRAM, tokens) is normalised against a target value and multiplied by its weight. The weights are renormalised to sum to 1. The defaults come from the study config. Move the <b>Live weights</b> sliders and the ranking recomputes in your browser, with the same formula the analysis uses.</p></details>
     <details><summary>Why can every model land in the Critical tier?</summary>
       <p>Tiers come from fixed thresholds on the composite &times;100. Healthy is &ge; 80, Degraded is &ge; 60, and Critical is below that. When zero-shot accuracy sits well below the accuracy target, every composite is pulled down, so a whole field can be Critical. That is a finding about zero-shot detection on this data, not a display error.</p></details>
     <details><summary>Does AgentMeter pick the best threat detector?</summary>
       <p>No. It measures resource efficiency, meaning speed, memory and token use, with accuracy as one factor. The pipeline is the test subject, and the contribution is the measurement harness and the comparison method.</p></details>
     <details><summary>What is the difference between total device VRAM and marginal working memory?</summary>
-      <p><b>Total device VRAM</b> is the memory footprint while the model runs, and it is what the ranking uses. <b>Marginal working memory</b> (<code>vram_delta</code>) is the memory an agent adds above the fresh-context baseline. It excludes the model weights and is shown only in the per-agent diagnostics.</p></details>
+      <p><b>Total device VRAM</b> is the memory footprint while the model runs, weights included. The ranking uses it when the weights were measured on that server, and working memory otherwise. The ranking table names the one it used. <b>Marginal working memory</b> (<code>vram_delta</code>) is the memory an agent adds above the fresh-context baseline. It excludes the model weights and is shown only in the per-agent diagnostics.</p></details>
     <details><summary>What does the sample banner mean?</summary>
       <p>The dashboard opens on a bundled sample. Accuracy, composite, rank and tier are the locked real results, while latency and token magnitudes and all per-agent numbers are illustrative placeholders. Load a real <code>analysis.json</code> with <b>Load results.json</b> and the banner turns green.</p></details>
     <details><summary>Are runs from the benchmark service comparable with the study?</summary>
@@ -1105,7 +1105,7 @@
         <div><h4>Method</h4><ul><li>Four-agent pipeline: Perceive &rarr; Reason &rarr; Decide &rarr; Act</li><li>Per-agent wall time, TTFT, VRAM, tokens</li><li>SAW composite + Kruskal-Wallis / Dunn</li></ul></div>
       </div>
     </div>
-    <div class="legal"><span>AgentMeter</span><span>Read-only view of a precomputed analysis.json</span><span>Scoring mirrors analyze.py via saw.js</span></div>
+    <div class="legal"><span>AgentMeter</span><span>A read-only view of one benchmark's results</span><span>Scored with the same formula as the benchmark</span></div>
   </div>
 </footer>
 </div>
@@ -2459,6 +2459,9 @@
     var ranked = SAW.rankModels(norm, state.weights, tiers); // [{model, composite, rank, tier}]
 
     var body = document.getElementById("saw-body");
+    // the VRAM the score used: the whole footprint when the weights were measured, else working memory only
+    var total = Object.keys(raw).some(function (k) { return raw[k] && raw[k].total_device_vram_mb != null; });
+    var vh = document.getElementById("saw-vram-h"); if (vh) vh.textContent = total ? "Total device VRAM" : "Working VRAM";
     body.innerHTML = ranked.map(function (r) {
       var x = raw[r.model] || {};
       var isExp = (r.model === expModel);
@@ -2469,7 +2472,7 @@
         '<td class="model l"><span class="vtick" style="background:' + vendorOf(r.model).color + '" title="' + esc(vendorOf(r.model).name) + '"></span>' + esc(r.model) + "</td>" +
         "<td>" + fmtPct(x.accuracy_pct) + "</td>" +
         "<td>" + fmtS(x.latency_s) + "</td>" +
-        "<td>" + fmtGB(x.total_device_vram_mb != null ? x.total_device_vram_mb : x.vram_mb) + "</td>" +
+        "<td>" + (total ? fmtGB(x.total_device_vram_mb != null ? x.total_device_vram_mb : x.vram_mb) : (x.vram_mb != null ? fmtInt(x.vram_mb) + " MB" : "—")) + "</td>" +
         "<td>" + fmtInt(x.tokens_total) + "</td>" +
         '<td class="comp">' + fmtComp(r.composite) + "</td>" +
         '<td class="l">' + badge + "</td>" +
@@ -2478,7 +2481,7 @@
 
     var note = "Composite = Σ weight·normalised-criterion (weights renormalised to sum 1). " +
       "Tier from composite×100 vs thresholds (Healthy ≥ " + tiers.healthy_min +
-      ", Degraded ≥ " + tiers.degraded_min + "). Ranking recomputed in-browser via saw.js.";
+      ", Degraded ≥ " + tiers.degraded_min + "). Move the weights and the ranking updates here, with the same formula the analysis uses.";
     if (expModel) {
       note += " The exploratory row (" + esc(expModel) + ") is a pulled model, ranked with the " +
         "same SAW config but EXCLUDED from the validated study and its statistics.";
@@ -2758,7 +2761,7 @@
                    tokens_total: cfNum("cf-tokens"), accuracy_pct: cfNum("cf-accuracy") };
     var out = REPORT.constraintFilter(d, limits);
     var head = "<thead><tr><th class='l'>Model</th><th>Accuracy</th><th>Latency</th>" +
-      "<th>Total device VRAM</th><th>Tokens</th><th class='l'>Result</th></tr></thead>";
+      "<th>VRAM</th><th>Tokens</th><th class='l'>Result</th></tr></thead>";
     var body = out.results.map(function (x) {
       var v = x.values;
       var result = (out.activeCount === 0)
@@ -3415,7 +3418,7 @@
     groupedBars("pd-bars", rows, "mean_prefill_s", "mean_decode_s", "prefill (TTFT)", "decode",
       function (v) { return v.toFixed(2) + " s"; });
     document.getElementById("pd-note").textContent =
-      "Per-model mean prefill (time-to-first-token) vs decode (wall − TTFT), summed across the 4 agents per scenario. Shows where end-to-end time concentrates.";
+      "Per-model mean prefill (time-to-first-token) vs decode (wall − TTFT), summed across the agents per flow. Shows where end-to-end time concentrates.";
   }
 
   function renderThroughput() {

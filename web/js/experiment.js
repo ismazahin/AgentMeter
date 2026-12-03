@@ -227,7 +227,7 @@ function xpTable(cells, runs) {
     }).join("") +
     pending.map(function (s) {
       var v = s.variant || {};
-      return '<tr class="muted"><td class="mono">' + esc((s.models || []).map(short).join(", ")) + '</td><td>' + esc(XP_SIZE_LABEL[v.precision] || "") + '</td><td class="num">' + esc(String(v.agents || "")) + '</td>' +
+      return '<tr class="muted"><td class="mono">' + esc((s.models || []).map(nick).join(", ")) + '</td><td>' + esc(XP_SIZE_LABEL[v.precision] || "") + '</td><td class="num">' + esc(String(v.agents || "")) + '</td>' +
         '<td colspan="' + keys.length + '">' + statusChip(s.status) + '</td><td><a href="#/session/' + enc(s.session_id) + '">Open</a></td></tr>';
     }).join("") + '</tbody></table></div>';
 }

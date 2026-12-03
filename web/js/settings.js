@@ -381,7 +381,7 @@ function loadAdminHealth() {
       '<p class="muted small" style="margin-top:0">From the GPU server, kept in its memory since it started (a restart clears them). Newest first.</p>' +
       (d.failed_jobs.length ? '<h3>Failed runs</h3><div class="table-wrap"><table id="adm-failed-table"><thead><tr><th>Run</th><th>What</th><th>When</th><th>Why</th></tr></thead><tbody>' +
         d.failed_jobs.map(function (j) {
-          return '<tr><td><a class="mono" href="#/new/run/' + enc(j.job_id) + '">' + esc(shortId(j.job_id)) + '</a></td><td class="small">' + esc((j.kind === "prepare" ? "Data preparation" : "Benchmark") + ((j.models || []).length ? ": " + j.models.map(short).join(", ") : "")) +
+          return '<tr><td><a class="mono" href="#/new/run/' + enc(j.job_id) + '">' + esc(shortId(j.job_id)) + '</a></td><td class="small">' + esc((j.kind === "prepare" ? "Data preparation" : "Benchmark") + ((j.models || []).length ? ": " + j.models.map(nick).join(", ") : "")) +
             '</td><td class="small">' + esc(fmtDate(j.finished_at)) + '</td><td class="small">' + esc(j.error || "—") + (j.error_code ? ' <code>' + esc(j.error_code) + '</code>' : "") + '</td></tr>';
         }).join("") + '</tbody></table></div>' : "") +
       (d.problems.length ? '<details class="info"' + (c.errors ? " open" : "") + '><summary>Log messages (' + d.problems.length + ')</summary><div class="table-wrap"><table id="adm-log-table"><thead><tr><th>When</th><th>Level</th><th>Where</th><th>Message</th></tr></thead><tbody>' +

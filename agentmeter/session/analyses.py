@@ -261,20 +261,19 @@ def agents_block(sr: list[dict], am: list[dict], label_of: dict[str, str],
                       for a in pipeline] if pipeline else None),
         "label_agent": decide_agent,
         "notes": {
-            "latency": "Per-agent latency = the agent's own model call (perf_counter); shares are of "
-                       "the summed agent time, which is the flow's end-to-end latency.",
-            "vram": "Per-agent peak working VRAM = torch allocator peak above the pre-call baseline "
-                    "(excludes the loaded weights); null on CPU/mock.",
-            "overhead": "Agentic overhead = tokens of earlier agents' outputs re-sent in later prompts "
-                        "(hand-offs: " + ", ".join(f"{a} <- {'+'.join(s)}" for a, s in handoffs.items() if s)
-                        + "). Estimated from the recorded output-token counts; the rest of the input "
-                          "(system prompt, flow features, instructions) is the task input.",
-            "failures": "empty_output = 0 output tokens; hit_token_cap = output reached the agent's "
-                        "max_new_tokens (likely truncated); unparseable_label = the label agent's reply matched no "
-                        "allowed label. The pipeline has no timeouts or retries by design (one call per "
-                        "agent), so timeouts are not applicable and retries are always 0.",
-            "timeline": "Agents run back-to-back; a flow's timeline is the cumulative sum of its agents' "
-                        "recorded call times (framework overhead between calls is not part of the measurement).",
+            "latency": "Time per agent is how long that agent's own model call took. A step's share is of the summed "
+                       "agent time, which is the flow's whole time.",
+            "vram": "Working memory per agent is the most GPU memory the call used above what was in use just before "
+                    "it. The model's own weights are not included.",
+            "overhead": "Hand-off tokens are the earlier agents' answers that each later prompt sends again ("
+                        + ", ".join(f"{a} gets {' and '.join(s)}" for a, s in handoffs.items() if s)
+                        + "). They are worked out from the recorded answer lengths. The rest of the prompt, such as "
+                          "the instructions and the flow's features, is the task input.",
+            "failures": "An empty answer has no tokens. A cut-off answer used the agent's whole token budget, so it "
+                        "may be incomplete. An unreadable label is a reply that matched none of the allowed labels. "
+                        "Each agent is called once, with no time limit and no retry.",
+            "timeline": "The agents run one after another. A flow's timeline adds up each agent's own measured time, "
+                        "so the short gaps between calls are not part of it.",
         },
         "per_model": out_models,
     }

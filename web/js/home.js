@@ -40,7 +40,7 @@ function homeGreeting() {
 function homeName(s) {
   if (s.title) return s.title;
   if (s._seen || s.experiment) { var n = String(s.run_name || "").split("/").pop().replace(/_\d{8}-\d{6}_[0-9a-f]+$/, ""); if (n) return n; }
-  return (s.models || []).map(short).join(" vs ") || shortId(s.session_id);
+  return (s.models || []).map(nick).join(" vs ") || shortId(s.session_id);
 }
 function homeDur(sec) { return sec < 60 ? fmtNum(sec, 0) + " s" : sec < 3600 ? fmtNum(sec / 60, 1) + " min" : fmtNum(sec / 3600, 1) + " h"; }
 function homeTiles(all) {
@@ -232,7 +232,7 @@ function gsBuild() {
   return allSessions().then(function (r) {
     var rows = r.ok ? r.data.sessions || [] : [], models = {};
     rows.forEach(function (s) {
-      var ms = (s.models || []).map(short).join(", ");
+      var ms = (s.models || []).map(nick).join(", ");
       items.push({ kind: "Session", label: ms || shortId(s.session_id), sub: [s.status, s.run_name ? s.run_name.split("/").pop() : null, fmtDate(s.finished_at || s.created_at)].filter(Boolean).join(", "),
                    href: "#/session/" + enc(s.session_id), rank: 2,
                    hay: [s.session_id, (s.models || []).join(" "), s.run_name, s.notes, (s.tags || []).join(" "), s.owner || s.owner_username, s.gpu, s.status].join(" ").toLowerCase() });

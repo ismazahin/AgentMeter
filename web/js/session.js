@@ -72,7 +72,7 @@ function wireRowActions(box, rows) {
   var menuBtn = function (el) { var m = el.closest(".rmenu"); return (m && m.querySelector(".rmenu-btn")) || el; };
   box.querySelectorAll("[data-rename]").forEach(function (b) { b.addEventListener("click", function () {
     var id = b.getAttribute("data-rename"), s = byId[id];
-    askName({ title: "Rename session", label: "Session name", value: s.title || "", placeholder: (s.models || []).map(short).join(" vs ") || shortId(id),
+    askName({ title: "Rename session", label: "Session name", value: s.title || "", placeholder: (s.models || []).map(nick).join(" vs ") || shortId(id),
               hint: "Up to 80 characters, shown instead of the session id. Leave it empty to remove the name.",
               save: function (name) { return api("/api/sessions/" + enc(id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: name }) }); }
     }).then(function (r) {
@@ -105,7 +105,7 @@ function wireRowActions(box, rows) {
   }); });
   box.querySelectorAll("[data-del]").forEach(function (b) { b.addEventListener("click", function () {
     var id = b.getAttribute("data-del"), s = byId[id];
-    confirmAction({ title: "Delete session " + (s.title ? "\u201C" + s.title + "\u201D" : (s.models || []).map(short).join(" vs ")) + "?", danger: true, ok: "Delete session",
+    confirmAction({ title: "Delete session " + (s.title ? "\u201C" + s.title + "\u201D" : (s.models || []).map(nick).join(" vs ")) + "?", danger: true, ok: "Delete session",
       body: "Session " + id + " is deleted for everyone, with its results, PDF and stored prepared-set copy. This cannot be undone." }).then(function (yes) {
     if (!yes) return;
     var mb = menuBtn(b); mb.disabled = true;
@@ -295,13 +295,13 @@ function loadSessionCP(id, tab) {
         });
         return;
       }
-      if (r.data.status === "Running" && ONLINE) return fromBackend();
+      if ((r.data.status === "Running" || r.data.status === "Queued") && ONLINE) return fromBackend();
       if (r.data.status === "Done" || r.data.status === "Demo") {           // finished; results still uploading
         if (attempt < 20) { setTimeout(function () { fromWorker(attempt + 1); }, 1500); return; }
       }
       w.hidden = false;
       w.innerHTML = '<div class="card" id="watch-card"><div class="row" style="margin-top:0;justify-content:space-between"><h2>' +
-        (r.data.status === "Running" ? "Running on the GPU" : "Session " + esc(r.data.status).toLowerCase()) + '</h2>' + statusChip(r.data.status) + '</div>' +
+        (r.data.status === "Running" ? "Running on the GPU" : r.data.status === "Queued" ? "Waiting for the GPU" : "Session " + esc(r.data.status).toLowerCase()) + '</h2>' + statusChip(r.data.status) + '</div>' +
         '<p class="muted small">' + (r.data.models || []).map(function (m) { return esc(m) + extraTag(m); }).join("  vs  ") + (r.data.owner ? ", started by " + esc(r.data.owner) : "") + '</p>' +
         (ONLINE ? "" : '<div class="notice warn" id="watch-offline">The GPU is offline. Live progress and Resume need the GPU backend, and stored sessions stay browsable.</div>') +
         (r.data.status === "Stopped" ? '<p class="muted small">Stopped before it finished, so it is not scored.</p>' +

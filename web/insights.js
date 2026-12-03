@@ -1204,7 +1204,7 @@
     var i = s.identity || {};
     return { prepared_set_sha256: i.prepared_set_sha256 || s.prepared_set_sha256 || null, gpu: i.gpu_label || s.gpu || null,
              settings_fingerprint: i.settings_fingerprint || s.settings_fingerprint || null, input_type: s.input_type || null,
-             n_flows: s.n_flows == null ? null : s.n_flows, demo: !!s.demo };
+             n_flows: s.n_flows == null ? null : s.n_flows, demo: !!s.demo, variant: variantOf(s) };
   }
   function median(vs) {
     var a = vs.slice().sort(function (x, y) { return x - y; }), n = a.length;
@@ -1507,20 +1507,38 @@
     return out;
   }
   // each model's latest STANDARD cell per GPU: what the planner and the projected cost use
-  function measuredModels(summaries, gpu) {
+  function measuredModels(summaries, gpu, set) {
     var by = {};
     measuredCells(summaries, { gpu: gpu, standard: true }).forEach(function (c) {
+      if (set && c.prepared_set !== set) return;
       var k = c.model + "||" + c.gpu;
       if (!by[k] || c.at > by[k].at) by[k] = c;
     });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.latency_s - b.latency_s; });
+  }
+  // the prepared sets that have standard runs: models are only compared on the same alerts.
+  // The set measured with the most models comes first, then the latest.
+  function plannerSets(summaries, gpu) {
+    var by = {}, names = {};
+    (summaries || []).forEach(function (s) {
+      var k = (s.identity || {}).prepared_set_sha256 || s.prepared_set_sha256;
+      if (k && s.run_name && !names[k]) names[k] = String(s.run_name).split("/").pop().replace(/_\d{8}-\d{6}_[0-9a-f]+$/, "");
+    });
+    measuredCells(summaries, { gpu: gpu, standard: true }).forEach(function (c) {
+      if (!c.prepared_set) return;
+      var g = by[c.prepared_set] || (by[c.prepared_set] = { id: c.prepared_set, models: [], at: "", n_flows: c.n_flows });
+      if (g.models.indexOf(c.model) < 0) g.models.push(c.model);
+      if (c.at > g.at) g.at = c.at;
+    });
+    return Object.keys(by).map(function (k) { var g = by[k]; g.name = names[k] || "set " + k.slice(0, 8); return g; })
+      .sort(function (a, b) { return b.models.length - a.models.length || (b.at > a.at ? 1 : b.at < a.at ? -1 : 0); });
   }
   // flows triaged per day (or the alerts of one analysis) -> GPU time, cost and energy per model, from
   // what was measured. A projection: the same GPU, settings and flow mix as the source session.
   function projectCost(summaries, opts) {
     opts = opts || {};
     var n = num(opts.flows), want = opts.models && opts.models.length ? opts.models : null;
-    return measuredModels(summaries, opts.gpu).filter(function (m) { return !want || want.indexOf(m.model) >= 0; }).map(function (m) {
+    return measuredModels(summaries, opts.gpu, opts.set).filter(function (m) { return !want || want.indexOf(m.model) >= 0; }).map(function (m) {
       return { model: m.model, gpu: m.gpu, source_session: m.session_id, measured_at: m.at, measured_flows: m.n_flows, flows: n,
                latency_s_per_flow: m.latency_s, gpu_hours: n == null ? null : n * m.latency_s / 3600,
                cost_usd: n == null || m.cost_per_1k_usd == null ? null : n / 1000 * m.cost_per_1k_usd,
@@ -1761,7 +1779,7 @@
     return { line: line, g: g, me: mine || null };
   }
 
-  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, triageGate: triageGate, sessionGate: sessionGate, gateVerdict: gateVerdict, gateDetail: gateDetail, groupGateLine: groupGateLine,rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
+  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, triageGate: triageGate, sessionGate: sessionGate, gateVerdict: gateVerdict, gateDetail: gateDetail, groupGateLine: groupGateLine,rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, plannerSets: plannerSets, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
               weightStability: weightStability, stabilitySentence: stabilitySentence, classMetrics: classMetrics,
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,

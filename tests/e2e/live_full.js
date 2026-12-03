@@ -87,12 +87,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await p.waitForSelector('#svc-models input');
     for (const m of r.models) {
       const box = p.locator('#svc-models input[value="' + m + '"], #svc-extra-models input[value="' + m + '"]');
-      if (await box.count()) await box.first().check(); else issues.push('run ' + key + ' :: model not offered: ' + m);
+      if (await box.count()) await box.first().setChecked(true, { force: true }); else issues.push('run ' + key + ' :: model not offered: ' + m);
     }
     if (r.precisions || r.agents) {
-      await p.click('#cmp-box summary');
-      for (const box of await p.$$('#cmp-prec input')) { const v = await box.getAttribute('value'); if ((r.precisions || ['4bit']).includes(v)) await box.check(); else await box.uncheck(); }
-      for (const box of await p.$$('#cmp-agents input')) { const v = await box.getAttribute('value'); if ((r.agents || ['4']).includes(v)) await box.check(); else await box.uncheck(); }
+      await p.evaluate(() => { const d = document.getElementById('cmp-box'); d.hidden = false; d.open = true; d.scrollIntoView(); });
+      for (const box of await p.$$('#cmp-prec input')) { const v = await box.getAttribute('value'); await box.setChecked((r.precisions || ['4bit']).includes(v), { force: true }); }
+      for (const box of await p.$$('#cmp-agents input')) { const v = await box.getAttribute('value'); await box.setChecked((r.agents || ['4']).includes(v), { force: true }); }
     }
     await shot(p, key + '_02_models');
     if (await p.isDisabled('#svc-run')) { issues.push('run ' + key + ' :: Run is disabled: ' + (await p.textContent('#svc-run'))); return null; }

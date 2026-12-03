@@ -5,6 +5,7 @@
 //
 //   runs   which runs to start, default "A,B,C,D" (see PLAN below); "none" only walks the results
 //   BASE   the app, default https://agentmeter.win/app
+//   HEADED=1  open a visible browser window, slowed down, to watch the test live
 //
 // Credentials come only from the environment and are never written anywhere. The script never edits
 // settings, users or limits: it uploads files, starts benchmarks, and clicks tabs and sub-tabs.
@@ -36,7 +37,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   if (!process.env.AM_USER || !process.env.AM_PW) { console.error('set AM_USER and AM_PW'); process.exit(2); }
-  const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  // HEADED=1 opens a visible browser window (slowed down so a person can follow along)
+  const headed = process.env.HEADED === '1';
+  const b = await chromium.launch(headed ? { headless: false, slowMo: 250 } : { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   const p = await ctx.newPage();
   let where = 'login';

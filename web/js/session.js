@@ -211,9 +211,10 @@ function loadSession(id, tab) {
   var token = ++pollToken;
   if (SESSION.id === id && SESSION.res) { showSessionTab(tab); return; }
   SESSION = { id: id, res: null, job: null };
-  $("h-session").textContent = id;
+  $("h-session").textContent = "Loading…";
   $("session-chips").innerHTML = "";
-  $("session-body").hidden = true; $("session-watch").hidden = true;
+  $("session-body").hidden = true;
+  $("session-watch").innerHTML = skel(8, true); $("session-watch").hidden = false;
   $("svc-dl-pdf").setAttribute("href", apiUrl("/api/jobs/" + enc(id) + "/report.pdf"));
   $("svc-dl-pdf").hidden = true;
   $("session-compare").setAttribute("href", "#/compare?a=" + enc(id)); $("session-again").hidden = true; $("session-again-note").hidden = true;
@@ -222,9 +223,10 @@ function loadSession(id, tab) {
     api("/api/jobs/" + enc(id)).then(function (r) {
       if (token !== pollToken) return;
       var w = $("session-watch");
-      if (!r.ok) { w.hidden = false; w.innerHTML = '<div class="notice error">' + esc(r.data.error) + ' <a href="#/sessions">All sessions</a></div>'; return; }
+      if (!r.ok) { $("h-session").textContent = id; w.hidden = false; w.innerHTML = '<div class="notice error">' + esc(r.data.error) + ' <a href="#/sessions">All sessions</a></div>'; return; }
       var j = r.data;
       SESSION.job = j;
+      $("h-session").textContent = j.title || (j.models || []).map(nick).join(", ") || id;
       if (j.kind === "prepare") { location.replace("#/new/models?prep=" + enc(id)); return; }
       if (j.status !== "done") {
         w.hidden = false;
@@ -262,9 +264,10 @@ function loadSessionCP(id, tab) {
   var token = ++pollToken;
   if (SESSION.id === id && SESSION.res) { showSessionTab(tab); return; }
   SESSION = { id: id, res: null, job: null, stored: null };
-  $("h-session").textContent = id;
+  $("h-session").textContent = "Loading…";
   $("session-chips").innerHTML = "";
-  $("session-body").hidden = true; $("session-watch").hidden = true;
+  $("session-body").hidden = true;
+  $("session-watch").innerHTML = skel(8, true); $("session-watch").hidden = false;   // bars until the stored session arrives
   $("svc-dl-pdf").hidden = true;
   $("session-compare").setAttribute("href", "#/compare?a=" + enc(id)); $("session-again").hidden = true; $("session-again-note").hidden = true;
   var w = $("session-watch");
@@ -273,9 +276,11 @@ function loadSessionCP(id, tab) {
       if (token !== pollToken) return;
       if (!r.ok) {
         if (r.status === 404 && ONLINE && attempt === 0) return fromBackend();   // not stored yet: a brand-new job
+        $("h-session").textContent = id;
         w.hidden = false; w.innerHTML = '<div class="notice error">' + esc(r.data.error) + ' <a href="#/sessions">All sessions</a></div>'; return;
       }
       SESSION.stored = r.data;
+      $("h-session").textContent = r.data.title || (r.data.models || []).map(nick).join(", ") || id;   // a readable name while the results load
       if (r.data.has_results) {
         api("/api/sessions/" + enc(id) + "/results").then(function (rr) {
           if (token !== pollToken) return;

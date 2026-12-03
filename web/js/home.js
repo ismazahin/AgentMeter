@@ -148,7 +148,10 @@ function homeNext(all) {
 }
 function loadHome() {
   $("h-home").textContent = homeGreeting();
+  var wait = $("home-loading");                      // first visit: bars until the sessions arrive (the control plane can take a few seconds)
+  if ($("home-tiles").hidden && $("home-latest").hidden) { wait.innerHTML = skel(6, true); wait.hidden = false; }
   allSessions(true).then(function (r) {
+    wait.hidden = true; wait.innerHTML = "";
     var all = (r.ok && r.data.sessions) || [];
     $("home-empty").hidden = !(r.ok && !all.length);
     $("home-guide").hidden = guideSeen("home");

@@ -50,6 +50,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.goto(BASE + '#/login', { waitUntil: 'networkidle' });
   await p.fill('#login-user', process.env.AM_USER);
   await p.fill('#login-pass', process.env.AM_PW);
+  // stay logged in through long waits (without it the site logs out after 30 idle minutes)
+  if (await p.$('#login-remember')) await p.check('#login-remember');
   await p.waitForFunction(() => !document.getElementById('login-go').disabled);
   await p.click('#login-go');
   await p.waitForFunction(() => document.getElementById('view-login').hidden, null, { timeout: 60000 });

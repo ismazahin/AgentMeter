@@ -1,124 +1,102 @@
-# Landing page and login redesign: live verdict with a 3D hero
+# Landing page and login redesign: a scroll-driven 3D story
 
-Date: 2026-12-03. For after the 4 December presentation. Status: approved by the owner.
+Date: 2026-12-03. For after the 4 December presentation. Status: approved by the owner and built
+(mockup v7, then `web/index.html`, `web/js/scene.js`, the login view in `web/app.html`).
 
 ## Why
 
-The landing page (`web/index.html`) tells an old story: "pick two models", "every model loads as 4-bit NF4",
-a fixed four-agent pipeline, and results that crown the cheapest model. The app now leads with the triage
-gate, supports 4-bit and 8-bit, and runs 1 to 10 agents. The page also feels static next to the reference
-sites (Bricx, Lusion): one gantt animates, everything else fades in on scroll.
-
-The owner wants the site to feel alive, with live motion, while staying credible for the people who read it.
+The old landing page (`web/index.html`) told an old story: "pick two models", "every model loads as
+4-bit NF4", a fixed four-agent pipeline. It also felt static next to the reference sites (Bricx, Lusion).
+The owner wanted the site to feel alive while staying credible, and to explain the system at a glance.
 
 ## Audience
 
-- **Examiners**: judge rigour. They need the method, the limits and their source, and a fair comparison.
-- **SOC teams and IT admins**: deciding which open LLM to deploy for triage. They need the verdict and what it costs.
+- **Examiners**: judge rigour and fairness.
+- **SOC teams and IT admins**: deciding which open LLM to deploy for triage.
 
 Nobody can sign up. Accounts are created by an admin.
 
 ## Goals
 
-1. The first screen shows the product's actual output: setups going through the triage gate and a verdict.
-2. Every moving thing is a real number from a real run. No invented data.
-3. One memorable 3D moment (the hero), with the rest of the page quiet and readable.
-4. The copy matches the current system: gate first, then resource efficiency, 4/8-bit, 1 to 10 agents.
-5. One type system shared with the app. Fix the login card padding.
+1. A visitor understands the whole flow from one scroll: network flows, IDS gate, alerts, split to
+   several LLMs, quantization, an agent pipeline per model, triage gate, efficiency and cost.
+2. The landing page is an overview. It shows no numbers, run results or setup details of the system.
+3. One memorable 3D moment, with the rest of the page quiet and readable. Colour emphasises the agents
+   and quantization.
+4. Login form on the right.
 
 ## Non-goals
 
-- A mobile-designed experience. AgentMeter is proposed as a desktop web system. Phones and narrow
-  windows get a readable static version, not a tuned one.
-- Self sign-up, pricing, a CMS, or changes to the app beyond the login view.
+- A mobile-designed experience. AgentMeter is proposed as a desktop web system. Narrow windows get a
+  readable static version.
+- Self sign-up, pricing, a CMS, a public sample report (reports stay behind the login).
 
-## Anti-goals (a failure even if it works)
+## Anti-goals
 
-- Motion that hides or delays the numbers someone came to read.
-- Anything that looks like a game or a showreel to an examiner.
-- A hero that takes longer than about 2.5 s to show its verdict on a normal desktop connection.
+- Motion that hides the copy, or a scene that needs explaining.
+- Real-run numbers or setup details on the public page.
 
 ## Approaches considered
 
-- **A. Live verdict page**: a 2D gate funnel from real data, pinned scroll through gate, efficiency and cost.
-  Clear and honest, but less striking.
-- **B. Product showcase**: real screenshots in a pinned scroll. Fast to build, goes stale as the app changes.
-- **C. 3D WebGL**: alerts as particles through the agents into the gate. Striking, heavy on phones.
+- **A. Live verdict page**: a 2D gate funnel from real data. Clear, less striking.
+- **B. Product showcase**: real screenshots in a pinned scroll. Goes stale as the app changes.
+- **C. 3D WebGL**: alerts as particles through the pipeline.
 
-**Chosen: A combined with C** (owner's call). Desktop-only scope removes C's main cost (phones), so the
-hero becomes a 3D version of A's gate funnel, and the rest of the page is A.
+**Chosen: A combined with C** (owner's call), then reshaped by the owner's feedback: drop the run data,
+add the IDS gate, start from network flows and move with the scroll, more colour on agents and quantization.
 
-## Design
+## Design (as built)
 
-### Page story (top to bottom)
+### Page
 
-1. **Hero, 3D gate funnel** (full viewport, desktop).
-   - Left: headline and one line of support, "Log in" button, "Accounts are created by your admin."
-   - Right and behind: a WebGL scene. Alerts stream in as particles, pass through rings that stand for
-     the agents, then split into four lanes, one per setup of the real Size & agents run
-     (4-bit 2 agents, 4-bit 4 agents, 8-bit 2 agents, 8-bit 4 agents).
-   - Particle colour is the outcome: caught attack, missed attack (leaves the lane), escalated benign alert.
-   - After about 2 s each lane settles: lanes that fail the gate dim, and an HTML label (not canvas text,
-     so it stays selectable and readable) gives the reason, for example "6 of 8 attacks missed".
-     The closest or winning lane stays lit with the verdict line.
-   - A small caption names the run: GPU, alert count, date.
-2. **Pinned scroll, three steps**: the camera of the same scene moves as the visitor scrolls.
-   - Gate: the three checks and their limits (missed attacks at most 15%, escalated benign alerts
-     at most 30%, usable answers at least 95%).
-   - Resource efficiency: SAW score per setup, numbers counting up once.
-   - Cost: seconds and dollars per 1,000 flows.
-3. **Method** (for examiners): same alerts, same pipeline, same GPU for every setup. Limits and their
-   source (SIR-Bench). SAW and the Kruskal-Wallis and Dunn tests. Small-sample warning below 20 alerts.
-4. **FAQ**: short answers to examiners' and admins' likely questions (why these limits, why open models,
-   what "usable answer" means, what the GPU costs).
-5. **Close**: "Log in", "Accounts are created by your admin."
+1. **Stage** (`.stage`, 800vh): a sticky WebGL canvas with eight scroll screens over it.
+   - Hero: "Which open LLM can triage your alerts, and what does it cost?", one line of support,
+     "Log in to AgentMeter" and "How it works". The scene starts at the network flows.
+   - Seven steps, one panel each: the IDS checks every flow first, the same alerts go to every LLM,
+     quantization makes each model smaller, agents work through every alert as a team, the triage gate
+     decides what is safe to use (three checks named, no limits shown), only setups that pass are
+     compared on cost (speed, memory, tokens, cost), you get one clear answer.
+   - The scene reveals stage by stage as the visitor scrolls (a moving "frontier"), and the camera
+     follows keyframes. On the last step the camera pulls back to the whole picture and the label
+     subtitles hide.
+2. **Questions**: six short answers, no numbers.
+3. **Close**: one line and "Log in to AgentMeter". Footer with the API docs link.
+
+### Scene (`web/js/scene.js`)
+
+- Generic, not a real run: two LLMs, two quantization levels each, agent pipelines of different lengths,
+  one setup failing the gate, one "Best pick".
+- Colours: flows cyan, IDS violet, alerts amber, LLMs blue and pink, gate lime, fail red.
+- Agents are spinning glowing nodes that pulse when an alert passes. Quantization is a prism with
+  smaller crystals inside.
+- Labels are HTML projected from 3D, so they stay sharp and selectable.
+- API: `AMScene.supported()`, `AMScene.mount({ canvas, stage, tags, mode })` returns `{ kick }`.
+  `mode: "login"` shows the settled scene from a fixed camera, framed to the panel's shape.
 
 ### Login view (`web/app.html`)
 
-- Form on the left with the padding bug fixed. On the right, the same 3D scene running slower and quieter.
-- The scene code is shared with the landing page.
+- The left band shows the scene (LLMs to cost) behind the logo and one line,
+  "From network traffic to the model you can trust and afford." The form stays on the right.
+- `web/js/login-scene.js` loads `js/three.min.js` and `js/scene.js` only when the login view is shown on
+  a screen 1024 px or wider with WebGL. Otherwise the band stays plain navy.
 
-### Motion rules
+### Motion and fallbacks
 
-- One orchestrated sequence: the hero's first 2 to 3 s. Scroll-linked camera moves after that.
-- No fade-in on every section. Content is visible without scrolling into view (fixes the empty bands in captures).
-- `prefers-reduced-motion`: the scene renders its settled final state, no streaming.
-- Rendering pauses when the hero is off screen or the tab is hidden. Pixel ratio capped at 2.
-
-### Fallbacks
-
-- No WebGL, or a window narrower than 1024 px: a static SVG of the settled funnel with the same labels.
-- The page must read fully with JavaScript off (headline, verdict text, method, links).
-
-### Type and colour
-
-- Keep the navy, blue and lime palette.
-- Inter Tight for display and headings, Inter for body, as in the app. Drop the Georgia serif `h2`.
-  Load only the weights used.
-
-### Data
-
-- A static snapshot, `web/assets/landing-run.json`, built from the real 10-alert Size & agents run
-  (experiment `exp_c2191fea079d424b`): per setup the missed attacks, escalated benign alerts,
-  usable rate, SAW efficiency, seconds and cost per 1,000 flows, plus the gate limits.
-- The verdict wording comes from `web/insights.js` (`gateVerdict`, `groupGateLine`), so the landing page
-  says exactly what the app and the PDF say.
-- With that run no setup passes: the hero says "No setup meets the triage gate. Closest: 4-bit, 2 agents,
-  one alert away." If a newer run is chosen later, only the JSON changes.
+- Rendering pauses when the canvas is off screen or the tab is hidden. Pixel ratio capped.
+- `prefers-reduced-motion`: the scene follows the scroll without easing or drift.
+- `<html class="no-3d">` by default. `landing.js` removes it before first paint on screens 1024 px or
+  wider with WebGL, and puts it back if the scene cannot mount. With `no-3d` the steps read as plain
+  panels on navy. The page reads fully with JavaScript off.
 
 ### Tech
 
-- Three.js, one pinned version, served from `web/vendor/` (no runtime CDN dependency on presentation day).
-- New files: `web/js/scene.js` (the shared 3D scene), `web/assets/landing-run.json`.
-- Changed: `web/index.html` (rewritten), `web/landing.js`, `web/app.html` (login view only).
-- Tests: an e2e check that the landing page shows the verdict text and the four setups, works with
-  WebGL disabled, and that the login form still signs in.
-
-## Left to the builder
-
-- Exact particle counts, ring geometry, camera path, easing, and colours within the palette.
-- FAQ wording, within the copy rules (no em dashes, no semicolons, no "experiment" wording, no role labels).
+- Three.js r128, MIT, served from this site (`web/js/three.min.js`), no runtime CDN.
+- No inline scripts on `index.html`, so the CSP in `web/_headers` is unchanged.
+- Type: Inter Tight for headings, Inter for text. Palette: navy stage, lime actions.
 
 ## Owner decisions
 
-- No public sample report. Reports stay behind the login.
+- No public sample report.
+- No numbers or setup details on the landing page.
+- The hero carries no "invite only" note. The account question is answered in Questions and under the
+  login form.

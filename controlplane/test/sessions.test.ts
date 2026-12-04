@@ -53,7 +53,7 @@ describe("direct uploads to Storage (large files never pass through the function
 });
 
 describe("session lifecycle (backend writes, users read)", () => {
-  it("a benchmark job becomes a Running session owned by the token's user; prepare jobs do not", async () => {
+  it("a benchmark job becomes a Queued session owned by the token's user; prepare jobs do not", async () => {
     const u = await user();
     await register();
     const jti = await benchmarkFor(u);
@@ -61,7 +61,7 @@ describe("session lifecycle (backend writes, users read)", () => {
     await backendCall("POST", "/api/backend/jobs", { job_id: "job_20261010_090001_" + "d".repeat(32), kind: "prepare", status: "queued" });
     const list = (await api("/api/sessions", { token: u.token })).data.sessions;
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ session_id: SID, status: "Running", owner: u.name, input_type: "CSV", has_results: false });
+    expect(list[0]).toMatchObject({ session_id: SID, status: "Queued", owner: u.name, input_type: "CSV", has_results: false });
     expect((await api(`/api/sessions/${SID}/results`, { token: u.token })).data.code).toBe("not_ready");
     await backendCall("POST", `/api/backend/jobs/${SID}/status`, { status: "failed" });
     expect((await api(`/api/sessions/${SID}`, { token: u.token })).data.status).toBe("Failed");

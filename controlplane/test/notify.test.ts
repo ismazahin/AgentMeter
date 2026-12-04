@@ -40,8 +40,17 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
     expect(sent).toHaveLength(1);
     expect(sent[0].url).toBe("https://telegram.test/bottest-bot-token-SECRET/sendMessage");
     expect(sent[0].body.chat_id).toBe("12345");
-    expect(sent[0].body.text).toMatch(new RegExp(`${SID} — Done`));
-    expect(sent[0].body.text).toMatch(/not a threat detector/);
+    const t = sent[0].body.text as string;
+    expect(sent[0].body.parse_mode).toBe("HTML");
+    expect(t).toMatch(/^✅ <b>Benchmark finished<\/b>/);
+    expect(t).toMatch(/Qwen2\.5 7B vs Phi-3 mini/);
+    expect(t).toMatch(/🏆 <b>Qwen2\.5 7B<\/b> was more efficient/);
+    expect(t).toMatch(/• Qwen2\.5 7B: [\d.]+ ms per flow, 4\.9 GB GPU memory/);
+    expect(t).toMatch(/parity_1, 10 flows/);
+    expect(t).toMatch(/4-bit, 4 agents, L4/);
+    expect(t).toContain(`/app#/session/${SID}">Open the results</a>`);
+    expect(t).toMatch(/not a threat detector/);
+    expect(t).not.toMatch(/—|;/);
     const me = await api("/api/settings", { token: u.token });
     expect(me.text).not.toMatch(/test-bot-token/);
   });
@@ -60,7 +69,7 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
       await backendCall("PUT", `/api/backend/sessions/${id}/summary`, { summary: s });
       expect(sent).toHaveLength(i);                                    // nothing for run 1, one message after run 2
     }
-    expect(sent[0].body.text).toMatch(/2 runs \(model size and number of agents\)/);
+    expect(sent[0].body.text).toMatch(/Size &amp; agents test, 2 runs/);
   });
 
   it("a stopped experiment sends one message, from its last run", async () => {
@@ -74,7 +83,7 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
     for (const [i, id] of ids.entries())
       await backendCall("POST", `/api/backend/jobs/${id}/status`, { status: "stopped", stopped_by: "u", experiment: { id: "exp_s", index: i + 1, total: 3 } });
     expect(sent).toHaveLength(1);
-    expect(sent[0].body.text).toMatch(/3 runs \(model size and number of agents\)/);
+    expect(sent[0].body.text).toMatch(/Size &amp; agents test, 3 runs/);
   });
 
   it("respects notify_on: failed only / none", async () => {
@@ -83,7 +92,7 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
     await api("/api/settings", { method: "PUT", token: u.token, body: { telegram_chat_id: "777", notify_on: "failed" } });
     await ownedSession(u);
     await backendCall("POST", `/api/backend/jobs/${SID}/status`, { status: "failed" });
-    expect(sent.map((x) => x.body.text)).toEqual([expect.stringMatching(/Failed/)]);
+    expect(sent.map((x) => x.body.text)).toEqual([expect.stringMatching(/❌ <b>Benchmark failed<\/b>/)]);
     const v = await user();
     await api("/api/settings", { method: "PUT", token: v.token, body: { telegram_chat_id: "888", notify_on: "none" } });
     const t = await api("/api/settings/telegram-test", { method: "POST", token: v.token });
@@ -99,7 +108,7 @@ describe("Telegram notifications (sent by the control plane, per user settings)"
     await api("/api/settings", { method: "PUT", token: u.token, body: { telegram_chat_id: "999", notify_on: "failed" } });
     await ownedSession(u);
     await backendCall("POST", `/api/backend/jobs/${SID}/status`, { status: "stopped", stopped_by: "olivia" });
-    expect(sent.map((x) => x.body.text)).toEqual([expect.stringMatching(/Stopped[\s\S]*Stopped by olivia[\s\S]*not scored/)]);
+    expect(sent.map((x) => x.body.text)).toEqual([expect.stringMatching(/Benchmark stopped[\s\S]*Stopped by olivia before it finished, so it is not scored/)]);
     const s = await api(`/api/sessions/${SID}`, { token: u.token });
     expect((s.data.session || s.data).status).toBe("Stopped");
   });

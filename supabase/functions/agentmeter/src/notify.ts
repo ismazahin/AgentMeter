@@ -10,17 +10,94 @@ import { type Env, fail, json } from "./util.ts";
 
 const API = (env: Env) => env.TELEGRAM_API || "https://api.telegram.org";
 
+/** Sends `text` as Telegram HTML (escape every value with tgEsc). */
 export async function sendTelegram(env: Env, chatId: string, text: string): Promise<boolean> {
   if (!env.TELEGRAM_BOT_TOKEN || !chatId) return false;
   try {
     const r = await fetch(`${API(env)}/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
     });
     return r.ok;
   } catch {
     return false;
   }
+}
+
+
+// ---- message layout ---------------------------------------------------------------------------
+// Telegram HTML: a status line with an icon, the models in everyday names, the measured numbers,
+// the setup and a link to the results. Every value is escaped, the bot never sends raw markup.
+export const tgEsc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const FOOTER = "<i>AgentMeter measures LLM efficiency. It is not a threat detector.</i>";
+
+/** Everyday model name, as on the site: "Qwen/Qwen2.5-7B-Instruct" -> "Qwen2.5 7B". */
+export function tgNick(m: string): string {
+  const b = String(m || "").replace(/^mock:/, "").split("/").pop() || String(m || "");
+  let x = b.replace(/^Meta-/i, "").replace(/[-_](instruct|chat|it)([-_].*)?$/i, "").replace(/[-_]\d+k$/i, "");
+  if (x === b && !/\d(\.\d+)?b\b/i.test(x)) return b;
+  x = x.replace(/(\d(?:\.\d+)?)b\b/gi, "$1B").replace(/-/g, " ").replace(/^Phi 3/i, "Phi-3");
+  return x.charAt(0).toUpperCase() + x.slice(1);
+}
+
+/** The site's own address for links (the first https origin the control plane allows). */
+export function siteUrl(env: Env): string {
+  const o = (env.ALLOWED_ORIGINS || "").split(",").map((x) => x.trim().replace(/\/+$/, ""))
+    .find((x) => /^https:\/\//.test(x) && !/localhost|127\.0\.0\.1/.test(x));
+  return o || "https://agentmeter.win";
+}
+
+/** A short message in the shared layout: icon and bold title, body lines, then the footer. */
+export function tgMessage(icon: string, title: string, body: string[], link?: { url: string; text: string }): string {
+  const parts = [`${icon} <b>${tgEsc(title)}</b>`, ...body];
+  if (link) parts.push("", `<a href="${tgEsc(link.url)}">${tgEsc(link.text)}</a>`);
+  return [...parts, "", FOOTER].join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+const secs = (v: number) => v >= 1 ? `${v.toFixed(2)} s` : v >= 0.001 ? `${(v * 1000).toFixed(0)} ms` : `${(v * 1000).toFixed(2)} ms`;
+const gb = (mb: number) => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+const num = (v: unknown) => v != null && v !== "" && isFinite(Number(v)) ? Number(v) : null;
+
+const HEAD: Record<string, [string, string]> = {
+  Done: ["\u2705", "Benchmark finished"], Demo: ["\u{1F9EA}", "Demo run finished"], Failed: ["\u274C", "Benchmark failed"],
+  Interrupted: ["\u26A0\uFE0F", "Benchmark interrupted"], Stopped: ["\u23F9\uFE0F", "Benchmark stopped"],
+};
+
+interface FinalInput {
+  id: string; status: string; models: string[]; moreEfficient: string | null; summary: Record<string, any> | null;
+  exp: { total: number } | null; stoppedBy?: string; alert: boolean; moved: Moved[]; site: string;
+}
+
+/** The message for a session (or a Size & agents test) that reached a final status. */
+export function finalMessage(f: FinalInput): string {
+  const [icon, title] = f.alert ? ["\u{1F6A8}", "A result moved beyond its usual range"] : HEAD[f.status] || ["\u2139\uFE0F", `Benchmark ${f.status.toLowerCase()}`];
+  const sm = f.summary || {};
+  const body: string[] = [];
+  if (sm.title) body.push(`<i>${tgEsc(sm.title)}</i>`);
+  if (f.exp) body.push(`Size &amp; agents test, ${f.exp.total} runs`);
+  if (f.models.length) body.push(tgEsc(f.models.map(tgNick).join(" vs ")));
+  const best = f.moreEfficient && f.moreEfficient !== "\u2014" ? f.moreEfficient : null;
+  if (f.status === "Done" && best) body.push("", `\u{1F3C6} <b>${tgEsc(tgNick(best))}</b> was more efficient`);
+  // the measured numbers, one line per model (the more efficient model first)
+  if (f.status === "Done" || f.status === "Demo") {
+    const rows = [...f.models].sort((a, b) => Number(b === best) - Number(a === best)).map((m) => {
+      const x = (sm.metrics || {})[m] || {};
+      const lat = num(x.mean_latency_s), mb = num(x.total_peak_mb) ?? num(x.max_peak_vram_mb) ?? num(x.mean_peak_vram_mb);
+      const bits = [lat != null ? `${secs(lat)} per flow` : "", mb != null ? `${gb(mb)} GPU memory` : ""].filter(Boolean);
+      return bits.length ? `\u2022 ${tgEsc(tgNick(m))}: ${bits.join(", ")}` : "";
+    }).filter(Boolean);
+    if (rows.length) body.push("", ...rows);
+  }
+  const v = sm.variant || {}, data = String(sm.run_name || "").split("/").pop();
+  const gpu = String(sm.gpu || "").replace(/^NVIDIA\s+/i, "").replace(/^GeForce\s+/i, "");
+  const setup = [v.precision ? String(v.precision).replace(/bit$/i, "-bit") : "", num(v.agents) != null ? `${v.agents} agent${Number(v.agents) === 1 ? "" : "s"}` : "", gpu].filter(Boolean);
+  const facts = [data ? `\u{1F4C1} ${tgEsc(data)}${num(sm.n_flows) != null ? `, ${sm.n_flows} flows` : ""}` : "", setup.length ? `\u2699\uFE0F ${tgEsc(setup.join(", "))}` : ""].filter(Boolean);
+  if (facts.length) body.push("", ...facts);
+  if (f.status === "Demo") body.push("", "<i>Demo data from the mock provider. Not a measurement.</i>");
+  if (f.status === "Stopped") body.push("", `Stopped${f.stoppedBy ? " by " + tgEsc(f.stoppedBy.slice(0, 32)) : ""} before it finished, so it is not scored.`);
+  if (f.status === "Failed" || f.status === "Interrupted") body.push("", "Open the session to see what happened and run it again.");
+  if (f.moved.length) body.push("", "<b>Compared with your earlier runs on the same setup</b>", ...movedLines(f.moved).map(tgEsc));
+  return tgMessage(icon, title, body, { url: `${f.site}/app#/session/${encodeURIComponent(f.id)}`, text: "Open the results" });
 }
 
 const WANTS: Record<string, string[]> = { done: ["Done", "Demo"], failed: ["Failed", "Interrupted", "Stopped"],
@@ -43,15 +120,12 @@ export async function notifyFinal(env: Env, id: string, status: string, stoppedB
   if (!(WANTS[s.notify_on] || []).includes(status) && !alert) return false;
   const claim = await env.DB.prepare("UPDATE sessions SET notified_status=? WHERE id=? AND notified_status IS NULL").bind(status, id).run();
   if (!claim.meta.changes) return false;                       // another request already sent it
-  const models = row.models_json ? (JSON.parse(row.models_json) as string[]).join(" vs ") : "";
-  const more = status === "Done" && row.more_efficient && row.more_efficient !== "—" ? `\nMore efficient (measured): ${row.more_efficient}` : "";
-  const demo = status === "Demo" ? "\nDEMO (mock provider) — not a measurement." : "";
-  const stop = status === "Stopped" ? `\nStopped${stoppedBy ? " by " + stoppedBy.slice(0, 32) : ""} before it finished — not scored.` : "";
-  const drift = moved.length ? `\n\nAgainst earlier runs on the same setup:\n${movedLines(moved).join("\n")}` : "";
-  const what = exp ? `${exp.total} runs (model size and number of agents), last run ${id}` : `session ${id}`;
-  return sendTelegram(env, s.telegram_chat_id,
-    `${alert ? "AgentMeter ALERT: a result moved beyond its usual range" : "AgentMeter"}: ${what} — ${status}\n${models}${more}${demo}${stop}${drift}` +
-    `\nAgentMeter measures LLM efficiency; it is not a threat detector.`);
+  let summary: Record<string, any> | null = null;
+  try { summary = row.summary_json ? JSON.parse(row.summary_json) : null; } catch { /* no summary yet */ }
+  let models: string[] = [];
+  try { models = row.models_json ? JSON.parse(row.models_json) as string[] : (summary?.models || []); } catch { /* none */ }
+  return sendTelegram(env, s.telegram_chat_id, finalMessage({ id, status, models, moreEfficient: row.more_efficient, summary,
+    exp, stoppedBy, alert, moved, site: siteUrl(env) }));
 }
 
 /** The experiment a session belongs to (its summary's "experiment"), or null. */
@@ -86,7 +160,7 @@ export async function telegramTest(req: Request, env: Env): Promise<Response> {
   const s = await loadSettings(env, a.user.id);
   if (!env.TELEGRAM_BOT_TOKEN) fail(409, "not_configured", "the admin has not set the Telegram bot token (control-plane secret TELEGRAM_BOT_TOKEN)");
   if (!s.telegram_chat_id) fail(400, "bad_setting", "set your Telegram chat ID first");
-  const ok = await sendTelegram(env, s.telegram_chat_id, "AgentMeter: test notification — your Telegram alerts are working.");
+  const ok = await sendTelegram(env, s.telegram_chat_id, tgMessage("\u{1F514}", "Telegram is connected", ["Your AgentMeter notifications will arrive in this chat."], { url: `${siteUrl(env)}/app#/settings`, text: "Notification settings" }));
   return json({ ok });
 }
 

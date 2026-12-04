@@ -68,7 +68,7 @@ describe("Telegram alert when a finished run got worse", () => {
     expect(sent).toHaveLength(0);                                            // within its usual range
     await finish(u, summary(4, 2));
     expect(sent).toHaveLength(1);
-    expect(sent[0].text).toMatch(/AgentMeter ALERT: a result moved beyond its usual range/);
+    expect(sent[0].text).toMatch(/🚨 <b>A result moved beyond its usual range<\/b>/);
     expect(sent[0].text).toMatch(/⚠ Worse: fast mean latency per flow/);
     await api("/api/settings", { method: "PUT", token: u.token, body: { alert_on_drift: false } });
     await finish(u, summary(5, 4));

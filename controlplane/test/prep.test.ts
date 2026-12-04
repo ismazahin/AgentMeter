@@ -149,7 +149,7 @@ describe("data preparation on the GPU machine", () => {
     expect([...store().objects.keys()].some((k) => k.includes("/input/"))).toBe(false);          // the upload is deleted
     expect(out.telegram).toHaveLength(1);
     expect(out.telegram[0]).toMatchObject({ chat_id: "4242" });
-    expect(out.telegram[0].text).toMatch(/flows\.csv is prepared/);
+    expect(out.telegram[0].text).toMatch(/<code>flows\.csv<\/code> is prepared/);
     expect((await report(id, { failed: { error: "late", code: "x" } })).data.ignored).toBe("done");  // late news ignored
   });
 

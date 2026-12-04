@@ -31,7 +31,7 @@ import { type Env, fail, intVar, json, nowIso, nowS, readJson } from "./util.ts"
 import { loadLimits } from "./settings.ts";
 import { idsModelForJob } from "./ids.ts";
 import { loadSettings } from "./settings.ts";
-import { sendTelegram } from "./notify.ts";
+import { sendTelegram, siteUrl, tgEsc, tgMessage } from "./notify.ts";
 
 export const PREP_FILES = ["manifest.json", "features.csv", "labels.csv"] as const;
 export const PREP_IDS_FILES = ["ids_scores.csv", "ids_pool.json", "ids_flows_identity.csv"] as const;
@@ -491,12 +491,14 @@ export async function prepEvents(req: Request, env: Env, id: string): Promise<Re
     await env.DB.prepare("UPDATE prep_jobs SET status='done', phase='done', message=?, set_name=?, files_json=?, prepared_sha256=?, ids_json=?, updated_at=?, finished_at=? WHERE id=? AND status='running'")
       .bind(`prepared ${setName.split("/").pop()}`, setName, JSON.stringify(files), sha, ids, t, t, id).run();
     if (r.source_kind === "file") await env.STORE.delete(inputKeys(r)).catch(() => {});
-    await tellOwner(env, r.owner_id, `AgentMeter: your data ${r.filename || r.url || ""} is prepared. Open New benchmark › Your uploads to choose the models.`);
+    await tellOwner(env, r.owner_id, tgMessage("\u{1F4E6}", "Your data is ready", [`<code>${tgEsc(r.filename || r.url || "")}</code> is prepared.`,
+      "", "Open New benchmark, then Your uploads, to choose the models."], { url: `${siteUrl(env)}/app#/new`, text: "Start a benchmark" }));
     return json({ ok: true });
   }
   if (b.failed && typeof b.failed === "object") {
     await finishFailed(env, r, String(b.failed.error || "the preparation failed"), String(b.failed.code || "cloud_prepare_failed"));
-    await tellOwner(env, r.owner_id, `AgentMeter: your data ${r.filename || r.url || ""} could not be prepared. ${String(b.failed.error || "").slice(0, 300)}`);
+    await tellOwner(env, r.owner_id, tgMessage("\u274C", "Your data could not be prepared", [`<code>${tgEsc(r.filename || r.url || "")}</code>`,
+      "", tgEsc(String(b.failed.error || "The preparation failed.").slice(0, 300))]));
     return json({ ok: true });
   }
   return fail(400, "bad_request", "send {event}, {keepalive}, {done} or {failed}");

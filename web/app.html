@@ -1327,6 +1327,15 @@
   }
 
   /* navigation icons (all widths) */
+  .nav-count { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--cta); color: var(--cta-ink); font-size: 12px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+  @media (min-width: 1024px) { .mainnav a.nav-sub { margin-left: 18px; min-height: 36px; font-size: 13.5px; } .mainnav a.nav-sub .ni { width: 16px; height: 16px; } }
+  :root.side-collapsed .mainnav a.nav-sub { margin-left: 0; position: relative; }
+  :root.side-collapsed .nav-count { position: absolute; top: 3px; right: 2px; min-width: 0; padding: 0 5px; font-size: 10.5px; }
+  .qu-list { list-style: none; margin: 0 0 12px; padding: 0; }
+  .qu-list li { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--border); }
+  .qu-list li:first-child { border-top: 0; padding-top: 4px; }
+  .qu-n { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .qu-b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .ni { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .mainnav a { gap: 10px; }
   .mainnav a.nav-primary .ni { color: var(--accent-text); }
@@ -1637,6 +1646,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <a href="#/" data-nav="home" title="Home"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span class="nl">Home</span></a>
       <a href="#/new" data-nav="new" class="nav-primary" title="New benchmark"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="nl">New Benchmark</span></a>
       <a href="#/sessions" data-nav="sessions" title="Sessions"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span class="nl">Sessions</span></a>
+      <a href="#/queue" data-nav="queue" class="nav-sub" title="Queue"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="nl">Queue</span><span class="nav-count" id="nav-queue-n" hidden></span></a>
       <a href="#/leaderboard" data-nav="leaderboard" title="Leaderboard"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11M12 20V4M18 20v-6"/></svg><span class="nl">Leaderboard</span></a>
       <a href="#/planner" data-nav="planner" title="Cost planner"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16l4-4 3 3 5-6"/><circle cx="18" cy="9" r="1.5"/></svg><span class="nl">Cost planner</span></a>
     </nav>
@@ -1854,6 +1864,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <ul class="guide-steps">
         <li><a href="docs/" target="_blank" rel="noopener">API documentation</a> describes every endpoint of the control plane, the GPU backend and the data preparation service (who may call it, its parameters and answers). The services AgentMeter calls (Hugging Face, Telegram, Vast.ai, Supabase) are described in <code>docs/INTEGRATIONS.md</code>.</li>
         <li><b>Every benchmark starts from a new upload.</b> To measure the same flows again, upload the same file and pick the same number of flows: preparation is repeatable, so the fingerprint matches and the sessions land on the same setup. Uploads you have not benchmarked yet are under <a href="#/new">New benchmark › Your uploads</a> for 7 days.</li>
+        <li><a href="#/queue">Queue</a> (under Sessions in the sidebar) shows the benchmarks running now and the ones waiting their turn, in order, with a count next to it. Waiting benchmarks are listed there, not in Sessions.</li>
         <li><a href="#/gpu">GPU &amp; Queue</a> (click the GPU status chip in the sidebar) shows the GPU server right now, with live utilisation, memory, power and temperature, the run on it with its progress, the runs waiting in order, what just finished, and when a new file would be prepared.</li>
         <li><a href="#/sessions">Sessions</a> lists every run. Search by text, filter by tag, open a session, add a note, or delete finished sessions (with an account), several at once by ticking them.</li>
         <li><a href="#/planner">Cost planner</a> projects each model's GPU time, cost and energy for a daily number of alerts, from its latest real benchmark on that GPU, or each setup of one size and agents comparison at one GPU price per hour. No GPU needed.</li>
@@ -2181,6 +2192,13 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
   </section>
 
   <!-- GPU & QUEUE -->
+  <section id="view-queue" class="view" hidden aria-labelledby="h-queue">
+    <div class="page-head"><div><h1 id="h-queue">Queue</h1>
+      <p>Benchmarks running now and the ones waiting their turn. The GPU runs one at a time, first come first served.</p></div>
+      <a class="btn" href="#/gpu">GPU details</a></div>
+    <div id="qu-running"></div>
+    <div id="qu-waiting"></div>
+  </section>
   <section id="view-gpu" class="view" hidden aria-labelledby="h-gpu">
     <div class="page-head"><div><h1 id="h-gpu">GPU &amp; Queue</h1>
       <p>The GPU server right now, with its live readings, the run on it, the runs waiting and the ones that just finished. One GPU runs one benchmark at a time, in order.</p></div></div>

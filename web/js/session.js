@@ -35,12 +35,18 @@ function loadSessions() {
     var all = r.data.sessions || [];
     FLT_GPUS = []; all.forEach(function (s) { if (s.gpu && FLT_GPUS.indexOf(s.gpu) < 0) FLT_GPUS.push(s.gpu); }); FLT_GPUS.sort();
     gpuPill();
+    // waiting runs live under Sessions › Queue; a Size & agents run stays with its group once the group has started
+    var started = {}; all.forEach(function (s) { if (s.status !== "Queued" && s.experiment && s.experiment.id) started[s.experiment.id] = true; });
+    var waiting = all.filter(function (s) { return s.status === "Queued" && !(s.experiment && started[s.experiment.id]); });
+    if (waiting.length) all = all.filter(function (s) { return waiting.indexOf(s) < 0; });
     var rows = groupExperiments(FLT_GPU ? all.filter(function (s) { return s.gpu === FLT_GPU; }) : all);
     var any = st || it || qs || FLT_TAG || FLT_GPU || FLT_OWNER;
     box.innerHTML = rows.length ? sessionsTable(rows, "sessions-table", true)
       : '<div class="empty"><p>' + (any ? "No sessions match these filters." : "No sessions yet. Start one with New benchmark.") + '</p>' +
         (any ? "" : '<a class="btn primary" href="#/new">New benchmark</a>') + '</div>';
     box.querySelectorAll("[data-tag]").forEach(function (b) { b.addEventListener("click", function () { FLT_TAG = b.getAttribute("data-tag"); loadSessions(); }); });
+    if (waiting.length) box.insertAdjacentHTML("afterbegin", '<p class="notice info small" id="sess-queue-note" style="margin:0 0 10px">' + waiting.length +
+      (waiting.length === 1 ? " benchmark is" : " benchmarks are") + ' waiting for the GPU. See them in the <a href="#/queue">Queue</a>.</p>');
     wireRowActions(box, rows);
     wireBulk(box, rows);
     if (BULK.msg) { box.insertAdjacentHTML("afterbegin", '<p class="notice ' + (BULK.bad ? "warn" : "ok") + ' small" id="bulk-done" role="status" style="margin:0 0 10px">' + esc(BULK.msg) + '</p>'); BULK.msg = null; }

@@ -679,3 +679,79 @@ document.querySelectorAll("#lb-tabs [data-lbtab]").forEach(function (b) {
     var t = LB_TABS[(LB_TABS.indexOf(LB.tab) + (ev.key === "ArrowRight" ? 1 : LB_TABS.length - 1)) % LB_TABS.length]; lbTab(t); $("lbtab-" + t).focus();
   });
 });
+// ---------- QUEUE (Sessions › Queue) ----------
+// The runs on the GPU now and the ones waiting, first come first served. Read from the stored sessions
+// (works while the GPU is offline), with the GPU's own live list and progress when it is online.
+function queueRows(sessions, gpu) {
+  var rows = [], seen = {};
+  if (gpu) [["Running", gpu.running], ["Queued", gpu.queued]].forEach(function (k) {
+    (k[1] || []).filter(function (j) { return j.kind !== "prepare"; }).forEach(function (j) {
+      seen[j.job_id] = true;
+      rows.push({ id: j.job_id, status: k[0], models: j.models || [], owner: j.owner, at: j.created_at, started: j.started_at,
+                  set: (j.prepared || j.run_name || "").split("/").pop(), progress: j.progress || null, scheduled: !!j.schedule_id });
+    });
+  });
+  (sessions || []).filter(function (s) { return (s.status === "Running" || s.status === "Queued") && !seen[s.session_id]; }).forEach(function (s) {
+    rows.push({ id: s.session_id, status: s.status, models: s.models || [], owner: s.owner, at: s.created_at,
+                set: String(s.run_name || "").split("/").pop().replace(/_\d{8}-\d{6}_[0-9a-f]+$/, ""), n_flows: s.n_flows, variant: s.variant });
+  });
+  var at = function (r) { return String(r.at || ""); };
+  return { running: rows.filter(function (r) { return r.status === "Running"; }),
+           waiting: rows.filter(function (r) { return r.status === "Queued"; }).sort(function (a, b) { return gpu ? 0 : at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0; }) };
+}
+function queueBadge(n) {
+  var b = $("nav-queue-n"); if (!b) return;
+  b.hidden = !n; b.textContent = n ? String(n) : "";
+  b.closest("a").setAttribute("title", n ? "Queue: " + n + " running or waiting" : "Queue");
+}
+// the sidebar count, from the sessions list (cached a few seconds, so cheap on every route)
+function refreshQueueBadge() {
+  if (!CP || !AUTH.user) { queueBadge(0); return; }
+  allSessions().then(function (r) {
+    if (!r || !r.ok) return;
+    queueBadge((r.data.sessions || []).filter(function (s) { return s.status === "Running" || s.status === "Queued"; }).length);
+  });
+}
+function quSetup(r) {
+  var v = r.variant;
+  return v && v.precision ? String(v.precision).replace(/bit$/, "-bit") + ", " + v.agents + " agent" + (v.agents === 1 ? "" : "s") : "";
+}
+function loadQueue() {
+  var token = pollToken;
+  $("qu-running").innerHTML = skel(2); $("qu-waiting").innerHTML = "";
+  var tick = function () {
+    if (token !== pollToken) return;                          // left the page
+    Promise.all([CP ? allSessions(true) : Promise.resolve(null), CP && !ONLINE ? Promise.resolve(null) : api("/api/gpu")]).then(function (rs) {
+      if (token !== pollToken) return;
+      var ss = rs[0] && rs[0].ok ? rs[0].data.sessions : null, g = rs[1] && rs[1].ok ? rs[1].data : null;
+      if (CP && !ss) { $("qu-running").innerHTML = '<div class="notice error">' + esc(((rs[0] || {}).data || {}).error || "Could not load the sessions.") + '</div>'; return; }
+      renderQueue(queueRows(ss, g), !!g);
+      setTimeout(tick, g ? 4000 : 10000);
+    });
+  };
+  tick();
+}
+function renderQueue(q, live) {
+  queueBadge(q.running.length + q.waiting.length);
+  var who = function (r) { return r.owner ? (AUTH.user && r.owner === AUTH.user.username ? "you" : r.owner) : ""; };
+  var what = function (r) {
+    return '<b>' + esc(r.models.map(nick).join(" vs ") || shortId(r.id)) + '</b>' + (r.scheduled ? ' <span class="chip">scheduled</span>' : "") +
+      '<br><span class="small muted">' + esc([quSetup(r), r.set, r.n_flows ? fmtNum(r.n_flows) + " flows" : ""].filter(Boolean).join(", ")) + '</span>';
+  };
+  $("qu-running").innerHTML = '<div class="card" id="qu-running-card"><h2>Running now</h2>' + (q.running.length ? q.running.map(function (r) {
+    var p = r.progress || {}, pct = p.percent == null ? null : +p.percent;
+    return '<div class="gq-job" data-qu="' + esc(r.id) + '"><p style="margin:0 0 6px">' + what(r) + '<br><span class="small muted">' +
+      esc([who(r) ? "by " + who(r) : "", r.started ? "started " + fmtDate(r.started) : r.at ? "queued " + fmtDate(r.at) : ""].filter(Boolean).join(", ")) + '</span></p>' +
+      (pct != null ? '<div class="bar"><span style="width:' + pct.toFixed(1) + '%"></span></div><p class="small" style="margin:6px 0 0">' + fmtNum(pct, 0) + '%' +
+        (p.total ? ", " + fmtNum(p.completed) + " of " + fmtNum(p.total) + " flow answers" : "") + (p.current_model ? ", now " + esc(nick(p.current_model)) : "") + '</p>' : "") +
+      '<p style="margin:8px 0 0"><a class="btn small-btn" href="#/session/' + enc(r.id) + '">Watch</a></p></div>';
+  }).join("") : '<p class="muted" id="qu-idle" style="margin-bottom:0">' + (live ? "Nothing is running. A new benchmark starts at once." : "Nothing of yours is running.") + '</p>') + '</div>';
+  $("qu-waiting").innerHTML = '<div class="card" id="qu-waiting-card"><h2>Waiting (' + q.waiting.length + ')</h2>' + (q.waiting.length ?
+    '<ol class="qu-list" id="qu-table">' +
+    q.waiting.map(function (r, i) {
+      return '<li data-qu="' + esc(r.id) + '"><span class="qu-n" aria-hidden="true">' + (i + 1) + '</span><div class="qu-b">' + what(r) + '<br><span class="small muted">' +
+        esc([who(r) ? "by " + who(r) : "", r.at ? "queued " + fmtDate(r.at) : ""].filter(Boolean).join(", ")) + '</span></div><a href="#/session/' + enc(r.id) + '">Open</a></li>';
+    }).join("") + '</ol><p class="small muted" style="margin-bottom:0">' +
+      (live ? "One run at a time, first in first out. Each one starts by itself when the one before it ends." : "The GPU is offline, so this is the order they were sent in. They start when it is back.") + '</p>'
+    : '<p class="muted" id="qu-none" style="margin-bottom:0">Nothing is waiting.</p><p style="margin:12px 0 0"><a class="btn primary" href="#/new">New benchmark</a></p>') + '</div>';
+}

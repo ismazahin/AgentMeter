@@ -73,7 +73,7 @@ async function frameOf(p) {
   await p.waitForSelector('#home-empty:not([hidden])', { timeout: 15000 });
   log(true, 'Home empty state shown on first launch');
   const nav = await p.$$eval('.mainnav a:not([hidden])', as => as.map(a => a.textContent.trim()));
-  log(nav.join('|') === 'Home|New Benchmark|Sessions|Leaderboard|Cost planner', 'header nav: ' + nav.join(', '));
+  log(nav.join('|') === 'Home|New Benchmark|Sessions|Queue|Leaderboard|Cost planner', 'header nav: ' + nav.join(', '));
   log(await p.getAttribute('#topbar #set-btn', 'aria-label') === 'Settings menu' && !(await p.$('#side-settings')), 'the Settings icon (top bar) has an aria-label, Settings is no longer in the sidebar');
   await p.click('#set-btn'); await p.waitForSelector('#set-menu:not([hidden])');
   log(await p.isVisible('#set-menu a[href="#/settings"]') && await p.isHidden('#nav-admin'), 'local mode: the Settings menu has Settings, no Admin');

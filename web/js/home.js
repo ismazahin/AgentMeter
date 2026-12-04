@@ -224,7 +224,7 @@ function skel(lines, card) {
 var GS = { items: [], shown: [], sel: 0, last: null };
 var GS_PAGES = [["Home", "#/", "start latest"], ["New benchmark", "#/new", "run upload prepare csv pcap"], ["Sessions", "#/sessions", "runs list history"],
   ["Your uploads", "#/new", "uploads waiting prepared data sets flows analyses analyse traffic"], ["Cost planner", "#/planner", "cost price per day alerts gpu hours energy"], ["Leaderboard by setup", "#/leaderboard", "rank ranking"], ["Leaderboard, compare models", "#/compare", "compare models side by side"],
-  ["Consistency", "#/trends", "repeatability trends history stable steady varies moved same result twice"], ["GPU & Queue", "#/gpu", "queue running waiting gpu now"], ["Settings", "#/settings", "theme telegram alerts limits"],
+  ["Consistency", "#/trends", "repeatability trends history stable steady varies moved same result twice"], ["Queue", "#/queue", "queue running waiting turn order my runs"], ["GPU & Queue", "#/gpu", "gpu now utilisation memory power temperature"], ["Settings", "#/settings", "theme telegram alerts limits"],
   ["How to use", "#/help", "help guide"], ["Methodology", "#/help", "saw formula statistics how measured"], ["Account", "#/settings/account", "profile password devices log out"], ["Telegram alerts", "#/settings/notify", "notifications telegram chat"], ["Admin", "#/admin", "users audit log problems limits models"]];
 function gsBuild() {
   var items = GS_PAGES.filter(function (x) { return (x[1] !== "#/admin" || (AUTH.user && AUTH.user.role === "admin")) && (x[1] !== "#/profile" || CP); })

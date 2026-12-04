@@ -365,7 +365,7 @@ document.addEventListener("focusin", function (ev) {
 function hoverTip(el) { openTip(el, el.getAttribute("data-hover")); if (TIP) { TIP._for = el; TIP._hover = true; } }
 
 // ---------- routing ----------
-var VIEWS = ["home", "planner", "new", "sessions", "session", "gpu", "leaderboard", "trends", "settings", "admin", "help", "login"];
+var VIEWS = ["home", "planner", "new", "sessions", "queue", "session", "gpu", "leaderboard", "trends", "settings", "admin", "help", "login"];
 function parseHash() {
   var h = location.hash.replace(/^#\/?/, ""), q = {}, qi = h.indexOf("?");
   if (qi >= 0) { new URLSearchParams(h.slice(qi + 1)).forEach(function (v, k) { q[k] = v; }); h = h.slice(0, qi); }
@@ -436,10 +436,12 @@ function route() {
   else if (v === "session" && p[1]) loadSession(p[1], p[2] ? p[2] + (p[3] ? "/" + p[3] : "") : rememberedTab());
   else if (v === "leaderboard") lbTab(r.q.tab === "overall" || r.q.tab === "setup" ? r.q.tab : LB.tab === "compare" ? "setup" : LB.tab);
   else if (v === "trends") loadTrends(r.q);
+  else if (v === "queue") loadQueue();
   else if (v === "gpu") loadGpu();
   else if (v === "settings") loadSettings(p[1]);
   else if (v === "admin") loadAdmin(p[1]);
   if (!/^session$/.test(v) || !p[2]) window.scrollTo(0, 0);
+  if (v !== "queue") refreshQueueBadge();          // the sidebar count (the Queue page keeps its own up to date)
 }
 function legacyJob(id) {
   api("/api/jobs/" + enc(id)).then(function (r) {

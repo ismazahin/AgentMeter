@@ -215,3 +215,14 @@ def test_group_run_shows_the_groups_gate():
     assert "No setup meets the triage gate. This one is the closest, one alert away." in t
     assert "Small sample (10 flows), the gate needs 20 to be firm" in t and "Only 2 benign alerts" in t
     assert 'class="gtable"' in h and "4-bit, 2 agents (this run)" in t
+
+
+def test_other_programs_on_the_gpu_are_listed_by_process():
+    # the GPU health block records other programs as {"pid", "used_mb"}: the full report must list
+    # them, not fail and leave the session with the plain fallback PDF
+    res = load("synth-real-two")
+    models = [m["model"] for m in res["per_model"]]
+    res = {**res, "gpu_health": {**(res.get("gpu_health") or {}), "available": True,
+                                 "per_model": [{"model": m, "other_processes": [{"pid": 4242, "used_mb": 254}]} for m in models]}}
+    t = text_of(build_report_html(res, job={"job_id": "x"}))
+    assert "process 4242 (254 MB)" in t

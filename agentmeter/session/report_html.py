@@ -112,6 +112,14 @@ def fp(v: Any) -> str:
     return "–" if v is None else (f"{v:.3f}" if v >= 0.001 else "< 0.001")
 
 
+def _proc(x: Any) -> str:
+    """One other program on the GPU: recorded as {"pid", "used_mb"} (power.py), or a plain name."""
+    if isinstance(x, dict):
+        mb = _num(x.get("used_mb"))
+        return f"process {x.get('pid', '?')}" + (f" ({fint(mb)} MB)" if mb is not None else "")
+    return str(x)
+
+
 def e(s: Any) -> str:
     return escape("" if s is None else str(s))
 
@@ -827,7 +835,7 @@ class Report:
         if not g.get("available"):
             return f'<p class="small">{e(self.plain(g.get("reason") or "GPU state was not recorded."))}</p>'
         rows = [[self.mname(m.get("model")), e(m.get("status")), fpct(m.get("clock_share"), 0), fnum(m.get("max_temp_c"), 0) + " °C" if m.get("max_temp_c") is not None else "–",
-                 fpct(m.get("throttled_share"), 0), e(", ".join(m.get("other_processes") or []) or "none")] for m in g.get("per_model") or []]
+                 fpct(m.get("throttled_share"), 0), e(", ".join(_proc(x) for x in m.get("other_processes") or []) or "none")] for m in g.get("per_model") or []]
         return self.table(["Model", "GPU state", "Clock (share of max)", "Highest temperature", "Slowed down", "Other processes"], rows, num=(2, 3, 4))
 
     def ranking(self) -> str:

@@ -128,7 +128,7 @@ function renderVariants(res) {
   if (!host || !exp) return;
   if (XP.id !== exp.id) { XP.id = exp.id; XP.runs = null; }
   if (!XP.runs) {
-    host.innerHTML = '<div class="card"><p class="muted">Loading the runs of this experiment…</p></div>';
+    host.innerHTML = '<div class="card"><p class="muted">Loading the runs of this Size &amp; agents test…</p></div>';
     xpLoad(exp).then(function (runs) { XP.runs = runs; renderVariants(res); });
     return;
   }

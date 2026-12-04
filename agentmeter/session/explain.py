@@ -1113,25 +1113,37 @@ def _read_json(p: Path) -> Optional[dict]:
         return None
 
 
-def _total_vram_gb() -> Optional[float]:
+def _gpu_memory_mb() -> Optional[tuple[float, float]]:
+    """(free, total) MB of GPU 0, read through NVML or nvidia-smi. Never through PyTorch: a PyTorch
+    memory call opens a CUDA context in the calling process, and this runs in the long-lived server,
+    which would then hold about 250 MB for good and show up as "another program on the GPU"."""
     try:
-        import torch
-        if torch.cuda.is_available():
-            return torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
+        import pynvml
+        pynvml.nvmlInit()
+        try:
+            m = pynvml.nvmlDeviceGetMemoryInfo(pynvml.nvmlDeviceGetHandleByIndex(0))
+            return m.free / 2 ** 20, m.total / 2 ** 20
+        finally:
+            pynvml.nvmlShutdown()
+    except Exception:  # noqa: BLE001 — no NVML: try nvidia-smi
+        pass
+    try:
+        r = subprocess.run(["nvidia-smi", "--id=0", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=10, check=True)
+        free, total = [float(x) for x in r.stdout.strip().splitlines()[0].split(",")[:2]]
+        return free, total
     except Exception:  # noqa: BLE001
         return None
-    return None
+
+
+def _total_vram_gb() -> Optional[float]:
+    m = _gpu_memory_mb()
+    return m[1] / 1024 if m else None
 
 
 def _free_vram_gb() -> Optional[float]:
-    try:
-        import torch
-        if torch.cuda.is_available():
-            free, _ = torch.cuda.mem_get_info()
-            return free / 1024 ** 3
-    except Exception:  # noqa: BLE001
-        return None
-    return None
+    m = _gpu_memory_mb()
+    return m[0] / 1024 if m else None
 
 
 MIN_TRANSFORMERS = (4, 56)        # gpt-oss needs 4.55, Apertus 4.56

@@ -82,26 +82,42 @@ def _nvidia_smi() -> dict[str, Any]:
 
 @lru_cache(maxsize=1)
 def gpu_info() -> dict[str, Any]:
-    """GPU facts (cached: they do not change while the server runs)."""
+    """GPU facts (cached: they do not change while the server runs). Read from nvidia-smi, never
+    from a PyTorch device call: that would open a CUDA context in this long-lived server process,
+    which then holds about 250 MB of GPU memory for good and shows up in every run's GPU check as
+    "another program on the GPU". torch.cuda.is_available() alone opens no context."""
     info: dict[str, Any] = {"cuda_available": False}
+    smi = _nvidia_smi()
     try:
         import torch
 
         info["torch"] = torch.__version__
         info["cuda_runtime_version"] = torch.version.cuda
         if torch.cuda.is_available():
-            i = torch.cuda.current_device()
-            p = torch.cuda.get_device_properties(i)
-            info.update(cuda_available=True, name=torch.cuda.get_device_name(i),
-                        vram_total_mb=int(p.total_memory / 1024 ** 2), count=torch.cuda.device_count())
+            info["cuda_available"] = True
+            if not smi.get("name"):         # no nvidia-smi: ask a short-lived child, not this process
+                info.update(_torch_facts_in_child())
     except Exception:  # noqa: BLE001 — torch missing / broken driver: no GPU
         pass
-    smi = _nvidia_smi()
     for k, v in smi.items():
         info.setdefault(k, v)
     info["driver_version"] = smi.get("driver_version")
     info["cuda_driver_version"] = smi.get("cuda_driver_version")
     return info
+
+
+def _torch_facts_in_child() -> dict[str, Any]:
+    import json
+    import sys
+
+    code = ("import json,torch;i=torch.cuda.current_device();p=torch.cuda.get_device_properties(i);"
+            "print(json.dumps({'name':torch.cuda.get_device_name(i),'vram_total_mb':int(p.total_memory/1024**2),"
+            "'count':torch.cuda.device_count()}))")
+    try:
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=True)
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:  # noqa: BLE001 — informational
+        return {}
 
 
 def _version(dist: str) -> Optional[str]:

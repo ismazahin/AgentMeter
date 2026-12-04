@@ -139,9 +139,10 @@ def won_t_fit(exp: dict, real: bool) -> set:
     count in its local config (unknown: assumed to fit, the benchmark reports it if not)."""
     if not real or exp["precisions"] == ["4bit"]:
         return set()
-    try:
-        import torch
-        total = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3 if torch.cuda.is_available() else None
+    try:                                  # nvidia-smi facts: no CUDA context in the server process
+        from .runtime import gpu_info
+        mb = gpu_info().get("vram_total_mb")
+        total = mb / 1024 if mb else None
     except Exception:  # noqa: BLE001
         total = None
     if not total:

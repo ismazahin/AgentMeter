@@ -500,7 +500,7 @@ export async function backendGetFile(req: Request, env: Env, id: string, name: s
  *  with the current layout (scripts/rebuild_pdfs.py on the GPU machine). */
 export async function backendGetResults(req: Request, env: Env, id: string): Promise<Response> {
   await verifyBackend(req, env, 0);
-  const r = await getRow(env, id);
+  const r = await getRow(env, id, true);
   if (r.results_json) return new Response(r.results_json, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   const o = r.results_key ? await env.STORE.get(r.results_key) : null;
   if (!o) fail(404, "not_found", "no results stored for this session");

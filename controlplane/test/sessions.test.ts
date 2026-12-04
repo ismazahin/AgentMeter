@@ -74,6 +74,7 @@ describe("session lifecycle (backend writes, users read)", () => {
     const small = JSON.stringify({ schema: "x", per_model: [] });
     expect((await backendCall("PUT", `/api/backend/sessions/${SID}/results`, null, { raw: small })).data.stored).toBe("db");
     expect((await api(`/api/sessions/${SID}/results`, { token: u.token })).text).toBe(small);
+    expect((await backendCall("GET", `/api/backend/sessions/${SID}/results`, null, { raw: "" })).text).toBe(small);   // in the row
     const big = JSON.stringify({ schema: "x", pad: "y".repeat(5000) });            // test threshold: 2000 bytes
     const r = await backendCall("PUT", `/api/backend/sessions/${SID}/results`, null, { raw: big });
     expect(r.data).toMatchObject({ stored: "storage", bytes: big.length });

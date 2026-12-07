@@ -63,7 +63,7 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/cancel$/, cancelPrepJob],
   ["GET", /^\/api\/prep\/jobs\/([0-9a-f]{32})$/, getPrepJob],
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/start$/, startPrepJob],
-  ["GET", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/files\/(manifest\.json|features\.csv|labels\.csv|ids_scores\.csv|ids_pool\.json|ids_flows_identity\.csv)$/, getPrepFile],
+  ["GET", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/files\/(manifest\.json|features\.csv|labels\.csv|ids_scores\.csv|ids_pool\.json|ids_flows_identity\.csv|http_details\.csv|suricata_alerts\.csv|lab_manifest\.json)$/, getPrepFile],
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/events$/, prepEvents],
   // the live lab on the owner's laptop (lab.ts; lab/agent.py). Users start a run and watch it.
   ["GET", /^\/api\/lab$/, labStatus],

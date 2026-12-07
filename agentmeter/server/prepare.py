@@ -38,7 +38,10 @@ PREPARED_SCHEMA = 1
 FEATURES_CSV = "features.csv"
 LABELS_CSV = "labels.csv"
 MANIFEST = "manifest.json"
-DOWNLOADABLE = (FEATURES_CSV, LABELS_CSV, MANIFEST)
+# Live-lab prepared sets carry three more files: the per-flow Nginx and Suricata joins (read by the
+# agents' prompt, Phase 6) and a held-out copy of the lab's ground truth. See ingest/lab.py.
+LAB_FILES = ("http_details.csv", "suricata_alerts.csv", "lab_manifest.json")
+DOWNLOADABLE = (FEATURES_CSV, LABELS_CSV, MANIFEST) + LAB_FILES
 MAX_IMPORT_BYTES = 20 * 1024 ** 2        # a prepared set is <= 500 flows: a few MB at most
 MAX_SELECTED = 500
 # The traffic analysis's IDS files that travel with a re-uploaded set (scores of the whole
@@ -174,6 +177,61 @@ def prepare_file(src: Path, *, source: dict[str, Any], results_root: Path, name:
     return f"{out_root.name}/{name}"
 
 
+LAB_ARTIFACTS = ("capture.pcap", "nginx_access.json", "eve.json", "manifest.json")
+
+
+def prepare_lab(artifacts: dict[str, Path], *, source: dict[str, Any], results_root: Path, name: str,
+                max_flows: int, limits: dict[str, int], progress: Optional[Progress] = None,
+                environment: Optional[dict] = None, ids: Any = None) -> str:
+    """Prepare a live-lab capture into a LABELLED prepared set. `artifacts` maps each of the four
+    lab artifact names (LAB_ARTIFACTS) to a file on disk. Returns the prepared-set id
+    (\"pcap_runs/<name>\"). Raises PrepareError.
+
+    ids: None/False = Suricata-only gate; True = the default IDS model; a path = that .joblib. The
+    gate is the hybrid IDS gate (ingest/lab.py): a flow is a candidate when the Random Forest flags
+    it OR it has a Suricata alert."""
+    from ..ingest import lab as lab_ingest
+    from ..ingest import run as ingest_run
+    from ..ingest.pcap import PcapValidationError
+    from ..ingest.rules import RuleConfigError
+
+    report = progress or (lambda **kw: None)
+    started = _now()
+    pcap_path = artifacts.get("capture.pcap")
+    if not pcap_path or not Path(pcap_path).is_file() or Path(pcap_path).stat().st_size == 0:
+        raise PrepareError("the lab capture (capture.pcap) is missing or empty", "invalid_file", 400)
+    try:
+        manifest = json.loads(Path(artifacts["manifest.json"]).read_text(encoding="utf-8"))
+    except (KeyError, OSError, ValueError) as e:
+        raise PrepareError(f"the lab manifest.json could not be read: {e}", "invalid_file", 400) from e
+    nginx_rows = lab_ingest.read_jsonl(artifacts["nginx_access.json"]) if artifacts.get("nginx_access.json") else []
+    eve_rows = lab_ingest.read_jsonl(artifacts["eve.json"]) if artifacts.get("eve.json") else []
+    out_root = Path(results_root) / "pcap_runs"
+    ids_path = None if ids in (None, False) else (None if ids is True else Path(ids))
+    report(phase="validating", message="validating the lab capture")
+    try:
+        ingest_run.process_lab(Path(pcap_path), manifest=manifest, nginx_rows=nginx_rows, eve_rows=eve_rows,
+                               name=name, out_root=out_root, max_flows=max_flows,
+                               max_packets=limits.get("max_pcap_packets"), max_pool_flows=limits.get("max_pcap_flows"),
+                               windows=limits.get("pcap_windows"), progress=report, ids_model_path=ids_path)
+    except PcapValidationError as e:
+        raise PrepareError(str(e), "invalid_file", 400) from e
+    except lab_ingest.LabManifestError as e:
+        raise PrepareError(f"the lab manifest is not usable: {e}", "invalid_file", 400) from e
+    except ingest_run.AlertsError as e:
+        raise PrepareError(str(e), "no_alerts", 400) from e
+    except RuleConfigError as e:
+        raise PrepareError(f"rule-base error: {e}", "server_config", 500) from e
+    except ImportError as e:
+        raise PrepareError("PCAP ingestion is not installed on this server "
+                           "(pip install -r requirements-pcap.txt; pip install --no-deps "
+                           f"cicflowmeter==0.2.0): {e}", "pcap_unsupported", 501) from e
+    run_dir = out_root / name
+    report(phase="writing", message="writing the prepared set")
+    finish_prepared_set(run_dir, source=source, limits=limits, started_at=started, environment=environment)
+    return f"pcap_runs/{name}"
+
+
 GZIP_MAGIC = b"\x1f\x8b"
 MAX_GUNZIP_BYTES = 4 * 1024 ** 3               # a decompression bomb stops here
 MAX_GUNZIP_RATIO = 60                          # CICFlowMeter CSVs compress about 5 to 15 times
@@ -300,6 +358,9 @@ def finish_prepared_set(run_dir: Path, *, source: dict[str, Any], limits: dict[s
     if (run_dir / LABELS_CSV).exists():
         files[LABELS_CSV] = {"rows": int(meta.get("rows_selected") or 0),
                              "sha256": sha256_file(run_dir / LABELS_CSV)}
+    for lf in LAB_FILES:                               # a lab set's extra files, checked on re-import
+        if (run_dir / lf).exists():
+            files[lf] = {"sha256": sha256_file(run_dir / lf)}
     if meta.get("source_type") == "csv":
         sampling = (man.get("validation") or {}).get("sampling") or {}
     else:

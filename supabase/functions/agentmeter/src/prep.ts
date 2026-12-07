@@ -35,10 +35,14 @@ import { sendTelegram, siteUrl, tgEsc, tgMessage } from "./notify.ts";
 
 export const PREP_FILES = ["manifest.json", "features.csv", "labels.csv"] as const;
 export const PREP_IDS_FILES = ["ids_scores.csv", "ids_pool.json", "ids_flows_identity.csv"] as const;
+// A live-lab prepared set (source_kind 'lab') carries three more files: the per-flow Nginx and
+// Suricata joins (the agents' prompt, Phase 6) and a held-out copy of the ground truth (lab.ts).
+export const PREP_LAB_FILES = ["http_details.csv", "suricata_alerts.csv", "lab_manifest.json"] as const;
 const OWNER_ONLY = "ids_flows_identity.csv";      // source/destination addresses: never another user, not admins
 const ALL_FILES: readonly string[] = [...PREP_FILES, ...PREP_IDS_FILES];
 const CONTENT_TYPE: Record<string, string> = { "manifest.json": "application/json", "features.csv": "text/csv", "labels.csv": "text/csv",
-  "ids_scores.csv": "text/csv", "ids_pool.json": "application/json", "ids_flows_identity.csv": "text/csv" };
+  "ids_scores.csv": "text/csv", "ids_pool.json": "application/json", "ids_flows_identity.csv": "text/csv",
+  "http_details.csv": "text/csv", "suricata_alerts.csv": "text/csv", "lab_manifest.json": "application/json" };
 const LOG_MAX = 200;
 const STALE_S = 15 * 60;              // a running job with no news for this long: the machine went away
 const MAX_ATTEMPTS = 3;               // picked up this often without finishing: failed
@@ -308,7 +312,8 @@ async function jobBody(env: Env, r: Row): Promise<Record<string, unknown>> {
   const opts = JSON.parse(r.options_json);
   const ids = await idsModelForJob(env);
   const outputs: Record<string, string> = {};
-  for (const n of ids ? ALL_FILES : PREP_FILES) {
+  const names = [...(ids ? ALL_FILES : PREP_FILES), ...(r.source_kind === "lab" ? PREP_LAB_FILES : [])];
+  for (const n of names) {
     const u = await env.STORE.signedUploadUrl(outKey(r.id, n));
     if (!u) throw new Error("this storage cannot hand out upload URLs");
     outputs[n] = u;
@@ -504,8 +509,9 @@ export async function prepEvents(req: Request, env: Env, id: string): Promise<Re
   if (b.done && typeof b.done === "object") {
     const files = Array.isArray(b.done.files) ? (b.done.files as unknown[]).map(String) : [];
     const setName = String(b.done.set_name || "");
+    const allowed = r.source_kind === "lab" ? [...ALL_FILES, ...PREP_LAB_FILES] : ALL_FILES;
     if (!/^(csv_runs|pcap_runs)\/[A-Za-z0-9_.-]{1,120}$/.test(setName) || !files.includes("manifest.json") || !files.includes("features.csv")
-        || files.some((f) => !ALL_FILES.includes(f))) fail(400, "bad_request", "done: set_name and files");
+        || files.some((f) => !allowed.includes(f))) fail(400, "bad_request", "done: set_name and files");
     for (const f of files) if ((await env.STORE.size(outKey(id, f))) === null) fail(409, "not_uploaded", `${f} is not in storage`);
     const { sha, ids } = await analysisFacts(env, id, files);
     await env.DB.prepare("UPDATE prep_jobs SET status='done', phase='done', message=?, set_name=?, files_json=?, prepared_sha256=?, ids_json=?, updated_at=?, finished_at=? WHERE id=? AND status='running'")

@@ -63,6 +63,10 @@ log = logging.getLogger("cloudprep")
 MAX_SKEW_S = 120
 MAX_BODY = 64 * 1024
 FILES = ("manifest.json", "features.csv", "labels.csv")
+# A live-lab job (source.kind == "lab"): its four artifacts come down, and three more files go up
+# beside FILES — the per-flow Nginx and Suricata joins and a held-out copy of the ground truth.
+LAB_ARTIFACTS = ("capture.pcap", "nginx_access.json", "eve.json", "manifest.json")
+LAB_OUT = ("http_details.csv", "suricata_alerts.csv", "lab_manifest.json")
 # The traffic analysis (optional, when the job carries `ids`): the IDS scores every pool flow.
 IDS_OUT = ("ids_scores.csv", "ids_pool.json", "ids_flows_identity.csv")
 IDS_MODEL_FILES = ("ids_rf.joblib", "ids_rf.json", "ids_rf.hashes.npy")
@@ -209,6 +213,38 @@ def run_job(job: dict, rep: Reporter, work_root: Path) -> bool:
     try:
         src, lim = job["source"], job["limits"]
         max_bytes = int(job.get("max_bytes") or 0) or 2 ** 30
+        if src["kind"] == "lab":
+            rep.event(phase="downloading", message="reading the lab artifacts")
+            arts: dict[str, Path] = {}
+            total, shas = 0, {}
+            for n in LAB_ARTIFACTS:
+                p = work / n
+                size, sha = _download(src["artifacts"][n], p, max_bytes)
+                arts[n], total = p, total + size
+                shas[n] = {"size_bytes": size, "sha256": sha}
+            lab_run_id = src.get("lab_run_id")
+            source = {"kind": "lab", "filename": str(lab_run_id or "lab"), "lab_run_id": lab_run_id,
+                      "scenario_set": src.get("scenario_set"), "size_bytes": total, "artifacts": shas}
+            model = None
+            if job.get("ids"):
+                rep.event(phase="ids", message="loading the IDS model")
+                cache = work_root / "ids-models"
+                cache.mkdir(parents=True, exist_ok=True)
+                model = ids_model(job["ids"], cache)
+            out_root = work / "results"
+            sid = P.prepare_lab(arts, source=source, results_root=out_root,
+                                name=P.unique_name(f"lab_{lab_run_id}" if lab_run_id else "lab"),
+                                max_flows=int(job["max_flows"]), limits=lim, progress=rep.event,
+                                environment=ENVIRONMENT, ids=model)
+            run_dir = out_root / sid
+            rep.event(phase="writing", message="storing the prepared set")
+            stored = []
+            for name in FILES + LAB_OUT + (IDS_OUT if model else ()):
+                p = run_dir / name
+                if p.is_file() and job["outputs"].get(name):
+                    _put(job["outputs"][name], p.read_bytes(), "application/json" if name.endswith(".json") else "text/csv")
+                    stored.append(name)
+            return rep.done(set_name=sid, files=stored)
         if src["kind"] == "url":
             rep.event(phase="downloading", message="connecting")
             d = urlfetch.download(src["url"], work, max_bytes=min(max_bytes, int(lim.get("max_url_download_bytes") or max_bytes)),
@@ -264,10 +300,18 @@ def validate(job: Any) -> Optional[str]:
     if missing:
         return "missing: " + ", ".join(missing)
     src = job["source"]
-    if not isinstance(src, dict) or src.get("kind") not in ("file", "url") or not str(src.get("url", "")).startswith(("https://", "http://")):
+    if not isinstance(src, dict) or src.get("kind") not in ("file", "url", "lab"):
+        return "source must be {kind: file|url|lab}"
+    if src.get("kind") == "lab":
+        arts = src.get("artifacts")
+        if not isinstance(arts, dict) or not all(str(arts.get(n, "")).startswith(("https://", "http://")) for n in LAB_ARTIFACTS):
+            return "source.artifacts needs a download URL for " + ", ".join(LAB_ARTIFACTS)
+    elif not str(src.get("url", "")).startswith(("https://", "http://")):
         return "source must be {kind: file|url, url}"
     if not isinstance(job["outputs"], dict) or not all(isinstance(job["outputs"].get(n), str) for n in FILES):
         return "outputs needs an upload URL for " + ", ".join(FILES)
+    if src.get("kind") == "lab" and not all(isinstance(job["outputs"].get(n), str) for n in LAB_OUT):
+        return "outputs needs an upload URL for " + ", ".join(LAB_OUT)
     ids = job.get("ids")
     if ids is not None:
         files = ids.get("files") if isinstance(ids, dict) else None

@@ -389,4 +389,25 @@ describe("data preparation on the GPU machine", () => {
       await api("/api/admin/ids-model", { method: "DELETE", token: admin.token });
     }
   });
+
+  it("a live-lab job hands the service the four artifacts and takes the extra lab files on done", async () => {
+    const { createLabPrepJob } = await import("../../supabase/functions/agentmeter/src/prep.ts");
+    const u = await user();
+    await online();
+    const labKeys = { "capture.pcap": "lab/lab_x/capture.pcap", "manifest.json": "lab/lab_x/manifest.json",
+                      "nginx_access.json": "lab/lab_x/nginx_access.json", "eve.json": "lab/lab_x/eve.json" };
+    const id = await createLabPrepJob(E, u.id, { labRunId: "lab_x", labKeys, scenarioSet: ["benign", "web_attack"], maxFlows: 20 });
+    const job = await claim();
+    expect(job.job_id).toBe(id);
+    expect(job.source.kind).toBe("lab");
+    expect(Object.keys(job.source.artifacts).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json", "nginx_access.json"]);
+    // the extra lab files get their own single-use upload URLs, beside the three canonical ones
+    expect(Object.keys(job.outputs).sort()).toEqual(
+      ["features.csv", "http_details.csv", "lab_manifest.json", "labels.csv", "manifest.json", "suricata_alerts.csv"]);
+    const files = ["manifest.json", "features.csv", "labels.csv", "http_details.csv", "suricata_alerts.csv", "lab_manifest.json"];
+    for (const n of files)
+      expect(await store().acceptUpload(job.outputs[n].split("/upload/")[1], new TextEncoder().encode(`${n} bytes`), "text/plain")).toBe(true);
+    expect((await report(id, { done: { set_name: "pcap_runs/labset_x", files } })).status).toBe(200);
+    expect((await api(`/api/prep/jobs/${id}/files/http_details.csv`, { token: u.token })).text).toBe("http_details.csv bytes");
+  });
 });

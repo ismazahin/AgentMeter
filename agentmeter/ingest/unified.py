@@ -59,21 +59,27 @@ def build_metadata(*, source_type: str, source_file: str, run_name: str, labelle
                    rows_total: int, rows_selected: int, rules_fired: list[str],
                    label_distribution_selected: Optional[dict[str, int]] = None,
                    class_scheme: Optional[dict[str, Any]] = None, label_aware_selection: bool = False,
-                   extra_reasons: Optional[list[str]] = None) -> dict[str, Any]:
+                   extra_reasons: Optional[list[str]] = None, lab: bool = False) -> dict[str, Any]:
     if source_type not in ("csv", "pcap"):
         raise ValueError(f"unknown source_type {source_type!r}")
-    accuracy = labelled and source_type == "csv"
+    # A live-lab capture (lab=True) is a PCAP whose ground-truth labels come from the lab's own
+    # manifest (ingest/lab.py), so accuracy is available even though the source is a PCAP.
+    if lab and (source_type != "pcap" or not labelled):
+        raise ValueError("lab metadata needs a labelled pcap")
+    accuracy = (labelled and source_type == "csv") or lab
     reasons: list[str] = []
     if not labelled:
         reasons.append("no ground-truth label column" if source_type == "csv"
                        else "raw PCAP has no ground-truth labels")
     reasons += extra_reasons or []
+    role = "lab_pcap" if lab else (("labelled_csv" if accuracy else "unlabelled_csv")
+                                   if source_type == "csv" else "raw_pcap")
     return {
         "schema_version": SCHEMA_VERSION,
         "run_name": run_name,
         "source_type": source_type,
         "source_file": source_file,
-        "input_role": ("labelled_csv" if accuracy else "unlabelled_csv") if source_type == "csv" else "raw_pcap",
+        "input_role": role,
         "evaluation_mode": "accuracy_available" if accuracy else "efficiency_only",
         "capabilities": {"resource_efficiency": True, "accuracy": accuracy},
         "accuracy_unavailable_reasons": [] if accuracy else reasons,

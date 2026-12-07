@@ -15,6 +15,7 @@ Nothing is written to the study DB; the 4-agent pipeline and SAW are not used.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
 import json
 import re
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..config import PROJECT_ROOT
-from . import csv_input, feature_map, flows, pcap, pcap_window, rules
+from . import csv_input, feature_map, flows, lab as lab_ingest, pcap, pcap_window, rules
 from .unified import SELECTED_COLUMNS, InputRun, build_metadata, write_input_run
 
 RESULTS_ROOT = PROJECT_ROOT / "results"
@@ -186,6 +187,151 @@ def process_pcap(pcap_path: str | Path, *, name: Optional[str] = None,
         _dump(out_dir / "manifest.json", manifest)
     return {"manifest": manifest, "flows": pool, "selection": sel,
             "feature_map": fmap, "audit": audit, "input": run}
+
+
+# ---------------------------------------------------------------------------
+# Lab PCAP (live lab) — labelled from the run's own ground truth (accuracy available)
+# ---------------------------------------------------------------------------
+def process_lab(pcap_path: str | Path, *, manifest: dict, nginx_rows: Optional[list] = None,
+                eve_rows: Optional[list] = None, name: Optional[str] = None,
+                out_root: str | Path | None = None, rules_path: str | Path | None = None,
+                max_flows: Optional[int] = None, max_packets: Optional[int] = None,
+                max_pool_flows: Optional[int] = None, windows: Optional[int] = None,
+                seed: int = DEFAULT_SEED, progress=None, write: bool = True,
+                ids_model_path: Optional[str | Path] = None) -> dict[str, Any]:
+    """Prepare one live-lab capture into a LABELLED prepared set (results/pcap_runs/<name>/).
+
+    Flows are extracted exactly as for a raw PCAP, then labelled from the lab manifest
+    (ingest/lab.py, the ground truth — never a detector), the Nginx and Suricata details are
+    joined, and the hybrid IDS gate (Random Forest OR Suricata) picks the candidates the LLM
+    agents triage. Excluded flows (no trustworthy label) are dropped and counted. The held-out
+    labels go to labels.csv; http_details.csv, suricata_alerts.csv and a copy of the ground
+    truth (lab_manifest.json) travel with the set. Raises PcapValidationError / RuleConfigError /
+    LabManifestError, and AlertsError when the gate flags nothing."""
+    src = Path(pcap_path)
+    rb = rules.load_rulebase(rules_path)
+    run_name = safe_run_name(name or src.stem)
+    out_dir = Path(out_root or DEFAULT_OUT_ROOT) / run_name
+    parse_src, sampling = _sample_capture(src, max_packets=max_packets, windows=windows,
+                                          work_dir=out_dir.parent / ".work", progress=progress)
+    try:
+        if progress:
+            progress(phase="validating", message="validating packets")
+        stats = pcap.validate_pcap(parse_src)
+        if progress:
+            progress(phase="extracting", message="extracting flows (CICFlowMeter)")
+        ext = flows.extract_flows(parse_src)
+    finally:
+        if parse_src != src:
+            parse_src.unlink(missing_ok=True)
+    stats.path, stats.file_size_bytes = str(src), src.stat().st_size
+    pool, pool_capped = _cap_pool(ext.flows, max_pool_flows, seed)
+    pool = pool.reset_index(drop=True)
+    sampling.update({"flows_extracted": int(len(ext.flows)), "pool_flows": int(len(pool)),
+                     "max_pool_flows": max_pool_flows, "pool_capped": pool_capped,
+                     "pool_method": (f"seeded uniform random subsample (seed {seed})" if pool_capped
+                                     else "all extracted flows")})
+
+    # --- ground-truth labelling (manifest), then keep only the labelled flows
+    if progress:
+        progress(phase="labelling", message="labelling flows from the lab ground truth")
+    lr = lab_ingest.label_flows(pool, manifest)
+    labelled_pool = pool.iloc[lr.kept].reset_index(drop=True)
+    nginx_host = str((manifest.get("hosts") or {}).get("nginx") or "")
+    http_df, nginx_info = lab_ingest.join_nginx(labelled_pool, list(nginx_rows or []), nginx_host)
+    suri_df, suri_info = lab_ingest.join_suricata(labelled_pool, list(eve_rows or []))
+
+    # --- hybrid IDS gate: the candidates the agents triage (Random Forest OR Suricata)
+    rf_scores = rf_threshold = None
+    rf_note = "no IDS model: the gate is Suricata only"
+    if ids_model_path is not None:
+        try:
+            from ..ids.model import IdsError, load_model
+            model = load_model(Path(ids_model_path))
+            rf_scores = model.score(labelled_pool)[0] if len(labelled_pool) else np.zeros(0)
+            rf_threshold = float(model.threshold)
+            rf_note = f"Random Forest at threshold {rf_threshold:g}"
+        except Exception as e:  # noqa: BLE001 — no / bad model: fall back to Suricata only
+            if isinstance(e, ImportError):
+                raise
+            rf_scores = rf_threshold = None
+            rf_note = f"IDS model not used ({type(e).__name__}): the gate is Suricata only"
+    if progress:
+        progress(phase="gating", message=f"applying the hybrid IDS gate ({rf_note})")
+    gate = lab_ingest.hybrid_gate(labelled_pool, suri_df, rf_scores=rf_scores,
+                                  rf_threshold=rf_threshold, labels=lr.labels)
+    gate.report["note"] = rf_note
+    candidates = labelled_pool[gate.mask].reset_index(drop=True)
+    if not len(candidates):
+        raise AlertsError(f"the hybrid IDS gate flagged none of the {len(labelled_pool):,} labelled "
+                          "flows, so there is nothing for the LLM agents to triage")
+
+    if progress:
+        progress(phase="selecting", message="applying the flow-selection rules")
+    sel = rules.select_flows(candidates, rb, max_flows=max_flows)   # label-blind, like the PCAP path
+    audit = sel.audit()
+    selected = _selected_frame(sel)
+    lab_map = lr.labels.set_index("flow_id")["label"].astype(str)
+    sel_label = selected["flow_id"].astype(str).map(lab_map)
+    labels = pd.DataFrame({"flow_id": selected["flow_id"].astype(str),
+                           "label_raw": sel_label, "label": sel_label})
+    sel_dist = {str(k): int(v) for k, v in labels["label"].value_counts().items()}
+    audit["label_distribution_selected"] = sel_dist
+
+    fmap = feature_map.mapping_report(ext.extracted_keys if len(ext.flows) else None)
+    c = fmap["counts"]
+    metadata = build_metadata(
+        source_type="pcap", source_file=src.name, run_name=run_name, labelled=True, lab=True,
+        feature_match={
+            "status": "approximate", "reference": fmap["reference"], "extractor": fmap["extractor"],
+            "comparable": fmap["comparable"], "counts": c,
+            "note": (f"{c['semantic_diff']} features use whole-frame lengths (CIC-IDS2017 used "
+                     f"payload bytes); see feature_map.md"),
+        },
+        feature_columns=feature_map.CIC_FEATURES, rows_total=int(len(labelled_pool)),
+        rows_selected=len(selected), rules_fired=audit["rules_fired"],
+        label_distribution_selected=sel_dist, class_scheme=lab_ingest.LAB_CLASS_SCHEME,
+    )
+    lab_report = {
+        "lab_run_id": manifest.get("lab_run_id"), "scenario_set": manifest.get("scenario_set"),
+        "purpose": manifest.get("purpose"), "labelled_flows": int(len(labelled_pool)),
+        "labelling": {"class_counts": lr.class_counts, "excluded": lr.excluded,
+                      "excluded_total": int(sum(lr.excluded.values()))},
+        "nginx_join": nginx_info, "suricata_join": suri_info, "gate": gate.report,
+    }
+    manifest_out = {
+        "run_name": run_name, "source_file": src.name,
+        "input": {k: metadata[k] for k in ("source_type", "input_role", "evaluation_mode")},
+        "capture": stats.to_dict(),
+        "extraction": {
+            "backend": ext.backend, "flows": int(len(ext.flows)),
+            "packets_seen": ext.packets_seen, "packets_used": ext.packets_used,
+            "packets_skipped": ext.packets_skipped,
+            "skipped_note": "CICFlowMeter (Python port) builds flows from IPv4 TCP/UDP only",
+        },
+        "sampling": sampling,
+        "feature_map": {k: fmap[k] for k in ("reference", "extractor", "counts", "comparable",
+                                             "unmapped_extractor_keys")},
+        "selection": {"rulebase": rb.source, "max_flows": sel.max_flows,
+                      "selected": len(selected), "rules_fired": audit["rules_fired"]},
+        "lab": lab_report,
+        "output_dir": str(out_dir) if write else None,
+    }
+    run = InputRun(metadata=metadata, selected=selected, labels=labels)
+    if write:
+        write_input_run(out_dir, run)
+        pool.to_csv(out_dir / "flows.csv", index=False)
+        http_df.to_csv(out_dir / lab_ingest.HTTP_DETAILS_CSV, index=False)
+        suri_df.to_csv(out_dir / lab_ingest.SURICATA_CSV, index=False)
+        _dump(out_dir / lab_ingest.LAB_MANIFEST, manifest)        # held-out ground truth, never shown to agents
+        gate.table.to_csv(out_dir / "gate_flags.csv", index=False)
+        _dump(out_dir / "feature_map.json", fmap)
+        (out_dir / "feature_map.md").write_text(feature_map.mapping_markdown(fmap), encoding="utf-8")
+        _dump(out_dir / "selection_audit.json", audit)
+        _dump(out_dir / "manifest.json", manifest_out)
+    return {"manifest": manifest_out, "flows": pool, "selection": sel, "feature_map": fmap,
+            "audit": audit, "input": run, "lab_report": lab_report,
+            "http_details": http_df, "suricata_alerts": suri_df, "gate": gate}
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 A small private network in Docker on the owner's laptop. It produces network traffic whose
 labels are known, because the lab itself decides what runs, from which host, and when.
-This folder is Phase 1 of `docs/superpowers/specs/2026-12-07-live-lab-design.md`.
+This folder is Phases 1 and 2 of `docs/superpowers/specs/2026-12-07-live-lab-design.md`.
 
 ## What is in it
 
@@ -66,12 +66,67 @@ python lab/labctl.py down
 
 `down --wipe` also deletes `lab/out/`, where captures and logs are written.
 
+## Lab runs (Phase 2)
+
+A lab run captures the bridge while normal traffic runs the whole time and 0 to 3 attacks run
+one after another, each in its own time window. The scenarios, their fixed commands and limits
+are in `lab/scenarios.yaml`.
+
+| Attack id | Class | Tool | Window |
+|---|---|---|---|
+| `port_scan` | Port Scan | nmap, 1,024 ports on two servers, at most 50 probes a second | 45 s |
+| `brute_force` | Brute Force | hydra, 4 tasks, fixed word list, SSH | 45 s |
+| `http_flood` | HTTP Flood | flood.py, 200 requests a second for 35 s | 40 s |
+| `slow_dos` | Slow DoS | slowloris, 150 sockets | 45 s |
+| `web_attack` | Web Attack | sqlmap, level 1, risk 1, random browser user agent | 60 s |
+
+Every run has 30 s of normal traffic before the first attack, 20 s after the last, and at
+least 15 s with the attacker idle between attacks. Three attacks need 4 or 5 minutes.
+
+See the schedule first, then run it:
+
+```powershell
+python lab/labctl.py plan --attacks port_scan brute_force web_attack --length 4
+```
+
+```powershell
+python lab/labctl.py run --attacks port_scan brute_force web_attack --length 4
+```
+
+Add `--purpose training` for captures meant for training the IDS (Phase 5). Benchmark and
+training captures are kept apart by this field.
+
+Emergency stop, from a second terminal:
+
+```powershell
+python lab/labctl.py stop
+```
+
+Check that a repeat of the same run gives similar counts:
+
+```powershell
+python lab/labctl.py compare <first lab_run_id> <second lab_run_id>
+```
+
+Each run writes `lab/out/runs/<lab_run_id>/`:
+
+- `capture.pcap`: every packet on the lab bridge.
+- `nginx_access.json`: the Nginx log lines from the run.
+- `eve.json`: the Suricata events from the run.
+- `manifest.json`: the ground truth. It holds the hosts, each window's class, source,
+  destinations and real start and end, the capture's packets and drops, the laptop CPU load
+  during the capture, tool versions, and per-window packet, connection and alert counts.
+
+All times come from the Docker VM's clock, which also stamps the packets, the Nginx log and the
+Suricata events.
+
 ## Output
 
 `lab/out/` (ignored by git):
 
-- `nginx/access.json`: one JSON line per request.
-- `suricata/eve.json`: Suricata events, including alerts.
+- `runs/<lab_run_id>/`: one folder per lab run (above).
+- `nginx/access.json`: the live Nginx log. Each run empties it at the start.
+- `suricata/eve.json`: the live Suricata events. Each run empties it at the start.
 - `smoke/<generator>.pcap`: captures from the smoke test.
 
 ## Notes

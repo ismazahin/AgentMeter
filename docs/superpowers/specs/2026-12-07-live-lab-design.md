@@ -388,3 +388,17 @@ Each phase ends with tests passing, a commit and a push to cool-ride, and the de
   - sqlmap runs with `--random-agent`, so Suricata must detect the payloads, not the sqlmap user agent.
   - In the 45 s smoke run, hydra did not reach the lab password, which sits near the end of the word list. That is fine for the Brute Force class. The scenario length decides whether it succeeds.
   - nmap at `-T3` scans 1,024 ports on two hosts in well under a second on the bridge. Phase 2 may want `--scan-delay` or a smaller rate so the scan window yields more than a burst.
+
+### Phase 2 (2026-12-07)
+
+- `lab/scenarios.yaml`: the six classes as fixed commands with fixed limits. The only placeholders are `{length_s}` and `{seed}`, in the benign command. The schedule settles the two open questions as proposed: lengths of 3, 4 or 5 minutes, benign traffic throughout plus 0 to 3 attacks in separate windows, with a 30 s warm-up, a 20 s cool-down and at least a 15 s idle gap between attacks.
+- `lab/runner.py`: one lab run produces `capture.pcap`, `nginx_access.json`, `eve.json` and `manifest.json` under `lab/out/runs/<lab_run_id>/`. The manifest is the ground truth: hosts, each window's class, source, destinations and real start and end (Docker VM clock, the same clock that stamps the packets, the Nginx log and the Suricata events), capture packets and drops, laptop CPU during the capture, tool versions, and per-window packet, connection and alert counts.
+- `lab/labctl.py` gains `plan`, `run`, `stop` (emergency stop) and `compare`.
+- `tests/test_lab_runner.py`: 30 CPU-only tests for the scenario rules, the planner, the pcap reader, window counting, log slicing and the manifest helpers. All Phase 1 and 2 lab tests (50) pass.
+- Verified on the laptop. Two back-to-back 4-minute runs (port scan, brute force, web attack) were almost identical: benign about 1,560 packets, port scan 4,098 packets and 2,048 connections, brute force 178 and 5, web attack about 2,667 and 267. No dropped or stray packets, laptop CPU about 1%. `compare` reports every count within 25%.
+- Changes from Phase 1 found while verifying:
+  - nmap now runs with `--max-rate 50`, so the scan fills its 45 s window instead of finishing in under a second.
+  - The web attack (sqlmap) at `--level 1 --risk 1` quit after about 2 seconds with few flows. It now runs at `--level 5 --risk 3` against the `q` parameter, so it sends SQL injection payloads for about 46 seconds and yields a repeatable 267 connections. It does not confirm an injection at Juice Shop 17.1.1 within these bounds, but its detection payloads are genuine attack traffic that Suricata flags, which is what the lab needs.
+- Notes for later phases:
+  - Labelling in Phase 4 should use each window's real start and end from the manifest, not the planned times, and allow the few seconds of trailing packets (`WINDOW_GRACE_S`) that the counts already use.
+  - Suricata writes about 340 "IPv4 truncated packet" decode events per run from large proxied responses (checksum or segmentation offload on the veth). They are decode events, not alerts, and do not affect the alert counts, but Phase 4 should ignore them.

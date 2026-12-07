@@ -1,0 +1,97 @@
+# AgentMeter lab scenarios (Phase 2).
+#
+# Every scenario is a fixed command with fixed limits. Nobody can pass a command, a target or a
+# rate in from outside: a lab run only chooses which attacks run and the run length.
+#
+# A lab run is: normal traffic for the whole run, plus 0 to 3 attacks, each in its own time
+# window, in the order they appear below. The attacker is idle between windows, so every
+# packet it sends belongs to exactly one window. The runner wraps each command in
+# `timeout <window_s>`, records when it really started and ended (Docker VM clock), and writes
+# all of it into manifest.json, which is the ground truth for labelling.
+#
+# Placeholders: only {length_s} and {seed}, and only in the normal-traffic command.
+
+version: 1
+
+hosts:
+  nginx: 10.77.0.10
+  juice: 10.77.0.11
+  ssh: 10.77.0.12
+  benign: 10.77.0.20
+  attacker: 10.77.0.66
+
+schedule:
+  lengths_min: [3, 4, 5]
+  warmup_s: 30        # normal traffic only, before the first attack
+  cooldown_s: 20      # normal traffic only, after the last attack
+  min_gap_s: 15       # attacker idle between two attack windows
+  max_attacks: 3
+
+benign:
+  id: benign
+  class: Benign
+  tool: benign.py
+  service: benign
+  src: 10.77.0.20
+  dst: [10.77.0.10, 10.77.0.12]
+  command: [python3, /lab/benign.py, --seconds, "{length_s}", --seed, "{seed}",
+            --think-min, "0.5", --think-max, "4", --ssh-every, "30"]
+  params: {think_s: "0.5 to 4", ssh_login_mean_s: 30, login_share: 0.15}
+
+attacks:
+  - id: port_scan
+    class: Port Scan
+    tool: nmap
+    service: attacker
+    src: 10.77.0.66
+    dst: [10.77.0.12, 10.77.0.10]
+    window_s: 45
+    command: [nmap, -T3, -Pn, -n, --max-retries, "1", --max-rate, "50",
+              -p, "1-1024", 10.77.0.12, 10.77.0.10]
+    params: {timing: T3, max_rate_pps: 50, ports: "1-1024", hosts: 2}
+
+  - id: brute_force
+    class: Brute Force
+    tool: hydra
+    service: attacker
+    src: 10.77.0.66
+    dst: [10.77.0.12]
+    dst_ports: [22]
+    window_s: 45
+    command: [hydra, -t, "4", -f, -I, -l, labuser, -P, /lab/wordlist.txt, "ssh://10.77.0.12"]
+    params: {tasks: 4, wordlist_size: 95, service: ssh}
+
+  - id: http_flood
+    class: HTTP Flood
+    tool: flood.py
+    service: attacker
+    src: 10.77.0.66
+    dst: [10.77.0.10]
+    dst_ports: [80]
+    window_s: 40
+    command: [python3, /lab/flood.py, --rate, "200", --seconds, "35", --workers, "16"]
+    params: {rate_rps: 200, seconds: 35, workers: 16, path: /}
+
+  - id: slow_dos
+    class: Slow DoS
+    tool: slowloris
+    service: attacker
+    src: 10.77.0.66
+    dst: [10.77.0.10]
+    dst_ports: [80]
+    window_s: 45
+    command: [slowloris, 10.77.0.10, -p, "80", -s, "150", --sleeptime, "10"]
+    params: {sockets: 150, sleeptime_s: 10}
+
+  - id: web_attack
+    class: Web Attack
+    tool: sqlmap
+    service: attacker
+    src: 10.77.0.66
+    dst: [10.77.0.10]
+    dst_ports: [80]
+    window_s: 60
+    command: [sqlmap, -u, "http://10.77.0.10/rest/products/search?q=apple", -p, q, --batch,
+              --level, "5", --risk, "3", --flush-session, --random-agent,
+              --output-dir, /tmp/sqlmap]
+    params: {level: 5, risk: 3, random_agent: true, target: /rest/products/search}

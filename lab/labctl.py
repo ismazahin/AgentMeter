@@ -7,6 +7,15 @@
     python lab/labctl.py status    what is running and how much memory it uses
     python lab/labctl.py down      stop and remove the lab containers (images are kept)
 
+    python lab/labctl.py plan --attacks port_scan web_attack --length 4
+                                   show when each attack window would run
+    python lab/labctl.py run  --attacks port_scan web_attack --length 4 [--purpose training]
+                                   one lab run: capture.pcap, nginx_access.json, eve.json and
+                                   manifest.json under lab/out/runs/<lab_run_id>/
+    python lab/labctl.py stop      emergency stop: ends the current run and all lab traffic
+    python lab/labctl.py compare <run_a> <run_b>
+                                   compare the per-window counts of two runs
+
 Standard library only, so it runs from PowerShell, Git Bash or WSL alike. Every command the
 lab runs is fixed in this file. Nothing here takes a target or a command from the user.
 """
@@ -299,6 +308,85 @@ def cmd_down(a: argparse.Namespace) -> int:
     return r.returncode
 
 
+def _attack_ids() -> list[str]:
+    import runner
+    return [a["id"] for a in runner.load_scenarios()["attacks"]]
+
+
+def cmd_plan(a: argparse.Namespace) -> int:
+    import runner
+    sc = runner.load_scenarios()
+    try:
+        windows = runner.plan(sc, a.attacks, a.length)
+    except runner.PlanError as exc:
+        print(f"Cannot plan this run: {exc}")
+        return 1
+    by_id = {x["id"]: x for x in sc["attacks"]}
+    print(f"{a.length} min run. Normal traffic from 0:00 to {a.length}:00.")
+    for w in windows:
+        print(f"  {_mmss(w.start_s)} to {_mmss(w.end_s)}  {by_id[w.scenario]['class']} ({w.scenario})")
+    return 0
+
+
+def _mmss(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
+def cmd_run(a: argparse.Namespace) -> int:
+    import runner
+    try:
+        run = runner.LabRun(a.attacks, a.length, purpose=a.purpose, seed=a.seed,
+                            on_event=lambda e: print(f"  {e['at'][11:19]}  {e['message']}", flush=True))
+    except runner.PlanError as exc:
+        print(f"Cannot start this run: {exc}")
+        return 1
+    m = run.run()
+    cap = m["capture"]
+    print(f"Status: {m['status']}" + (f" ({m['error']})" if m.get("error") else ""))
+    print(f"Capture: {cap['packets']} packets, {cap['dropped']} dropped, laptop CPU mean "
+          f"{cap['laptop_cpu_mean']} peak {cap['laptop_cpu_peak']}")
+    for sid, c in m["counts"].items():
+        print(f"  {sid:<12} {c['packets']:>7} packets {c['connections']:>6} connections {c['alerts']:>4} alerts")
+    print(f"  stray attacker packets: {m['stray_attacker_packets']}")
+    print(f"Folder: {run.dir}")
+    return 0 if m["status"] == "complete" else 1
+
+
+def cmd_stop(_: argparse.Namespace) -> int:
+    import runner
+    runner.OUT.mkdir(parents=True, exist_ok=True)
+    runner.STOP_FILE.write_text("stop")
+    runner.LabRun.kill_generators()
+    dexec("capture", ["sh", "-c", "pkill -INT tcpdump; true"], timeout=30)
+    print("Emergency stop sent: all lab traffic stopped. A running lab run ends and is marked stopped.")
+    return 0
+
+
+def _load_manifest(ref: str) -> dict:
+    import runner
+    path = Path(ref)
+    if path.is_dir():
+        path = path / "manifest.json"
+    elif not path.exists():
+        path = runner.RUNS / ref / "manifest.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def cmd_compare(a: argparse.Namespace) -> int:
+    import runner
+    ma, mb = _load_manifest(a.run_a), _load_manifest(a.run_b)
+    if ma["scenario_set"] != mb["scenario_set"] or ma["length_min"] != mb["length_min"]:
+        print("These runs used different scenarios or lengths, so their counts are not comparable.")
+        return 1
+    rows, ok = runner.compare_manifests(ma, mb, a.tolerance)
+    print(f"{ma['lab_run_id']} vs {mb['lab_run_id']} (allowed difference {a.tolerance:.0%})")
+    for r in rows:
+        diff = "n/a" if r["diff"] is None else f"{r['diff']:.0%}"
+        say(r["ok"], f"{r['scenario']:<12} {r['metric']:<11} {r['a']!s:>7} vs {r['b']!s:<7} ({diff})")
+    print("The runs are comparable." if ok else "Some counts differ by more than the allowed difference.")
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -311,6 +399,20 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("down")
     d.add_argument("--wipe", action="store_true", help="also delete lab/out (captures and logs)")
     d.set_defaults(fn=cmd_down)
+    for name, fn in (("plan", cmd_plan), ("run", cmd_run)):
+        r = sub.add_parser(name)
+        r.add_argument("--attacks", nargs="*", default=[], help="up to 3 of: " + ", ".join(_attack_ids()))
+        r.add_argument("--length", type=int, default=4, help="run length in minutes (3, 4 or 5)")
+        if name == "run":
+            r.add_argument("--purpose", choices=["benchmark", "training"], default="benchmark")
+            r.add_argument("--seed", type=int, default=7)
+        r.set_defaults(fn=fn)
+    sub.add_parser("stop").set_defaults(fn=cmd_stop)
+    c = sub.add_parser("compare")
+    c.add_argument("run_a")
+    c.add_argument("run_b")
+    c.add_argument("--tolerance", type=float, default=0.25)
+    c.set_defaults(fn=cmd_compare)
     a = p.parse_args(argv)
     return a.fn(a)
 

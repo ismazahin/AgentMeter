@@ -1,0 +1,101 @@
+# AgentMeter lab: a private Docker network that produces labelled attack traffic.
+#
+# Safety rules built into this file (tests/test_lab_files.py checks them):
+#   * The lab network is `internal: true`: no container on it can reach the internet.
+#   * No service publishes a port, so nothing in the lab is reachable from outside the laptop.
+#   * Every role has a fixed IP, so the ground truth can be written from IP addresses.
+#   * Only the two sensors (capture, suricata) use host networking, and only to listen on the
+#     lab bridge `lab-br`. They open no ports.
+#   * Every image is pinned and every container has a memory limit (about 3 GB in total).
+#
+# Start with:  python lab/labctl.py up      (see lab/README.md)
+
+name: agentmeter-lab
+
+networks:
+  lab:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: lab-br
+    ipam:
+      config:
+        - subnet: 10.77.0.0/24
+
+services:
+  nginx:
+    image: nginx:1.27.3-alpine
+    container_name: lab-nginx
+    networks:
+      lab:
+        ipv4_address: 10.77.0.10
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./out/nginx:/var/log/nginx/lab
+    depends_on: [juice]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  juice:
+    image: bkimminich/juice-shop:v17.1.1
+    container_name: lab-juice
+    networks:
+      lab:
+        ipv4_address: 10.77.0.11
+    environment:
+      NODE_ENV: unsafe
+    mem_limit: 640m
+    restart: unless-stopped
+
+  ssh:
+    build: ./images/ssh-target
+    image: agentmeter-lab/ssh-target:1
+    container_name: lab-ssh
+    networks:
+      lab:
+        ipv4_address: 10.77.0.12
+    mem_limit: 64m
+    restart: unless-stopped
+
+  benign:
+    build: {context: ./images, dockerfile: benign/Dockerfile}
+    image: agentmeter-lab/benign:1
+    container_name: lab-benign
+    networks:
+      lab:
+        ipv4_address: 10.77.0.20
+    mem_limit: 128m
+    restart: unless-stopped
+
+  attacker:
+    build: {context: ./images, dockerfile: attacker/Dockerfile}
+    image: agentmeter-lab/attacker:1
+    container_name: lab-attacker
+    networks:
+      lab:
+        ipv4_address: 10.77.0.66
+    mem_limit: 384m
+    restart: unless-stopped
+
+  capture:
+    build: ./images/capture
+    image: agentmeter-lab/capture:1
+    container_name: lab-capture
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes:
+      - ./out:/out
+    mem_limit: 128m
+    restart: unless-stopped
+
+  suricata:
+    build: ./images/suricata
+    image: agentmeter-lab/suricata:1
+    container_name: lab-suricata
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
+    volumes:
+      - ./out/suricata:/out/suricata
+    depends_on: [nginx, ssh]
+    mem_limit: 1536m
+    restart: unless-stopped

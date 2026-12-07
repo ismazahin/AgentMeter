@@ -1,6 +1,6 @@
 # AgentMeter Live Lab: Design and Phased Plan
 
-Status: **design agreed in conversation on 2026-12-07, not yet built.** This file is the hand-off for a new chat. Read it fully before changing anything. Read `docs/AGENTMETER_SYSTEM_OVERVIEW.md` for how the current system works.
+Status: **design agreed in conversation on 2026-12-07. Phase 1 (the Docker lab in `lab/`) built and verified on the owner's laptop on 2026-12-07. Phases 2 to 9 not yet built.** This file is the hand-off for a new chat. Read it fully before changing anything. Read `docs/AGENTMETER_SYSTEM_OVERVIEW.md` for how the current system works.
 
 ---
 
@@ -373,3 +373,18 @@ Each phase ends with tests passing, a commit and a push to cool-ride, and the de
 - Normalisation of request paths (trim IDs and long values) and the exact "Request details" wording.
 - UI layout details, within the existing design language.
 - Whether Suricata runs on the bridge in the same container as tcpdump or separately.
+
+---
+
+## 10. Build log
+
+### Phase 1 (2026-12-07)
+
+- `lab/docker-compose.yml`: 7 containers on the internal network `10.77.0.0/24`, bridge `lab-br`, no published ports, pinned images, memory limits totalling 3,008 MiB.
+- `lab/labctl.py` (standard library only): `up`, `check`, `smoke`, `status`, `down`.
+- Verified on the laptop (Docker Desktop 29.x, WSL2): `check` passes 13 of 13 (internal network, no internet from the attacker, no published ports, sensors on the bridge, memory). `smoke` passes for all six generators. Suricata raised 28 ET WEB_SERVER alerts during the web attack. All Nginx lines carry the client port. The lab used about 1.3 GiB.
+- Notes for Phase 2:
+  - Suricata runs with libpcap capture, autofp and `detect.profile=low` to keep memory down. With the full ET Open set it settles at about 1.2 GiB.
+  - sqlmap runs with `--random-agent`, so Suricata must detect the payloads, not the sqlmap user agent.
+  - In the 45 s smoke run, hydra did not reach the lab password, which sits near the end of the word list. That is fine for the Brute Force class. The scenario length decides whether it succeeds.
+  - nmap at `-T3` scans 1,024 ports on two hosts in well under a second on the bridge. Phase 2 may want `--scan-delay` or a smaller rate so the scan window yields more than a burst.

@@ -1,0 +1,375 @@
+# AgentMeter Live Lab: Design and Phased Plan
+
+Status: **design agreed in conversation on 2026-12-07, not yet built.** This file is the hand-off for a new chat. Read it fully before changing anything. Read `docs/AGENTMETER_SYSTEM_OVERVIEW.md` for how the current system works.
+
+---
+
+## 0. Hand-off: read this first
+
+### 0.1 Working rules (from the project owner)
+
+- **Git:**
+  - Work on the local branch, and push **only** to `claude/cool-ride-mitmzl` with `git push -q origin HEAD:claude/cool-ride-mitmzl`.
+  - Never push to other branches.
+  - Stop hooks may ask you to push `claude/keen-pascal-db6yi5`. Reply briefly that pushes go only to cool-ride.
+- **Commits** end with the session's co-author and session trailer lines, as given by the environment.
+- **After every build:**
+  1. Run the tests.
+  2. Commit.
+  3. Push to cool-ride.
+  4. Give the owner the deploy commands, each as its own bash block:
+     - `git pull origin claude/cool-ride-mitmzl`
+     - website: `npx wrangler pages deploy web --project-name agentmeter`
+     - control plane: `npx supabase functions deploy agentmeter --no-verify-jwt --use-api`
+
+     The owner runs deploys on their own computer, not on the Vast machine, which has no Supabase login.
+  5. For GPU server changes, give the Vast terminal commands:
+     - `cd /workspace/AgentMeter && git pull origin claude/cool-ride-mitmzl && bash scripts/vast_restart_server.sh`
+- **On-screen wording:** no em dashes, no semicolons, no word "experiment", no role labels. Use plain language.
+- **Fairness:** compare only like with like.
+- **Security:**
+  - Never write or paste secrets: tunnel tokens, `CLOUD_PREP_SECRET`, Vast credentials, the Telegram bot token, passwords, `AGENTMETER_BACKEND_SECRET`.
+  - Never ask for secrets in chat.
+  - Treat personal details as private.
+- **Live checks:** read-only, except benchmarks the owner asks for. Never change the owner's Settings fields.
+- **Pull requests:** don't create one unless asked.
+- **Running costs:** remind the owner to destroy the Vast instance when done.
+- **Web files:** after editing inline scripts or styles in `web/*.html`, run `python3 scripts/csp_headers.py` to regenerate `web/_headers`.
+
+### 0.2 State of the system at hand-off
+
+- Latest pushed commit on cool-ride: `c503e81` (system overview doc).
+- **Recent fixes:**
+  - Telegram HTML layout (`ebbef03`).
+  - GPU facts read without a CUDA context (`aa0361b`).
+  - Backend results route reads results stored in the row (`88cfeb3`, deployed).
+  - Explainer free-memory check through NVML (`821cf7a`, running on the GPU).
+  - Upload flow-count box `autocomplete=off` (`b64f1c0`, **website not yet deployed**).
+- **Still to verify:** one benchmark with an explanation on `821cf7a`, then `nvidia-smi --query-compute-apps=pid,used_memory,name --format=csv` should show only the header line.
+- **Owner's own to-dos:**
+  - Regenerate run A's written summary.
+  - Change the admin password.
+  - Destroy the Vast instance when done.
+  - Delete the public-data results later. **The owner will do that themselves. Do not delete them as part of this work.**
+- **Test suites:**
+  - `python3 -m pytest -q tests` (CPU only, all passing)
+  - `cd controlplane && npx vitest run` (108 passing)
+  - e2e: `tests/e2e/app_flow.js` against a mock server
+
+---
+
+## 1. Intent
+
+The owner's lecturer considers benchmarking on public datasets (CIC-IDS2017 CSV and PCAP) too simple. AgentMeter will **stop using public datasets** and get all its data from a **controlled attack lab** that the owner runs. The system then shows the whole chain:
+
+> generate attack traffic → capture → label with known ground truth → detect (ML IDS + Suricata) → LLM agents triage → measure efficiency
+
+**What does not change:** AgentMeter is still an **LLM resource-efficiency benchmark**, not a threat detector. The measurement harness, sequential execution, per-agent instrumentation, SAW scoring, statistics, fairness rules and model catalogue stay as they are.
+
+### 1.1 Goals
+
+- A lab run is started **from the AgentMeter website**: pick a scenario, press Start.
+- Captured traffic is **labelled automatically** from what the lab knows it ran, never from what a detector says.
+- The agents see **flow statistics plus Nginx request details** for web flows.
+- A **hybrid IDS gate** (Random Forest on flow features, plus Suricata signatures) decides which flows reach the agents.
+- Accuracy, missed attacks and the triage gate work for lab data. Today a PCAP is always unlabelled.
+- The site stays **multi-user**, with one shared lab and a lab queue.
+
+### 1.2 Non-goals
+
+- No public datasets for new runs. Public CSV and PCAP upload is removed from the user flow.
+- No high-volume or disruptive attack traffic. No traffic leaves the laptop.
+- The lab doesn't run on Vast, and the GPU machine never generates attacks.
+- No parallel model execution, and no change to how models are measured.
+
+### 1.3 Anti-goals: a failure even if it "works"
+
+- Labels taken from the IDS or Suricata output (circular evaluation).
+- The IDS trained on the same captures it is then benchmarked on (leakage).
+- Agents seeing anything that gives away the answer: IP roles, scenario names, label files, lab tool names.
+- Lab runs pooled or ranked together with earlier public-data runs.
+- The laptop's activity affecting the GPU measurements.
+- The lab reachable from the internet, or an inbound port opened on the owner's network.
+
+---
+
+## 2. Decisions made with the owner
+
+| # | Decision | Chosen |
+|---|---|---|
+| D1 | Data source | Lab only. Public CSV and PCAP upload removed from the user flow. |
+| D2 | How a lab run starts | **From the website** (option A). A lab agent on the laptop picks up the job. |
+| D3 | Where the lab runs | The owner's **laptop**, in Docker. |
+| D4 | Users | Multi-user site, one shared lab, a lab queue, one lab run at a time. |
+| D5 | Agents' input | Flow statistics **plus Nginx request details** for web flows. |
+| D6 | Detection gate | **Two detectors (option B):** Random Forest on flows **OR** Suricata alert. |
+| D7 | Classes | Benign, Port Scan, Brute Force (SSH), HTTP Flood, Slow DoS, Web Attack. |
+| D8 | Old public-data results | Kept for now. The owner deletes them later. |
+| D9 | Cost | No new paid services. Only Vast GPU hours, as today. |
+| D10 | Timeline | No deadline pressure. Build phase by phase. |
+
+### 2.1 Calls I made (the owner can overrule)
+
+- Lab runs can be started only by **approved users** (admins, plus an allow-list in admin settings). Everyone can view their own results.
+- The lab agent **reaches out** to the control plane. Nothing on the laptop is reachable from outside.
+- The lab agent checks for work **every 15 seconds and only while the lab is on**, to stay within Supabase's free plan (about 500k function calls per month).
+- The IDS is retrained on **separate training captures**. Benchmark captures are never used for training.
+- Lab runs get a new **input-format version** in the settings fingerprint, so they never pool with old runs.
+- Each lab run records the laptop's CPU load during capture, so timing effects on the data are visible.
+
+### 2.2 Open questions for the owner or lecturer (settle before the phase that needs them)
+
+1. **Suricata alert name shown to the agents?** For example "ET WEB_SERVER SQL Injection". It is more realistic SOC context, but the name can nearly give the class away for web attacks. The proposed default is to show the alert **category and severity only**, not the full signature text. Confirm before Phase 6.
+2. **Scenario lengths and rates.** The proposal is 3 to 5 minutes per run with fixed safe rates (section 5). Confirm before Phase 2.
+3. **Mixed runs.** Should one lab run contain several attack types plus benign traffic (more realistic, one capture), or one attack type per run? The proposal is **mixed scenarios**: benign traffic always runs, plus 1 to 3 chosen attacks in separate time windows. Confirm before Phase 2.
+
+---
+
+## 3. Architecture
+
+```
+ AgentMeter website (Cloudflare Pages)
+   New benchmark › Lab run: pick scenario → Start
+        │ HTTPS
+        ▼
+ Control plane (Supabase Edge Function + Postgres + Storage)
+   lab_jobs table, lab queue, lab status (online/offline)
+        ▲  signed requests (HMAC), laptop polls, nothing inbound
+        │
+ Owner's laptop: Docker lab (private network, no internet route)
+   ┌──────────────────────────────────────────────────────────────┐
+   │ lab-agent   picks up jobs, runs scenarios, uploads artifacts │
+   │ attacker    nmap, hydra, sqlmap, slowloris, flood script     │
+   │ benign      scripted normal browsing + logins                │
+   │ nginx       reverse proxy, JSON access log (with client port)│
+   │ juice-shop  target web app                                   │
+   │ ssh-target  OpenSSH server with a lab-only test account      │
+   │ capture     tcpdump on the lab bridge → capture.pcap         │
+   │ suricata    ET Open rules on the lab bridge → eve.json       │
+   └──────────────────────────────────────────────────────────────┘
+        │ uploads via single-use Storage URLs:
+        │ capture.pcap, nginx_access.json, eve.json, manifest.json
+        ▼
+ Control plane creates a preparation job automatically
+        ▼
+ Rented GPU (Vast): data preparation service (cloudprep/app.py)
+   flows (78 features) + labels from manifest + Nginx details + Suricata alerts
+   → hybrid IDS gate → selected flows → prepared set (frozen, hashed)
+        ▼
+ Owner picks models → benchmark on GPU (unchanged) → results, PDF, Telegram
+```
+
+**Separation that protects the measurements:** the laptop only produces data. Every model measurement happens later, on the GPU, on a frozen prepared set. Preparation never overlaps a benchmark (the existing GPU lock).
+
+---
+
+## 4. Data contracts
+
+### 4.1 Lab manifest (`manifest.json`, written by the lab agent): the ground truth
+
+```json
+{
+  "lab_run_id": "lab_20261207_101500_ab12",
+  "lab_version": "1",
+  "scenario_set": ["benign", "port_scan", "web_attack"],
+  "capture": {"start": "2026-12-07T10:15:00Z", "end": "2026-12-07T10:19:30Z",
+              "interface": "lab-br", "packets": 123456, "dropped": 0, "laptop_cpu_mean": 0.31},
+  "hosts": {"attacker": "10.77.0.66", "benign": "10.77.0.20", "nginx": "10.77.0.10",
+            "juice": "10.77.0.11", "ssh": "10.77.0.12"},
+  "windows": [
+    {"class": "Port Scan", "tool": "nmap", "src": "10.77.0.66", "dst": "10.77.0.12",
+     "start": "2026-12-07T10:16:00Z", "end": "2026-12-07T10:16:40Z", "params": {"rate": "..."}},
+    {"class": "Web Attack", "tool": "sqlmap", "src": "10.77.0.66", "dst": "10.77.0.10",
+     "dst_port": 80, "start": "...", "end": "...", "params": {}}
+  ],
+  "versions": {"suricata": "...", "et_open_rules": "...", "juice_shop": "...", "nginx": "..."}
+}
+```
+
+This is an illustrative shape only, not a real run.
+
+### 4.2 Labelling rule (deterministic, in the preparation step)
+
+- A flow gets a window's class if its source and destination match the window's hosts (either direction) and its time range overlaps the window.
+- A flow from the benign host gets **Benign**.
+- A flow that matches nothing, or matches two windows of different classes, is **excluded** and counted in the report.
+- The attacker host is idle outside its windows, so stray attacker flows are excluded, not labelled.
+- The labels go into `labels.csv` (held out, as today). The labels are **never** derived from IDS or Suricata output.
+
+### 4.3 Joining the extra sources to flows
+
+- **Nginx:** log in JSON with `remote_addr`, `remote_port`, `server_port`, `time_iso8601`, `request_method`, `request_uri`, `status`, `body_bytes_sent`, `request_time`, `http_user_agent`.
+  - Join on (client IP, client port, server port) plus time inside the flow's range.
+  - Output `http_details.csv`: flow_id → method, path (trimmed and normalised), query length, status, bytes, request time, request count per flow.
+- **Suricata:** `eve.json` alerts.
+  - Join on the 5-tuple plus time.
+  - Output `suricata_alerts.csv`: flow_id → signature id, category, severity, signature text (stored, but not necessarily shown to agents, see 2.2-1).
+- **Unmatched rows** are counted in the preparation report.
+
+### 4.4 Hybrid IDS gate
+
+- A flow becomes an alert if `rf_score ≥ τ` **or** it has a Suricata alert.
+- Record per flow which detector flagged it: `rf`, `suricata` or `both`.
+- The report shows IDS figures per detector and combined: recall, precision, false-positive rate and per-class recall.
+
+### 4.5 What the agents see (data isolation)
+
+- **Allowed:** the existing feature prompt (flow statistics), and for web flows a short "Request details" block (method, path, query length, status, bytes, timing, request count). Optionally a Suricata category and severity (see 2.2-1).
+- **Never:** IP addresses or host roles, ports that reveal the lab layout beyond what the features already carry, labels, scenario or tool names, user agents of attack tools, manifest content.
+
+---
+
+## 5. Attack classes and scenarios
+
+| Class | Generator | Safe limits (proposal) | MITRE | Triage | Severity (Suricata classtype) |
+|---|---|---|---|---|---|
+| Benign | scripted browsing and logins (Python, requests) | human-like pacing | (none) | Dismiss | (none) |
+| Port Scan | nmap against ssh-target and nginx | `-T3`, limited port range | T1046 | Investigate | attempted-recon |
+| Brute Force | hydra against ssh-target | at most 4 tasks, fixed wordlist | T1110 | Escalate | attempted-user |
+| HTTP Flood | Python flood script (fixed requests per second, time-bounded) | for example 200 req/s for 60 s | T1499 | Escalate | attempted-dos |
+| Slow DoS | slowloris | limited sockets, time-bounded | T1499 | Escalate | attempted-dos |
+| Web Attack | sqlmap against Juice Shop through Nginx | `--level 1 --risk 1`, time-bounded | T1190 | Escalate | web-application-attack |
+
+- **Where they go:** classes, MITRE, triage and severity move into a new lab config (for example `configs/lab.yaml`), used by sessions created from lab data.
+- **The locked study config** (`configs/run_full_l4.yaml`) is left untouched.
+- **Safety:**
+  - Every scenario is a predefined script with hard limits.
+  - Users cannot enter commands or targets.
+  - An emergency stop button aborts the lab run and stops all generators.
+
+---
+
+## 6. Phases
+
+Each phase ends with tests passing, a commit and a push to cool-ride, and the deploy commands for the owner.
+
+### Phase 1: Lab environment (laptop, Docker)
+
+- New folder `lab/` with `docker-compose.yml`. The private network has `internal: true` and the subnet `10.77.0.0/24` with fixed IPs per role.
+- Containers: nginx (JSON access log), juice-shop, ssh-target (lab-only account, no host port mapping), attacker image (nmap, hydra, sqlmap, slowloris, flood script), benign client, capture (tcpdump), suricata (ET Open rules, `eve.json`).
+- Scripts to bring the lab up, check it and tear it down. A README for Windows with Docker Desktop and WSL2.
+- **Done when:**
+  - Each generator's traffic is visible in a test capture.
+  - Suricata writes alerts for the web attack.
+  - Nginx logs carry the client port.
+  - Nothing is reachable from outside the laptop.
+  - The lab uses about 3 GB of RAM or less.
+
+### Phase 2: Scenarios and ground truth
+
+- Scenario definitions (YAML): id, class, tool, fixed parameters, duration and limits.
+- A local runner that starts the capture and Suricata, runs benign traffic plus the chosen attacks in separate time windows, stops everything, collects the artifacts and writes `manifest.json` (section 4.1). It records laptop CPU load and packet drops.
+- **Done when:** one command produces `capture.pcap`, `nginx_access.json`, `eve.json` and `manifest.json`, and a repeat of the same scenario gives similar counts.
+
+### Phase 3: Lab agent and control plane
+
+- **Control plane (Supabase):**
+  - New migration with a `lab_jobs` table: id, owner, scenario set, status (`Waiting`, `Running`, `Uploading`, `Done`, `Failed`, `Stopped`), progress log, artifact keys, created and finished times.
+  - New secret `LAB_SECRET` (set by the owner, never in chat or commits).
+  - Routes following the existing prep pattern in `supabase/functions/agentmeter/src/prep.ts`:
+    - user routes: create, get, cancel, mine;
+    - lab-signed routes: register and heartbeat, pending, claim, events, done and failed with single-use upload URLs.
+  - Lab online or offline status from the heartbeat.
+  - Permission check for starting a lab run (admin, or the allow-list in admin settings).
+  - On `done`, it automatically creates a preparation job of the new kind `lab` from the uploaded artifacts.
+- **Laptop:** `lab/agent.py`, which polls every 15 s while running, claims a job, runs the Phase 2 runner, streams progress events and uploads the artifacts.
+- **Tests:** vitest for the new routes (signing, permissions, one-at-a-time queue, offline status).
+- **Done when:** pressing Start (from a test call) on the control plane leads to a lab run on the laptop and the artifacts in Storage, with a preparation job waiting.
+
+### Phase 4: Preparing lab data (GPU side)
+
+- `cloudprep/app.py` and `agentmeter/server/prepare.py` accept input kind `lab`. They download the four artifacts, run PCAP → flows (existing `agentmeter/ingest/flows.py`), then the labelling rule (4.2), then the Nginx and Suricata joins (4.3), then the hybrid gate (4.4), then the existing rule-based selection.
+- The unified contract (`agentmeter/ingest/unified.py`) is extended with `labels.csv` for lab PCAP (`input_role: "lab_pcap"`, labelled), `http_details.csv`, `suricata_alerts.csv` and a copy of `manifest.json`. All of these are part of the prepared-set hash.
+- The preparation report adds counts for flows per class, excluded flows (and why), joins matched and unmatched, and flags per detector.
+- **Tests:** pytest with small synthetic captures and manifests for the labelling edge cases (overlap, unmatched, two windows), the joins and the gate.
+- **Done when:** a lab capture becomes a labelled prepared set, visible under New Benchmark, with accuracy available.
+
+### Phase 5: Classes and the IDS
+
+- Add `configs/lab.yaml` (classes, MITRE, triage, severity, `class_scheme: lab-6`). Sessions from lab data use it.
+- **IDS training data:** a set of **training captures** made with the same scenarios, kept apart from benchmark captures (tagged `purpose: training` in the manifest).
+- `scripts/train_ids.py` learns to read lab prepared sets (features plus labels) and trains the Random Forest. It picks the threshold on a held-out training split and records version and hash. It is uploaded through Admin › IDS model as today.
+- **Done when:** the new IDS model and its validation figures (per class, per detector) exist, and the model version is recorded in each session's identity.
+
+### Phase 6: What the agents see
+
+- `agentmeter/data/dataset.py` (`build_feature_prompt`) and `agentmeter/pipeline/agents.py` (`_user_prompt`) add the "Request details" block for flows with HTTP details, plus the Suricata context per the decision in 2.2-1.
+- Data isolation tests prove that no IPs, labels, scenario or tool names reach a prompt.
+- Add `input_format: "lab-v1"` to the settings fingerprint (`agentmeter/session/analyses.py settings_fingerprint`), so lab runs never pool with older runs.
+- **Done when:** a mock-provider session on a lab set shows the new prompt, the parity tests pass, and the fingerprint differs from public-data runs.
+
+### Phase 7: Website
+
+- **New Benchmark:** the public CSV and PCAP upload and link import are removed from the user flow. The new **Lab run** panel has:
+  - scenario picker (benign always on, plus 1 to 3 attacks);
+  - length preset;
+  - Start button;
+  - Lab status (online or offline);
+  - live progress;
+  - Emergency stop.
+
+  After preparation, the existing model and setup picker follows (models, precision, agents).
+- **Queue page:** a lab queue section.
+- **Session page and PDF:** a data provenance block (lab run id, scenarios, capture time, packets and drops, Suricata and rules versions, IDS version, laptop CPU during capture).
+- **Data set view:** flows with class, detector (rf, suricata or both), request details, and the excluded counts.
+- **Telegram:** lab run started, finished and failed, in the existing layout.
+- Keep the on-screen wording rules, and update the e2e tests and CSP headers.
+- **Done when:** the full flow works from the browser against the mock server, and the e2e tests pass.
+
+### Phase 8: Reports and analysis
+
+- **PDF** (`agentmeter/session/report_html.py`, with the plain fallback): provenance section, IDS figures per detector, per-class results for the six lab classes, request details in agent excerpts.
+- **Leaderboard and Trends:** lab setups labelled by input format and class scheme. Public-data runs are never mixed in.
+- Rebuild stored PDFs where needed with `scripts/rebuild_pdfs.py --stale-only --gentle`.
+
+### Phase 9: End-to-end validation and documentation
+
+- **Real run:** laptop lab, then the GPU (Vast), then two models. Check labels against the manifest by hand for a sample of flows.
+- **Repeatability:** the same scenario captured twice should give comparable class counts and IDS figures.
+- **IDS validation** on benchmark captures it has never seen.
+- Update `docs/AGENTMETER_SYSTEM_OVERVIEW.md`, `docs/DEPLOY.md` and the lab README.
+
+---
+
+## 7. Files expected to change or be added
+
+- **New:**
+  - `lab/` (compose, images, scenarios, runner, agent, README)
+  - `configs/lab.yaml`
+  - a Supabase migration for `lab_jobs`
+  - `supabase/functions/agentmeter/src/lab.ts`
+  - tests for each
+- **Changed:**
+  - `cloudprep/app.py`, `agentmeter/server/prepare.py`
+  - `agentmeter/ingest/unified.py`, `agentmeter/ingest/run.py`
+  - `agentmeter/ids/*`, `scripts/train_ids.py`
+  - `agentmeter/data/dataset.py`, `agentmeter/pipeline/agents.py`
+  - `agentmeter/session/analyses.py`, `agentmeter/session/report_html.py`
+  - `supabase/functions/agentmeter/src/app.ts` (routes), `prep.ts` (lab job kind)
+  - `web/app.html`, `web/js/wizard.js`, `web/js/analyse.js`, `web/js/compare.js`, `web/js/session.js`, `web/insights.js`
+  - `web/_headers` (regenerated)
+- **Unchanged:** the runner and worker, instrumentation, providers, SAW and statistics, the model catalogue, `configs/run_full_l4.yaml`.
+
+---
+
+## 8. Risks and how the design handles them
+
+| Risk | Handling |
+|---|---|
+| Laptop load changes packet timing (flow features) | Fixed rates; CPU load and drops recorded per run and shown. It never touches the GPU measurements. |
+| Labels wrong or ambiguous | Fixed IPs per role; attacker idle outside its windows; ambiguous flows excluded and counted; manual spot check in Phase 9. |
+| IDS learns the lab, not the attacks | Separate training captures; validation on unseen benchmark captures. |
+| Agents get the answer for free | Isolation tests; Suricata detail level decided in 2.2-1. |
+| Supabase free-plan limits | Poll every 15 s only while the lab is on; uploads deleted after preparation, as today. |
+| Lab reachable from outside | Internal Docker network, no published ports, outbound-only agent. |
+| Old and new runs mixed | `input_format` in the fingerprint; separate class scheme. |
+
+---
+
+## 9. Left to the builder
+
+- Exact Docker images and versions (pin them and record them in the manifest).
+- The benign traffic script's realism (page mix and pacing).
+- Normalisation of request paths (trim IDs and long values) and the exact "Request details" wording.
+- UI layout details, within the existing design language.
+- Whether Suricata runs on the bridge in the same container as tcpdump or separately.

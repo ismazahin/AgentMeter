@@ -17,6 +17,7 @@ export interface Env {
   RESULTS_INLINE_MAX?: string;    // bytes of session_results.json kept in the row (larger: Storage)
   ALLOW_HTTP_BACKEND?: string;
   CLOUD_PREP_SECRET?: string;      // the preparation service on the GPU machine signs with it (the same value on both)
+  LAB_SECRET?: string;             // the live lab agent on the owner's laptop signs with it (the same value on both)
   CLOUD_PREP_MAX_MB?: string;      // largest upload (default 50: one Storage file on the free plan)
   CLOUD_PREP_MAX_URL_MB?: string;  // largest linked file the service downloads (default 2048: 2 GB)
   PREP_STORAGE_MAX_MB?: string;    // waiting uploads held in Storage at most (default 800: the free plan has 1 GB)

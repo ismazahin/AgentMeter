@@ -76,6 +76,16 @@ const inputKeys = (r: Pick<Row, "id" | "filename" | "options_json">): string[] =
 };
 const outKey = (id: string, name: string) => `prep/${id}/out/${name}`;
 
+/** The stored input of a job, to delete when it fails or expires: an uploaded file's part(s), or a
+ *  live-lab capture's four artifacts (lab.ts owns them; their keys live in options_json.lab_keys). */
+function sourceKeys(r: Pick<Row, "id" | "filename" | "options_json" | "source_kind">): string[] {
+  if (r.source_kind === "file" && r.filename) return inputKeys(r);
+  if (r.source_kind === "lab") {
+    try { return Object.values(JSON.parse(r.options_json || "{}").lab_keys || {}) as string[]; } catch { return []; }
+  }
+  return [];
+}
+
 /** The largest upload: the admin's upload limit, and one Storage file (50 MB on the free plan). */
 async function maxUploadBytes(env: Env): Promise<number> {
   const lim = await loadLimits(env);
@@ -215,7 +225,7 @@ async function housekeeping(env: Env): Promise<void> {
     .bind(old, old).all<Row>();
   for (const r of gone.results) {
     const files = JSON.parse(r.files_json || "[]") as string[];
-    await env.STORE.delete([...(r.source_kind === "file" && r.filename ? inputKeys(r) : []), ...files.map((f) => outKey(r.id, f))]).catch(() => {});
+    await env.STORE.delete([...sourceKeys(r), ...files.map((f) => outKey(r.id, f))]).catch(() => {});
     await env.DB.prepare("UPDATE prep_jobs SET status='expired', files_json='[]', message=?, updated_at=? WHERE id=?")
       .bind(`not benchmarked within ${EXPIRE_DAYS} days: deleted`, t, r.id).run();
   }
@@ -284,7 +294,7 @@ async function finishFailed(env: Env, r: Row, error: string, code: string) {
   const t = nowIso();
   await env.DB.prepare("UPDATE prep_jobs SET status='failed', error=?, error_code=?, updated_at=?, finished_at=? WHERE id=? AND status IN ('uploading','waiting','running')")
     .bind(error.slice(0, 600), code.slice(0, 64), t, t, r.id).run();
-  if (r.source_kind === "file" && r.filename) await env.STORE.delete(inputKeys(r)).catch(() => {});
+  const keys = sourceKeys(r); if (keys.length) await env.STORE.delete(keys).catch(() => {});
 }
 
 function publicBase(env: Env): string {
@@ -312,6 +322,16 @@ async function jobBody(env: Env, r: Row): Promise<Record<string, unknown>> {
       urls.push(u);
     }
     source = { kind: "file", url: urls[0], ...(urls.length > 1 ? { urls } : {}) };
+  } else if (r.source_kind === "lab") {
+    // A live-lab capture (lab.ts). Its four artifacts live in Storage; hand the service a
+    // single-use download URL for each, keyed by name. Phase 4's cloudprep reads them.
+    const artifacts: Record<string, string> = {};
+    for (const [n, k] of Object.entries((opts.lab_keys || {}) as Record<string, string>)) {
+      const u = await env.STORE.signedDownloadUrl(k, URL_GET_S);
+      if (!u) throw new Error("this storage cannot hand out download URLs");
+      artifacts[n] = u;
+    }
+    source = { kind: "lab", artifacts, lab_run_id: opts.lab_run_id ?? null, scenario_set: opts.scenario_set ?? null };
   } else source = { kind: "url", url: r.url };
   const reportPath = `/api/prep/jobs/${r.id}/events`;
   return {
@@ -412,7 +432,7 @@ export async function cancelPrepJob(req: Request, env: Env, id: string): Promise
   const c = await env.DB.prepare("UPDATE prep_jobs SET status='cancelled', message='cancelled', updated_at=?, finished_at=? WHERE id=? AND status IN ('uploading','waiting')")
     .bind(t, t, id).run();
   if (!c.meta.changes) fail(409, "not_waiting", r.status === "running" ? "It is being prepared already, so it can no longer be cancelled." : `this upload is ${r.status}`);
-  if (r.source_kind === "file" && r.filename) await env.STORE.delete(inputKeys(r)).catch(() => {});
+  { const keys = sourceKeys(r); if (keys.length) await env.STORE.delete(keys).catch(() => {}); }
   return json({ ok: true, status: "cancelled" });
 }
 
@@ -490,7 +510,7 @@ export async function prepEvents(req: Request, env: Env, id: string): Promise<Re
     const { sha, ids } = await analysisFacts(env, id, files);
     await env.DB.prepare("UPDATE prep_jobs SET status='done', phase='done', message=?, set_name=?, files_json=?, prepared_sha256=?, ids_json=?, updated_at=?, finished_at=? WHERE id=? AND status='running'")
       .bind(`prepared ${setName.split("/").pop()}`, setName, JSON.stringify(files), sha, ids, t, t, id).run();
-    if (r.source_kind === "file") await env.STORE.delete(inputKeys(r)).catch(() => {});
+    { const keys = sourceKeys(r); if (keys.length) await env.STORE.delete(keys).catch(() => {}); }
     await tellOwner(env, r.owner_id, tgMessage("\u{1F4E6}", "Your data is ready", [`<code>${tgEsc(r.filename || r.url || "")}</code> is prepared.`,
       "", "Open New benchmark, then Your uploads, to choose the models."], { url: `${siteUrl(env)}/app#/new`, text: "Start a benchmark" }));
     return json({ ok: true });
@@ -569,4 +589,25 @@ async function tellOwner(env: Env, ownerId: string, text: string): Promise<void>
     const st = await loadSettings(env, ownerId);
     if (st.telegram_chat_id) await sendTelegram(env, st.telegram_chat_id, text);
   } catch { /* never fails the report */ }
+}
+
+/** When a live-lab run finishes (lab.ts), its four artifacts are in Storage under lab/<id>/. This
+ *  creates the preparation job for them (source_kind 'lab'), onto the same waiting list as every
+ *  other upload, and returns its id so the lab job can link to it. Phase 4 prepares it on the GPU. */
+export async function createLabPrepJob(
+  env: Env,
+  ownerId: string,
+  args: { labRunId: string; labKeys: Record<string, string>; scenarioSet: string[]; maxFlows: number },
+): Promise<string> {
+  const id = randomHex(16), t = nowIso();
+  const options = {
+    source: "lab", lab_run_id: args.labRunId, lab_keys: args.labKeys, scenario_set: args.scenarioSet,
+    max_flows: Math.max(1, Math.min(500, Math.floor(args.maxFlows) || 20)), other_attack: false, limits: cleanLimits({}),
+  };
+  await env.DB.prepare(
+    `INSERT INTO prep_jobs (id, owner_id, status, source_kind, filename, url, size_bytes, options_json, phase, log_json, created_at, updated_at)
+     VALUES (?,?,'uploading','lab',NULL,NULL,NULL,?,'waiting','[]',?,?)`,
+  ).bind(id, ownerId, JSON.stringify(options), t, t).run();
+  await enqueue(env, id);        // -> waiting, queued_at set, service nudged
+  return id;
 }

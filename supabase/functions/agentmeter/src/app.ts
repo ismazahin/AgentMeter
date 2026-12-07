@@ -14,6 +14,7 @@ import { type Env, corsHeaders, fail, json } from "./util.ts";
 import { getAudit } from "./audit.ts";
 import { deleteDataset, listDatasets, renameDataset } from "./datasets.ts";
 import { backendIdsModel, getIdsModel, idsCommit, idsDelete, idsUploadUrl } from "./ids.ts";
+import { cancelLabJob, createLabJob, getLabAccess, getLabJob, labClaim, labEvents, labPending, labRegister, labStatus, listMyLab, putLabAccess } from "./lab.ts";
 
 // the API version (semantic versioning): the same as agentmeter/server/apiversion.py (tests/test_openapi.py)
 export const API_VERSION = "1.6.0";
@@ -64,6 +65,20 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/start$/, startPrepJob],
   ["GET", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/files\/(manifest\.json|features\.csv|labels\.csv|ids_scores\.csv|ids_pool\.json|ids_flows_identity\.csv)$/, getPrepFile],
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/events$/, prepEvents],
+  // the live lab on the owner's laptop (lab.ts; lab/agent.py). Users start a run and watch it.
+  ["GET", /^\/api\/lab$/, labStatus],
+  ["POST", /^\/api\/lab\/jobs$/, createLabJob],
+  ["GET", /^\/api\/lab\/mine$/, listMyLab],
+  ["POST", /^\/api\/lab\/jobs\/([0-9a-f]{32})\/cancel$/, cancelLabJob],
+  ["GET", /^\/api\/lab\/jobs\/([0-9a-f]{32})$/, getLabJob],
+  ["GET", /^\/api\/admin\/lab-access$/, getLabAccess],
+  ["PUT", /^\/api\/admin\/lab-access$/, putLabAccess],
+  // the lab agent pulls work and reports (HMAC-signed with LAB_SECRET; user tokens are not accepted here)
+  ["POST", /^\/api\/lab\/register$/, labRegister],
+  ["POST", /^\/api\/lab\/heartbeat$/, labRegister],
+  ["POST", /^\/api\/lab\/pending$/, labPending],
+  ["POST", /^\/api\/lab\/claim$/, labClaim],
+  ["POST", /^\/api\/lab\/jobs\/([0-9a-f]{32})\/events$/, labEvents],
   // sessions (read: any user; delete: owner or admin)
   ["GET", /^\/api\/sessions$/, listSessions],
   ["GET", /^\/api\/sessions\/([^/]+)$/, getSession],

@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS prep_jobs (
   id           TEXT PRIMARY KEY,
   owner_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status       TEXT NOT NULL,              -- uploading | running | done | failed
-  source_kind  TEXT NOT NULL,              -- file | url
+  source_kind  TEXT NOT NULL,              -- file | url | lab (a live-lab capture, lab_jobs)
   filename     TEXT,
   url          TEXT,
   size_bytes   BIGINT,

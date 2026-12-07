@@ -1,6 +1,6 @@
 # AgentMeter Live Lab: Design and Phased Plan
 
-Status: **design agreed in conversation on 2026-12-07. Phase 1 (the Docker lab in `lab/`) built and verified on the owner's laptop on 2026-12-07. Phases 2 to 9 not yet built.** This file is the hand-off for a new chat. Read it fully before changing anything. Read `docs/AGENTMETER_SYSTEM_OVERVIEW.md` for how the current system works.
+Status: **design agreed in conversation on 2026-12-07. Phases 1 to 3 built and verified on 2026-12-07: the Docker lab in `lab/`, the scenarios and ground-truth runner, and the lab agent and control plane. Phases 4 to 9 not yet built.** This file is the hand-off for a new chat. Read it fully before changing anything. Read `docs/AGENTMETER_SYSTEM_OVERVIEW.md` for how the current system works.
 
 ---
 
@@ -402,3 +402,15 @@ Each phase ends with tests passing, a commit and a push to cool-ride, and the de
 - Notes for later phases:
   - Labelling in Phase 4 should use each window's real start and end from the manifest, not the planned times, and allow the few seconds of trailing packets (`WINDOW_GRACE_S`) that the counts already use.
   - Suricata writes about 340 "IPv4 truncated packet" decode events per run from large proxied responses (checksum or segmentation offload on the veth). They are decode events, not alerts, and do not affect the alert counts, but Phase 4 should ignore them.
+
+### Phase 3 (2026-12-07)
+
+- Migration `supabase/migrations/20261207000000_agentmeter_lab_jobs.sql`: the `lab_jobs` table (one row per run the owner starts) with the statuses `Waiting`, `Running`, `Uploading`, `Done`, `Failed`, `Stopped` and `Cancelled`, a capped progress log, the artifact facts, the linked preparation job, an emergency-stop flag and an attempt count. RLS on, no grants, like every other table.
+- `supabase/functions/agentmeter/src/lab.ts`: the control-plane routes, following the prep pattern. User routes create a run, read the lab status, list the caller's runs, read one run and cancel or emergency-stop a run. Lab-agent routes (signed with `LAB_SECRET`) register and heartbeat, report what the agent is doing, claim the oldest waiting run with single-use upload URLs, and take progress and the final result. One run is handed out at a time. A run whose laptop goes quiet for 15 minutes returns to the queue, and fails for good after three tries. Starting a run needs an admin or a place on the allow-list in `system_settings` (admin routes `GET`/`PUT /api/admin/lab-access`). On `done` it creates a preparation job of source kind `lab` (`prep.ts createLabPrepJob`) on the same waiting list as every upload, and links it.
+- `supabase/functions/agentmeter/src/prep.ts`: a `lab` branch so a preparation job can take its input from the four lab artifacts in Storage (single-use download URLs), and `createLabPrepJob`. `LAB_SECRET` added to the `Env` type.
+- `lab/agent.py` (standard library only, plus the Phase 2 runner): it polls the control plane every 15 seconds, registers so the lab shows online, claims a waiting run, drives `runner.LabRun`, streams progress, learns of the emergency stop from every signed reply, uploads the four artifacts to the single-use URLs and reports the run done. Nothing on the laptop listens for inbound connections.
+- Tests: `controlplane/test/lab.test.ts` (9 vitest cases: configured and online checks, the allow-list, request validation, the full claim-to-done flow with the auto-created preparation job, one run at a time, the emergency stop, cancelling a waiting run, re-queue and three-try failure, the keep-alive, the per-user limit and the run list). `tests/test_lab_agent.py` (5 CPU-only cases for the agent's orchestration with a fake control plane and a fake run). The whole control-plane suite is 117 vitest tests, and `tsc --noEmit` is clean. All lab Python tests (55) pass.
+- Done when, checked: a signed test claim takes a `Waiting` run to `Running` with four upload URLs, the signed reports drive it to `Done`, the four artifacts are in Storage, and a preparation job of kind `lab` is waiting and linked.
+- Notes for later phases:
+  - Phase 4's cloud preparation reads the job's `source.kind === "lab"`: `artifacts` holds a single-use download URL per artifact name, with `lab_run_id` and `scenario_set`. It should label from each window's real start and end in `manifest.json`, as the Phase 2 notes say.
+  - The agent keeps the lab shown online during a run by reporting its state every poll. The user-facing lab status also shows the running run, so a brief lapse would not hide it.

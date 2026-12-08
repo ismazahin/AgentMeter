@@ -100,6 +100,38 @@ export function finalMessage(f: FinalInput): string {
   return tgMessage(icon, title, body, { url: `${f.site}/app#/session/${encodeURIComponent(f.id)}`, text: "Open the results" });
 }
 
+// ---- the live lab -----------------------------------------------------------------------------
+// The lab on the owner's laptop reports three moments: a run started, its capture is ready, or it
+// failed. Same layout as a finished benchmark (icon, bold title, the scenarios, then the footer).
+const LAB_NAMES: Record<string, string> = {
+  benign: "Benign baseline", port_scan: "Port Scan", brute_force: "Brute Force",
+  http_flood: "HTTP Flood", slow_dos: "Slow DoS", web_attack: "Web Attack",
+};
+
+/** The chosen scenarios in everyday words: "Port Scan, Web Attack", or "Benign baseline" alone. */
+export function labScenarios(set: unknown): string {
+  const a = Array.isArray(set) ? set.map(String).filter((x) => x !== "benign") : [];
+  return a.length ? a.map((x) => LAB_NAMES[x] || x).join(", ") : "Benign baseline";
+}
+
+export interface LabMsg { kind: "started" | "finished" | "failed"; scenarioSet: unknown; lengthMin?: number | null; error?: string | null; site: string; }
+
+const LAB_HEAD: Record<string, [string, string]> = {
+  started: ["\u{1F9EA}", "Lab run started"], finished: ["✅", "Lab run finished"], failed: ["❌", "Lab run failed"],
+};
+
+/** The Telegram message for one lab-run moment, in the shared layout. */
+export function labMessage(m: LabMsg): string {
+  const [icon, title] = LAB_HEAD[m.kind] || LAB_HEAD.started;
+  const len = num(m.lengthMin);
+  const body: string[] = [tgEsc(labScenarios(m.scenarioSet) + (len != null ? `, ${len} min` : ""))];
+  if (m.kind === "started") body.push("", "The lab is capturing traffic. You will get a message when the capture is ready.");
+  if (m.kind === "finished") body.push("", "The capture is ready and is being prepared.", "Open New benchmark, then Your uploads, to choose the models.");
+  if (m.kind === "failed") body.push("", tgEsc(String(m.error || "The lab run failed.").slice(0, 300)), "", "Open New benchmark to try again.");
+  const link = m.kind === "failed" ? undefined : { url: `${m.site}/app#/new`, text: "Open New benchmark" };
+  return tgMessage(icon, title, body, link);
+}
+
 const WANTS: Record<string, string[]> = { done: ["Done", "Demo"], failed: ["Failed", "Interrupted", "Stopped"],
                                           both: ["Done", "Demo", "Failed", "Interrupted", "Stopped"], none: [] };
 

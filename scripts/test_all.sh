@@ -66,7 +66,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = e2e ]; then
 fi
 
 if [ "$WHAT" = all ] || [ "$WHAT" = stacks ]; then
-  for stack in cp_stack cloudprep_stack; do
+  for stack in cp_stack cloudprep_stack lab_stack; do
     timeout 900 bash "tests/e2e/$stack.sh" "$OUT/$stack" > "$OUT/$stack.out" 2>&1
     code=$?
     if [ "$code" -ne 0 ]; then FAILED=1; note "✗ $stack: exit $code — $(tail -1 "$OUT/$stack.out")"

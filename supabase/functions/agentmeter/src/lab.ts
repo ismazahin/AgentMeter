@@ -22,7 +22,7 @@ import { randomHex } from "./crypto.ts";
 import { createLabPrepJob } from "./prep.ts";
 import { loadSettings } from "./settings.ts";
 import { type Env, fail, json, nowIso, readJson } from "./util.ts";
-import { sendTelegram, siteUrl, tgEsc, tgMessage } from "./notify.ts";
+import { labMessage, sendTelegram, siteUrl } from "./notify.ts";
 
 // The six scenarios and the run lengths the lab offers (lab/scenarios.yaml). Kept here so the
 // control plane can refuse a bad request without the laptop; the agent validates again.
@@ -290,6 +290,7 @@ export async function labClaim(req: Request, env: Env): Promise<Response> {
     const got = await env.DB.prepare("UPDATE lab_jobs SET status='Running', phase='starting', message='starting', attempts=attempts+1, stop_requested=0, claimed_at=?, updated_at=? WHERE id=? AND status='Waiting'")
       .bind(t, t, r.id).run();
     if (!got.meta.changes) continue;
+    if (r.attempts === 0) await tellOwner(env, r, "started");   // once per run, not on a re-queue
     const uploads: Record<string, string> = {};
     for (const n of LAB_ARTIFACTS) {
       const u = await env.STORE.signedUploadUrl(labKey(r.id, n));
@@ -343,7 +344,7 @@ export async function labEvents(req: Request, env: Env, id: string): Promise<Res
   }
   if (b.failed && typeof b.failed === "object") {
     await finishFailed(env, r, String(b.failed.error || "the lab run failed"), String(b.failed.code || "lab_failed"));
-    await tellOwner(env, r.owner_id, tgMessage("❌", "Lab run failed", [tgEsc(String(b.failed.error || "The lab run failed.").slice(0, 300))]));
+    await tellOwner(env, r, "failed", String(b.failed.error || ""));
     return json({ ok: true });
   }
   if (b.done && typeof b.done === "object") return labDone(env, r, b.done);
@@ -370,15 +371,18 @@ async function labDone(env: Env, r: Row, done: Record<string, any>): Promise<Res
   }
   await env.DB.prepare(`UPDATE lab_jobs SET status='Done', phase='done', message='capture ready, preparing', lab_run_id=?, artifacts_json=?, prep_job_id=?, updated_at=?, finished_at=? WHERE id=? AND status IN ${UNFINISHED}`)
     .bind(labRunId, JSON.stringify(kept), prepId, t, t, r.id).run();
-  await tellOwner(env, r.owner_id, tgMessage("\u{1F9EA}", "Lab run finished", [
-    `The capture is ready and is being prepared.`, "", "Open New benchmark, then Your uploads, to choose the models."],
-    { url: `${siteUrl(env)}/app#/new`, text: "Open New benchmark" }));
+  await tellOwner(env, r, "finished");
   return json({ ok: true, prep_job_id: prepId });
 }
 
-async function tellOwner(env: Env, ownerId: string, text: string): Promise<void> {
+/** Best effort: tell the run's owner about a lab moment on Telegram. Never fails the report. */
+async function tellOwner(env: Env, r: Row, kind: "started" | "finished" | "failed", error?: string): Promise<void> {
   try {
-    const st = await loadSettings(env, ownerId);
-    if (st.telegram_chat_id) await sendTelegram(env, st.telegram_chat_id, text);
+    const st = await loadSettings(env, r.owner_id);
+    if (st.telegram_chat_id) {
+      await sendTelegram(env, st.telegram_chat_id, labMessage({
+        kind, scenarioSet: JSON.parse(r.scenario_set || "[]"), lengthMin: r.length_min, error, site: siteUrl(env),
+      }));
+    }
   } catch { /* never fails the report */ }
 }

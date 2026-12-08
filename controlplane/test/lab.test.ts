@@ -136,8 +136,12 @@ describe("the live lab", () => {
     expect(pj.source_kind).toBe("lab");
     expect(pj.owner_id).toBe(u.id);
     expect(JSON.parse(pj.options_json).lab_keys["capture.pcap"]).toBe(`lab/${id}/capture.pcap`);
+    // two messages: a lab run started (on the claim) and then finished (capture ready)
     expect(out.telegram[0]).toMatchObject({ chat_id: "4242" });
-    expect(out.telegram[0].text).toMatch(/Lab run finished/);
+    expect(out.telegram[0].text).toMatch(/Lab run started/);
+    expect(out.telegram[0].text).toMatch(/Port Scan, Web Attack, 4 min/);
+    expect(out.telegram.at(-1).text).toMatch(/Lab run finished/);
+    expect(out.telegram.at(-1).text).toMatch(/not a threat detector/);
     // late news is ignored
     expect((await report(id, { failed: { error: "late", code: "x" } })).data.ignored).toBe("Done");
     // the next run is now free to claim

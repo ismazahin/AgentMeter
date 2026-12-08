@@ -874,8 +874,52 @@ function wireDecision(res) {
 }
 
 // Downloads tab
+// ---- live lab (Phase 7): provenance and the data set, on the Data tab (lab sessions only) ----
+function labIsoTime(v) { return v ? String(v).replace("T", " ").replace("Z", " UTC") : "—"; }
+function labDataCards(res) {
+  var p = res.data_provenance, d = res.lab_dataset, html = "";
+  if (p) {
+    var cap = p.capture || {}, ver = p.versions || {}, ids = p.ids || {};
+    var rows = [["Lab run", p.lab_run_id || "—"], ["Scenarios", (p.scenario_set || []).join(", ") || "benign only"]];
+    if (p.purpose && p.purpose !== "benchmark") rows.push(["Purpose", p.purpose]);
+    rows.push(["Captured", cap.start ? labIsoTime(cap.start) + " to " + labIsoTime(cap.end) : "—"],
+      ["Packets", fmtNum(cap.packets) + (cap.dropped ? ", " + fmtNum(cap.dropped) + " dropped" : ", none dropped")],
+      ["Laptop CPU during capture", cap.laptop_cpu_mean != null ? fmtPct(cap.laptop_cpu_mean, 0) : "—"],
+      ["Suricata", (ver.suricata || "—") + (ver.et_open_rules ? ", ET Open " + ver.et_open_rules : "")],
+      ["Nginx / Juice Shop", (ver.nginx || "—") + " / " + (ver.juice_shop || "—")],
+      ["IDS model", (ids.version || "—") + (ids.demo ? " (demo)" : "") + (ids.threshold != null ? ", threshold " + fmtNum(ids.threshold, 3) : "")]);
+    html += '<div class="card"><h2>Where did this data come from?</h2>' +
+      '<p class="muted small">The live lab on the owner’s laptop captured this traffic. The models were measured later on the GPU.</p>' +
+      '<dl class="kv">' + rows.map(function (kv) { return '<dt>' + esc(kv[0]) + '</dt><dd>' + esc(kv[1]) + '</dd>'; }).join("") + '</dl></div>';
+  }
+  if (d) {
+    var det = d.detectors || {};
+    var detLine = ["rf", "suricata", "both"].filter(function (k) { return det[k]; }).map(function (k) { return fmtNum(det[k]) + " " + k; }).join(", ") || "—";
+    var cls = d.classes || {}, clsKeys = Object.keys(cls).sort(function (a, b) { return cls[b] - cls[a]; });
+    var excl = d.excluded || {}, exclKeys = Object.keys(excl).filter(function (k) { return excl[k]; }).sort(function (a, b) { return excl[b] - excl[a]; });
+    html += '<div class="card"><h2>The data set</h2>' +
+      '<p class="muted small">The flows the agents triaged. A flow is an alert when the IDS Random Forest flags it or Suricata raises an alert: ' + esc(detLine) + '.</p>' +
+      (clsKeys.length ? '<div class="table-wrap"><table><thead><tr><th>Class</th><th class="num">Flows</th></tr></thead><tbody>' +
+        clsKeys.map(function (k) { return '<tr><td>' + esc(k) + '</td><td class="num">' + fmtNum(cls[k]) + '</td></tr>'; }).join("") + '</tbody></table></div>' : "") +
+      (exclKeys.length ? '<p class="muted small" style="margin-top:10px">' + fmtNum(d.excluded_total) + ' flow(s) excluded from labelling (no trustworthy class), never benchmarked: ' +
+        exclKeys.map(function (k) { return esc(k.replace(/_/g, " ")) + " " + fmtNum(excl[k]); }).join(", ") + '.</p>' : "") +
+      labFlowsTable(d.flows) + '</div>';
+  }
+  return html;
+}
+function labFlowsTable(flows) {
+  if (!flows || !flows.length) return "";
+  var show = flows.slice(0, 200);
+  var rows = show.map(function (x, i) {
+    var req = x.method ? esc(x.method + " " + (x.path || "")) + (x.status != null ? " · " + x.status : "") + (x.qlen ? " · q" + x.qlen : "") : '<span class="muted">—</span>';
+    var sen = x.cat ? esc(x.cat) + (x.sev != null ? " (sev " + x.sev + ")" : "") : '<span class="muted">—</span>';
+    return '<tr><td class="num">' + (i + 1) + '</td><td>' + esc(x.cls || "—") + '</td><td>' + esc(x.detector || "—") + '</td><td class="small">' + req + '</td><td class="small">' + sen + '</td></tr>';
+  }).join("");
+  return '<h3 style="margin-top:16px">Flows</h3><div class="table-wrap"><table id="lab-flows-table"><thead><tr><th class="num">#</th><th>Class</th><th>Detector</th><th>Request</th><th>Sensor</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>' + (flows.length > show.length ? '<p class="muted small">Showing ' + show.length + ' of ' + fmtNum(flows.length) + ' flows. Download the prepared set for all of them.</p>' : "");
+}
 function downloadsTab(res, job) {
-  return '<div class="card"><h2>Report and results</h2><div class="actions" id="svc-downloads-main">' +
+  return labDataCards(res) + '<div class="card"><h2>Report and results</h2><div class="actions" id="svc-downloads-main">' +
     dlLink(pdfPath(job), "agentmeter_report_" + job.job_id + ".pdf", "PDF report", "btn primary") +
     '<button type="button" class="btn" id="svc-dl-json">session_results.json</button>' +
     '<button type="button" class="btn" id="svc-dl-saw">SAW CSV</button><button type="button" class="btn" id="svc-dl-agent">Per-agent CSV</button></div>' +

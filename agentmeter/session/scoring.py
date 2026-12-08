@@ -240,6 +240,113 @@ def _caveats(meta: dict[str, Any], provider: str, sr: pd.DataFrame, six: bool) -
     return c
 
 
+def _read_csv(path: Path) -> Optional["pd.DataFrame"]:
+    try:
+        return pd.read_csv(path, dtype={"flow_id": str}) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+# Phase 7: provenance and the data-set view for a lab session (class scheme lab-6). Both read the
+# prepared set on disk; nothing here touches the manifest's hosts, IPs, ports or window times, so no
+# part of the live lab's layout reaches the session payload (only what design 7 lists).
+LAB_FLOWS_CAP = 1000
+
+
+def _lab_blocks(run_dir: str, cfg: Any, meta: dict[str, Any]) -> tuple[Optional[dict], Optional[dict]]:
+    scheme = meta.get("class_scheme") or {}
+    if scheme.get("name") != "lab-6":
+        return None, None
+    rd = Path(run_dir)
+    lm = _read_json(rd / "lab_manifest.json")                 # the held-out ground truth
+    labrep = (_read_json(rd / "manifest.json").get("lab")) or {}   # Phase 4 labelling / join / gate figures
+    cap, ver = lm.get("capture") or {}, lm.get("versions") or {}
+    ids = (cfg.get("ids") if hasattr(cfg, "get") else None) or {}
+    provenance = {
+        "lab_run_id": lm.get("lab_run_id") or labrep.get("lab_run_id"),
+        "scenario_set": lm.get("scenario_set") or labrep.get("scenario_set") or [],
+        "purpose": lm.get("purpose") or labrep.get("purpose"),
+        "capture": {k: cap.get(k) for k in ("start", "end", "interface", "packets", "dropped", "laptop_cpu_mean")},
+        "versions": {k: ver.get(k) for k in ("suricata", "et_open_rules", "juice_shop", "nginx")},
+        "ids": {"version": ids.get("version") or ids.get("name"), "sha256": ids.get("sha256"),
+                "threshold": ids.get("threshold"), "demo": bool(ids.get("demo"))},
+    }
+    dataset = _lab_dataset(rd, labrep)
+    return provenance, dataset
+
+
+def _lab_dataset(rd: Path, labrep: dict[str, Any]) -> dict[str, Any]:
+    """The benchmarked flows with their class, which detector flagged them (rf / suricata / both) and
+    their request details, plus the excluded-flow counts from labelling. No addresses or ports."""
+    sel = _read_csv(rd / "selected_flows.csv")
+    labels = _read_csv(rd / "labels.csv")
+    gate = _read_csv(rd / "gate_flags.csv")
+    http = _read_csv(rd / "http_details.csv")
+    suri = _read_csv(rd / "suricata_alerts.csv")
+    excluded = (labrep.get("labelling") or {}).get("excluded") or {}
+    out: dict[str, Any] = {
+        "excluded": excluded, "excluded_total": int((labrep.get("labelling") or {}).get("excluded_total") or sum(excluded.values() or [0])),
+        "nginx_join": labrep.get("nginx_join") or {}, "suricata_join": labrep.get("suricata_join") or {},
+        "gate": labrep.get("gate") or {}, "classes": {}, "detectors": {}, "flows": [],
+    }
+    if sel is None or "flow_id" not in sel.columns:
+        return out
+    cls_of = dict(zip(labels["flow_id"], labels["label"])) if labels is not None and "label" in labels.columns else {}
+    det_of = dict(zip(gate["flow_id"], gate["detector"])) if gate is not None and "detector" in gate.columns else {}
+    http_of = {r["flow_id"]: r for _, r in http.iterrows()} if http is not None and "flow_id" in http.columns else {}
+    suri_of = {r["flow_id"]: r for _, r in suri.iterrows()} if suri is not None and "flow_id" in suri.columns else {}
+    classes: dict[str, int] = {}
+    detectors: dict[str, int] = {}
+    flows: list[dict[str, Any]] = []
+    for fid in sel["flow_id"].astype(str).tolist():
+        cls = str(cls_of.get(fid, "")) or None
+        det = str(det_of.get(fid, "")) or None
+        if cls:
+            classes[cls] = classes.get(cls, 0) + 1
+        if det:
+            detectors[det] = detectors.get(det, 0) + 1
+        if len(flows) < LAB_FLOWS_CAP:
+            row: dict[str, Any] = {"cls": cls, "detector": det}
+            h = http_of.get(fid)
+            if h is not None:
+                row.update(method=_s(h.get("method")), path=_s(h.get("path")), qlen=_i(h.get("query_len")),
+                           status=_i(h.get("status")), bytes=_i(h.get("bytes")), reqs=_i(h.get("request_count")))
+            a = suri_of.get(fid)
+            if a is not None:
+                row.update(cat=_s(a.get("category")), sev=_i(a.get("severity")))
+            flows.append(row)
+    out["classes"], out["detectors"], out["flows"] = classes, detectors, flows
+    return out
+
+
+def _s(v: Any) -> Optional[str]:
+    if v is None:
+        return None
+    try:
+        if isinstance(v, float) and math.isnan(v):
+            return None
+    except (TypeError, ValueError):
+        pass
+    s = str(v).strip()
+    return s or None
+
+
+def _i(v: Any) -> Optional[int]:
+    try:
+        if v is None or (isinstance(v, float) and math.isnan(v)):
+            return None
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
 def score_session(plan: dict[str, Any], run_id: str) -> dict[str, Any]:
     db = Path(plan["db_path"])
     cfg = load_config(plan["config_path"])
@@ -266,6 +373,7 @@ def score_session(plan: dict[str, Any], run_id: str) -> dict[str, Any]:
     sens = analyze.sensitivity(raw, head["norm"], head_scoring)
     diag = _per_agent(am)
     provenance = analyze._provenance(db, cfg)
+    data_provenance, lab_dataset = _lab_blocks(plan["run_dir"], cfg, meta)
 
     per_model: dict[str, dict[str, Any]] = {}
     for m, dbm in zip(models, db_models):
@@ -346,6 +454,9 @@ def score_session(plan: dict[str, Any], run_id: str) -> dict[str, Any]:
         "statistics": stats,
         "provenance": provenance,
     }
+    if data_provenance is not None:        # a live-lab session (class scheme lab-6)
+        payload["data_provenance"] = data_provenance
+        payload["lab_dataset"] = lab_dataset
     # Phase 45: the same read-only analytical sections the baseline analysis.json has,
     # from this session's own DB, so the full analysis view can show them. Additive
     # only — nothing above (scores, ranks, verdicts) reads them.

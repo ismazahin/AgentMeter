@@ -75,6 +75,13 @@ def ftime(v: Any) -> str:
     return f"{v:.2f} s"
 
 
+def ftime_iso(v: Any) -> str:
+    """An ISO-8601 instant (lab capture start/end) shown plainly: '2026-12-07 10:15:00 UTC'."""
+    if not v:
+        return "–"
+    return str(v).replace("T", " ").replace("Z", " UTC")
+
+
 def fint(v: Any) -> str:
     v = _num(v)
     return "–" if v is None else f"{v:,.0f}"
@@ -825,7 +832,46 @@ class Report:
         trust = self.card("Can these results be trusted?", self.gpu_health_html(), answer=None)
         verdict = self.card("The session's full verdict", f'<p class="explain">{e(self.plain(self.rel["verdict"]))}</p>', answer="") if self.rel else ""
         return self.part("Overview", "What was run, the headline numbers and how far to trust them.", None,
-                         [inp, verdict, sel, find, trust])
+                         [inp, self.lab_provenance_card(), self.lab_dataset_card(), verdict, sel, find, trust])
+
+    # ---- live lab (Phase 7): where the data came from, and the data set ----
+    def lab_provenance_card(self) -> str:
+        p = self.res.get("data_provenance")
+        if not p:
+            return ""
+        cap, ver, ids = p.get("capture") or {}, p.get("versions") or {}, p.get("ids") or {}
+        kv = [["Lab run", e(p.get("lab_run_id") or "–")],
+              ["Scenarios", e(", ".join(p.get("scenario_set") or []) or "benign only")]]
+        if p.get("purpose") and p["purpose"] != "benchmark":
+            kv.append(["Purpose", e(p["purpose"])])
+        kv += [["Captured", e(f"{ftime_iso(cap.get('start'))} to {ftime_iso(cap.get('end'))}" if cap.get("start") else "–")],
+               ["Packets", fint(cap.get("packets")) + (f", {fint(cap.get('dropped'))} dropped" if cap.get("dropped") else ", none dropped")],
+               ["Laptop CPU during capture", fpct(cap.get("laptop_cpu_mean"), 0) if cap.get("laptop_cpu_mean") is not None else "–"],
+               ["Suricata", e(ver.get("suricata") or "–") + (f", ET Open {e(ver['et_open_rules'])}" if ver.get("et_open_rules") else "")],
+               ["Nginx / Juice Shop", e((ver.get("nginx") or "–") + " / " + (ver.get("juice_shop") or "–"))],
+               ["IDS model", e(ids.get("version") or "–") + (" (demo)" if ids.get("demo") else "") +
+                (f", threshold {fnum(ids['threshold'], 3)}" if ids.get("threshold") is not None else "")]]
+        return self.card("Where did this data come from?", self.table(["", ""], kv, cls="kv"), answer="",
+                         note="The live lab on the owner's laptop captured this traffic; the models were measured later on the GPU.")
+
+    def lab_dataset_card(self) -> str:
+        d = self.res.get("lab_dataset")
+        if not d:
+            return ""
+        det = d.get("detectors") or {}
+        det_line = ", ".join(f"{fint(det[k])} {k}" for k in ("rf", "suricata", "both") if det.get(k)) or "–"
+        cls = d.get("classes") or {}
+        cls_rows = [[e(k), fint(cls[k])] for k in sorted(cls, key=lambda x: -cls[x])]
+        excl = d.get("excluded") or {}
+        excl_rows = [[e(k.replace("_", " ")), fint(excl[k])] for k in sorted(excl, key=lambda x: -excl[x]) if excl[k]]
+        body = (f'<p class="read">The agents triaged these flows. A flow is an alert when the IDS Random Forest flags it '
+                f'or Suricata raises an alert: {e(det_line)}.</p>')
+        if cls_rows:
+            body += self.table(["Class", "Flows"], cls_rows, num=(1,), cls="kv")
+        if excl_rows:
+            body += (f'<p class="read">{fint(d.get("excluded_total"))} flow(s) were excluded from labelling (no trustworthy class) '
+                     f'and never benchmarked:</p>' + self.table(["Excluded", "Flows"], excl_rows, num=(1,), cls="kv"))
+        return self.card("What was in the data set?", body, answer="")
 
     def fmt_unit(self, v, unit):
         return {"s": ftime, "MB": fmb, "tokens": fint, "USD": fusd, "Wh": fwh, "%": fpct}.get(unit, lambda x: fnum(x, 2))(v)

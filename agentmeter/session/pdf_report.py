@@ -313,6 +313,38 @@ def build_report_pdf(res: dict[str, Any], *, job: Optional[dict] = None,
         kv.append(["Classes absent after sampling", ", ".join(lost) if lost else "none"])
     story.append(table(kv, [52 * mm, W - 52 * mm], head=False))
 
+    # --- live lab (Phase 7): provenance and the data set -----------------------------------------
+    prov = res.get("data_provenance")
+    if prov:
+        cap, ver, ids = prov.get("capture") or {}, prov.get("versions") or {}, prov.get("ids") or {}
+        story.append(P("Data provenance (live lab)", "h"))
+        pk = [
+            ["Lab run", prov.get("lab_run_id") or "-"],
+            ["Scenarios", ", ".join(prov.get("scenario_set") or []) or "benign only"],
+            ["Captured", (f"{cap.get('start')} to {cap.get('end')}" if cap.get("start") else "-")],
+            ["Packets", fmt_int(cap.get("packets")) + (f", {fmt_int(cap.get('dropped'))} dropped" if cap.get("dropped") else ", none dropped")],
+            ["Laptop CPU during capture", fmt_pct(cap.get("laptop_cpu_mean")) if cap.get("laptop_cpu_mean") is not None else "-"],
+            ["Suricata", (ver.get("suricata") or "-") + (f", ET Open {ver['et_open_rules']}" if ver.get("et_open_rules") else "")],
+            ["Nginx / Juice Shop", (ver.get("nginx") or "-") + " / " + (ver.get("juice_shop") or "-")],
+            ["IDS model", (ids.get("version") or "-") + (" (demo)" if ids.get("demo") else "")],
+        ]
+        story.append(table(pk, [52 * mm, W - 52 * mm], head=False))
+    ds = res.get("lab_dataset")
+    if ds:
+        det = ds.get("detectors") or {}
+        det_line = ", ".join(f"{fmt_int(det[k])} {k}" for k in ("rf", "suricata", "both") if det.get(k)) or "-"
+        story.append(P("Data set (flows the agents triaged)", "h"))
+        story.append(P(f"A flow is an alert when the IDS Random Forest flags it or Suricata raises an alert: {det_line}.", "small"))
+        cls = ds.get("classes") or {}
+        if cls:
+            rows = [["Class", "Flows"]] + [[k, fmt_int(cls[k])] for k in sorted(cls, key=lambda x: -cls[x])]
+            story.append(table(rows, [60 * mm, 30 * mm]))
+        excl = ds.get("excluded") or {}
+        excl_rows = [[k.replace("_", " "), fmt_int(excl[k])] for k in sorted(excl, key=lambda x: -excl[x]) if excl[k]]
+        if excl_rows:
+            story.append(P(f"{fmt_int(ds.get('excluded_total'))} flow(s) excluded from labelling (no trustworthy class), never benchmarked:", "small"))
+            story.append(table([["Excluded", "Flows"]] + excl_rows, [60 * mm, 30 * mm]))
+
     rules = audit.get("rules") or []
     if rules:
         story.append(P("Flow selection (rule-base)", "h"))

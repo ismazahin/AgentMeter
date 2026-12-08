@@ -1,6 +1,6 @@
 # AgentMeter Live Lab: Design and Phased Plan
 
-Status: **design agreed in conversation on 2026-12-07. Phases 1 to 5 built and verified: Phases 1 to 4 on 2026-12-07 (the Docker lab in `lab/`, the scenarios and ground-truth runner, the lab agent and control plane, and the GPU-side preparation of lab data), Phase 5 on 2026-12-08 (the lab classes, the lab config and the lab IDS trainer). Phases 6 to 9 not yet built.** This file is the hand-off for a new chat. Read it fully before changing anything. Read `docs/AGENTMETER_SYSTEM_OVERVIEW.md` for how the current system works.
+Status: **design agreed in conversation on 2026-12-07. Phases 1 to 6 built and verified: Phases 1 to 4 on 2026-12-07 (the Docker lab in `lab/`, the scenarios and ground-truth runner, the lab agent and control plane, and the GPU-side preparation of lab data), Phase 5 on 2026-12-08 (the lab classes, the lab config and the lab IDS trainer), Phase 6 on 2026-12-08 (what the agents see: the lab-v1 input format and its fingerprint). Phases 7 to 9 not yet built.** This file is the hand-off for a new chat. Read it fully before changing anything. Read `docs/AGENTMETER_SYSTEM_OVERVIEW.md` for how the current system works.
 
 ---
 
@@ -439,3 +439,14 @@ Each phase ends with tests passing, a commit and a push to cool-ride, and the de
 - Notes for later phases:
   - Until the owner trains and uploads a lab Random Forest, a lab session's IDS gate is Suricata only. Once uploaded, the control plane configures it and `process_lab` turns the RF half on.
   - Phase 6 (what the agents see, the `lab-v1` input format and its fingerprint) is next. Do not start it without the owner's go-ahead.
+
+### Phase 6 (2026-12-08)
+
+- `agentmeter/data/dataset.py`: `build_feature_prompt` gains two optional, whitelisted blocks for a lab flow. "Request details (web flow)" comes from the Nginx join (method, trimmed path, query length, status, response bytes, request time, requests in flow). "Network sensor context" comes from the Suricata join and shows the alert category, the numeric severity and the alert count only, never the signature id or the full signature text (the 2.2-1 default: category and severity give SOC context without naming the class). A flow with no join gets neither block, so a public dataset's prompt is byte-for-byte unchanged. `DatasetLoader` reads `http_details.csv` and `suricata_alerts.csv` from beside the flows CSV (keyed by the hidden `flow_id`) when the session sets `dataset.lab_details`, and reads only the whitelisted fields, so no address, port, user agent, label, tool, scenario or signature text can reach a prompt.
+- `agentmeter/session/benchmark.py`: a lab session (class scheme `lab-6`) sets `dataset.lab_details: true` and `input_format: "lab-v1"` in its session config.
+- `agentmeter/session/analyses.py`: `settings_of` records `input_format` in the identity when the config has one. It is present only for lab runs, so a public run's fingerprint is unchanged and a lab run never pools with a public-dataset run on Compare or the leaderboard.
+- Tests: `tests/test_lab_phase6.py` (5 CPU-only cases: a public prompt is unchanged, the request and sensor blocks show only the whitelisted fields and drop the signature id and text, a flow without joins gets no block, a full lab session's prompts carry the blocks and leak none of the forbidden tokens, and a lab run's fingerprint differs from a public run's with `input_format` present only on the lab side). All pass. The four failures in the local run (`test_session_benchmark::test_locked_study_untouched`, `test_phase46::test_constraint_rule_file_loads`, and the two chained-job tests) are a stale local dataset file, a Windows path-separator assertion and a Windows file-lock flake that passes in isolation. All reproduce or resolve independently of Phase 6. Linux CI is the gate.
+- Done when, checked: a mock-provider lab session shows the Request details and sensor blocks in its prompts, the isolation checks pass (no IPs, labels, scenario or tool names, or signature text), and the fingerprint differs from a public-data run.
+- Notes for later phases:
+  - The agents never see the Suricata signature text or id, only the category and severity. If the owner or lecturer later wants the full signature shown, it is one change in `_SURICATA_FIELDS` plus a prompt-version bump so old and new runs stay apart.
+  - Phase 7 (the website: the Lab run panel, the lab queue, the provenance block, the data set view and the Telegram messages) is next. Do not start it without the owner's go-ahead.

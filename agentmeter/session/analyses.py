@@ -1254,6 +1254,11 @@ def settings_of(config_data: dict[str, Any]) -> dict[str, Any]:
     for k in ("triage", "severity", "triage_gate", "ids"):     # the policy the triage results were computed under
         if config_data.get(k):
             out[k] = config_data[k]
+    # the agents' input contract (lab-v1 adds the Request details / sensor blocks). Only
+    # present for lab runs, so a public-dataset run's fingerprint is unchanged and lab
+    # runs never pool with them.
+    if config_data.get("input_format"):
+        out["input_format"] = config_data["input_format"]
     engine = (config_data.get("model") or {}).get("engine")
     if engine and engine != "transformers":     # another inference engine measures differently
         out["model.engine"] = engine

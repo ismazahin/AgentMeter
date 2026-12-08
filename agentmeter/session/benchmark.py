@@ -108,6 +108,7 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
     base_classes = list(base.get("classes") or [])
     scheme = meta.get("class_scheme")
     six = bool(scheme and scheme.get("name") == "6-class")
+    is_lab = bool(scheme and scheme.get("name") == "lab-6")
     classes = list(scheme["classes"]) if six else base_classes
     if six:
         if classes[:-1] != base_classes or classes[-1] != OTHER_ATTACK:
@@ -193,7 +194,15 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
         "max_feature_chars": base.get("dataset.max_feature_chars", 4000),
         "label_map": {},                         # labels are already canonical
         "drop_labels": [],
+        # lab-v1: a lab set carries per-flow Nginx and Suricata joins (http_details.csv,
+        # suricata_alerts.csv) beside the flows CSV; the loader adds the Request details
+        # and sensor blocks to the prompt. The model-visible fields are whitelisted.
+        "lab_details": is_lab,
     }
+    if is_lab:
+        # the agents' input contract for lab data; part of the settings fingerprint so a
+        # lab run never pools with a public-dataset run (design 6, phase 6).
+        data["input_format"] = "lab-v1"
     data["storage"] = {"sqlite_path": str(db_path)}
     data["session"] = {                          # informational; not read by the runner
         "source_run": str(run_dir), "base_config": str(base.path),

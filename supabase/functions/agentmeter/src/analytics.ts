@@ -117,7 +117,8 @@ export function leaderboard(summaries: Summary[], sort = "latency") {
     ranked.forEach((r, i) => (r.rank = i + 1));
     rows = [...ranked, ...rows.filter((r) => !nn(r[key])).map((r) => ({ ...r, rank: null }))];
     out.push({ prepared_set_sha256: g.prepared_set_sha256, gpu: g.gpu, settings_fingerprint: g.settings_fingerprint,
-               input_type: g.input_type, labelled: g.labelled, demo: g.demo, n_flows_per_session: g.n_flows,
+               input_type: g.input_type, input_format: g.input_format, class_scheme: g.class_scheme,
+               labelled: g.labelled, demo: g.demo, n_flows_per_session: g.n_flows,
                n_sessions: g.sessions.length, sessions: g.sessions, rows });
   }
   out.sort((x, y) => (Number(x.demo) - Number(y.demo)) || (y.n_sessions - x.n_sessions));
@@ -277,7 +278,8 @@ export function setupKey(s: Summary): string | null {
 function setupOf(s: Summary) {
   const i = s.identity || {};
   return { prepared_set_sha256: i.prepared_set_sha256 ?? null, gpu: i.gpu_label ?? null, settings_fingerprint: i.settings_fingerprint ?? null,
-           input_type: s.input_type ?? null, n_flows: s.n_flows ?? null, labelled: !!s.labelled, demo: i.provider === "mock" };
+           input_type: s.input_type ?? null, input_format: s.input_format ?? null, class_scheme: s.class_scheme ?? null,
+           n_flows: s.n_flows ?? null, labelled: !!s.labelled, demo: i.provider === "mock" };
 }
 const BRIEF = ["session_id", "models", "created_at", "finished_at", "owner_username", "n_flows", "status", "run_name", "input_type"];
 const brief = (s: Summary) => Object.fromEntries(BRIEF.map((k) => [k, s[k] ?? null]));

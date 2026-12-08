@@ -155,6 +155,14 @@ function gVariantChip(g) {
   var v = gVariant(g);
   return '<span class="chip ' + (gStandard(g) ? "lb-std" : "lb-var") + '">' + esc(LB_SIZE[v.precision] + ", " + v.agents + " agent" + (v.agents === 1 ? "" : "s")) + '</span>';
 }
+// a live-lab setup: captured by the lab, scored on the lab-v1 input and the lab-6 classes. Its
+// settings fingerprint carries the input format, so it never pools with a public-dataset run.
+function gIsLab(g) { return g.input_format === "lab-v1" || g.class_scheme === "lab-6"; }
+function gLabChip(g) {
+  if (!gIsLab(g)) return "";
+  return '<span class="chip lb-lab" title="Captured by the live attack lab, scored on the lab-v1 input and the lab-6 classes. Never pooled with public-dataset runs.">Live lab · ' +
+    esc(g.input_format || "lab-v1") + ' · ' + esc(g.class_scheme || "lab-6") + '</span>';
+}
 function ranked(g) { return (g.rows || []).filter(function (r) { return r.rank != null; }); }
 function colOf(key) { return LB_COLS.filter(function (c) { return c[0] === key; })[0] || LB_COLS[0]; }
 function showOwners() { return seesAll() && LB.scope !== "mine" && LBF.owner !== "me"; }
@@ -258,7 +266,7 @@ function renderBySetup() {
     gs.map(function (x) {
       var rk = ranked(x), n = (x.rows || []).length, lead = rk[0];
       return '<button type="button" class="sitem" data-setup="' + esc(gKey(x)) + '" aria-current="' + String(x === g) + '">' +
-        '<span class="t"><span>' + esc(gName(x)) + ' ' + gVariantChip(x) + '</span>' + (rk.length < 2 ? '<span class="badge-ne">Not enough</span>'
+        '<span class="t"><span>' + esc(gName(x)) + ' ' + gVariantChip(x) + gLabChip(x) + '</span>' + (rk.length < 2 ? '<span class="badge-ne">Not enough</span>'
           : '<span class="small muted"><span class="mini" aria-hidden="true">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < n ? "f" : "") + '"></i>'; }).join("") + '</span>' + n + ' models</span>') + '</span>' +
         '<span class="m">' + esc((x.gpu || "GPU") + ", " + (x.input_type || "") + ", " + fmtNum(x.n_flows_per_session) + " flows, " + x.n_sessions + " session" + (x.n_sessions === 1 ? "" : "s")) + (x.demo ? ", demo" : "") + '</span>' +
         '<span class="lead">' + (rk.length < 2 ? '<span class="muted">Only ' + esc(nick((x.rows[0] || {}).model || "")) + ' so far</span>'
@@ -448,8 +456,9 @@ function setupPanel(g) {
     gap = '<p class="gap-note" id="lb-gap">' + ((pts ? d < 0.05 : d === 0) ? esc(nick(rk[0].model)) + ' and ' + esc(nick(rk[1].model)) + ' tie on ' + esc(col[1]) + '. More flows or another run can tell them apart.'
       : esc(nick(rk[0].model)) + ' leads ' + esc(nick(rk[1].model)) + ' by <b>' + esc(pts ? fmtNum(d, 1) + " points" : col[2](d)) + '</b>.') + ' Click a model to see the sessions behind it.</p>';
   }
-  return '<h2 id="lb-panel-h">' + esc(gName(g)) + '</h2><p class="sub">' + esc((g.gpu || "GPU") + ", " + (g.input_type || "") + ", " + fmtNum(g.n_flows_per_session) + " flows per session, " +
+  return '<h2 id="lb-panel-h">' + esc(gName(g)) + ' ' + gLabChip(g) + '</h2><p class="sub">' + esc((g.gpu || "GPU") + ", " + (g.input_type || "") + ", " + fmtNum(g.n_flows_per_session) + " flows per session, " +
       g.n_sessions + " session" + (g.n_sessions === 1 ? "" : "s")) + (showOwners() && people.length ? " by " + esc(people.map(meName).join(", ")) : "") + (g.demo ? ", demo runs" : "") + '.' + infoI(LB.data.rule || "") + '</p>' +
+    (gIsLab(g) ? '<p class="notice small" style="margin:0 0 10px">A live-lab setup: the traffic was captured by the attack lab and scored on the lab-v1 input and the lab-6 classes. It is ranked only against other lab runs on the same setup, never pooled with public-dataset runs.</p>' : "") +
     '<div class="seg" role="group" aria-label="Rank by" id="lb-sort">' + LB_MEASURES.map(function (m) {
       return '<button type="button" data-sort="' + m[0] + '" aria-pressed="' + String(m[0] === LBF.sort) + '">' + esc(m[1]) + '</button>'; }).join("") + '</div>' + ne +
     '<div class="table-wrap"><table class="lb-table rk" id="lb-table-0"><thead><tr><th class="num">Rank</th><th>Model</th><th><span class="sr-only">Bar</span></th><th class="num">' + esc(col[1]) +

@@ -94,6 +94,29 @@ def test_lab_flow_details_missing_files_is_empty(tmp_path):
     assert lab_flow_details(tmp_path) == {}
 
 
+def test_session_summary_carries_lab_labels():
+    # the compact summary the control plane stores surfaces the input format and class scheme, so
+    # the leaderboard and trends can label a lab setup.
+    from agentmeter.server.sessions import session_summary
+    job = {"job_id": "job_lab", "status": "done", "models": ["m/a", "m/b"], "run_name": "lab_runs/x",
+           "created_at": "2026-12-09T00:00:00Z", "finished_at": "2026-12-09T00:01:00Z", "pipeline": None}
+    res = {"session": {"input_format": "lab-v1", "class_scheme": "lab-6", "accuracy_available": True,
+                       "n_flows": 10, "source_type": "pcap"},
+           "environment": {"provider": "real", "gpu_name": "L4"}}
+    out = session_summary(job, res)
+    assert out["input_format"] == "lab-v1" and out["class_scheme"] == "lab-6"
+
+
+def test_session_summary_public_run_has_no_lab_input_format():
+    from agentmeter.server.sessions import session_summary
+    job = {"job_id": "job_pub", "status": "done", "models": ["m/a"], "run_name": "csv_runs/x",
+           "created_at": "2026-12-09T00:00:00Z", "finished_at": "2026-12-09T00:01:00Z", "pipeline": None}
+    res = {"session": {"class_scheme": "5-class", "accuracy_available": True, "n_flows": 10, "source_type": "csv"},
+           "environment": {"provider": "real", "gpu_name": "L4"}}
+    out = session_summary(job, res)
+    assert out["input_format"] is None and out["class_scheme"] == "5-class"
+
+
 def test_flows_file_adds_what_the_agent_saw(tmp_path):
     from agentmeter.db.storage import Storage
     from agentmeter.pipeline.instrument import AgentMetrics

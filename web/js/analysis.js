@@ -37,6 +37,14 @@ function trSetName(s) {
   }
   return "set " + String(s.setup.prepared_set_sha256 || "").slice(0, 8);
 }
+// a live-lab setup: label it by input format and class scheme; it never pools with a public run
+function trIsLab(s) { var u = s.setup || {}; return u.input_format === "lab-v1" || u.class_scheme === "lab-6"; }
+function trLabChip(s) {
+  if (!trIsLab(s)) return "";
+  var u = s.setup || {};
+  return ' <span class="chip lb-lab" title="Live-lab setup (lab-v1 input, lab-6 classes). Never pooled with public-dataset runs.">Live lab · ' +
+    esc(u.input_format || "lab-v1") + ' · ' + esc(u.class_scheme || "lab-6") + '</span>';
+}
 // the runs of one measure as dots against the band around their median (an SVG drawn to the card's width)
 function trStrip(vals, band, opt, W, H) {
   opt = opt || {}; W = W || 520; H = H || 90;
@@ -91,7 +99,7 @@ function trCard(x, s) {
   var focus = TR.focus ? ts.points.map(function (p) { return p.session_id; }).indexOf(TR.focus) : -1;
   var titles = ts.points.map(function (p) { return fmtDate(p.at) + ": " + (p.v == null ? "not measured" : trFmt(key, p.v)); });
   return '<div class="cs-card' + (TR.series === s.id ? " sel" : "") + '" data-series="' + esc(s.id) + '">' +
-    '<div class="cs-card-h"><div><h3>' + mdot(x.model) + esc(nick(x.model)) + extraTag(x.model) + '</h3><div class="sub">' + esc(trSetup(s) + ", " + name + ", " + (s.setup.gpu || "GPU") + ", " + x.runs + " runs") + '</div></div>' +
+    '<div class="cs-card-h"><div><h3>' + mdot(x.model) + esc(nick(x.model)) + extraTag(x.model) + trLabChip(s) + '</h3><div class="sub">' + esc(trSetup(s) + ", " + name + ", " + (s.setup.gpu || "GPU") + ", " + x.runs + " runs") + '</div></div>' +
       '<span class="cs-chip ' + v[1] + '"><span class="cs-dot ' + v[1] + '"></span>' + esc(v[0]) + '</span></div>' +
     trStrip(vals, m[2], { moved: x.status === "moved", focus: focus >= 0 ? focus : null, titles: titles, label: m[1] + " of each run, oldest first" }) +
     '<div class="cs-axis" aria-hidden="true"><span>first run</span><span>' + esc(m[1].toLowerCase()) + ', each dot one run</span><span>latest</span></div>' +
@@ -149,7 +157,7 @@ function trOpen(id) {
 }
 function historyCard(s, ts, t) {
   var pts = ts.points.filter(function (p) { return p.v != null; });
-  var head = '<div class="card" id="tr-chart-card"><div class="row" style="margin-top:0;justify-content:space-between"><h2>Every run of ' + esc(nick(s.model)) + ': ' + esc(ts.label.toLowerCase()) + extraTag(s.model) + '</h2>' +
+  var head = '<div class="card" id="tr-chart-card"><div class="row" style="margin-top:0;justify-content:space-between"><h2>Every run of ' + esc(nick(s.model)) + ': ' + esc(ts.label.toLowerCase()) + extraTag(s.model) + trLabChip(s) + '</h2>' +
     '<button type="button" class="btn small-btn" data-tr-close>Close</button></div><p class="muted small" style="margin-top:0">' +
     esc((s.setup.gpu || "GPU") + ", " + (s.setup.input_type || "") + ", " + (s.setup.n_flows == null ? "" : s.setup.n_flows + " flows") + ", prepared set " + String(s.setup.prepared_set_sha256).slice(0, 12) +
         ", settings " + String(s.setup.settings_fingerprint).slice(0, 8)) + ', ' + (ts.lower_is_better ? "lower is better" : "higher is better") + '</p>';

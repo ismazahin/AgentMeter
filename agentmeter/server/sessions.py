@@ -160,6 +160,10 @@ def session_summary(job: dict[str, Any], res: Optional[dict[str, Any]] = None,
         "demo": demo, "created_at": job.get("created_at"), "finished_at": job.get("finished_at"),
         "models": job.get("models") or [], "run_name": run_name,
         "input_type": (src or "").upper() or None,
+        # the agents' input contract (lab-v1) and the class scheme (lab-6 for the live lab), so the
+        # leaderboard and trends can label a lab setup; a lab run never pools with a public one.
+        "input_format": s.get("input_format") if res else None,
+        "class_scheme": s.get("class_scheme") if res else None,
         "labelled": s.get("accuracy_available") if res else (job.get("evaluation_mode") == "accuracy_available"
                                                              if job.get("evaluation_mode") else None),
         "n_flows": s.get("n_flows") or job.get("n_flows"),
@@ -356,6 +360,7 @@ def _setup(s: dict) -> dict:
     i = s.get("identity") or {}
     return {"prepared_set_sha256": i.get("prepared_set_sha256"), "gpu": i.get("gpu_label"),
             "settings_fingerprint": i.get("settings_fingerprint"), "input_type": s.get("input_type"),
+            "input_format": s.get("input_format"), "class_scheme": s.get("class_scheme"),
             "n_flows": s.get("n_flows"), "labelled": bool(s.get("labelled")), "demo": i.get("provider") == "mock"}
 
 
@@ -456,8 +461,8 @@ def leaderboard_s(summaries: list[dict], sort: str = "latency") -> dict[str, Any
         for i, r in enumerate(ranked, 1):
             r["rank"] = i
         rows = ranked + [dict(r, rank=None) for r in rows if r.get(key) is None]
-        out.append({k: g[k] for k in ("prepared_set_sha256", "gpu", "settings_fingerprint", "input_type", "labelled",
-                                      "demo")}
+        out.append({k: g[k] for k in ("prepared_set_sha256", "gpu", "settings_fingerprint", "input_type",
+                                      "input_format", "class_scheme", "labelled", "demo")}
                    | {"n_flows_per_session": g["n_flows"], "n_sessions": len(g["sessions"]),
                       "sessions": g["sessions"], "rows": rows})
     out.sort(key=lambda g: (g["demo"], -g["n_sessions"]))

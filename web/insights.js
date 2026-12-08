@@ -1204,6 +1204,7 @@
     var i = s.identity || {};
     return { prepared_set_sha256: i.prepared_set_sha256 || s.prepared_set_sha256 || null, gpu: i.gpu_label || s.gpu || null,
              settings_fingerprint: i.settings_fingerprint || s.settings_fingerprint || null, input_type: s.input_type || null,
+             input_format: s.input_format || null, class_scheme: s.class_scheme || null,
              n_flows: s.n_flows == null ? null : s.n_flows, demo: !!s.demo, variant: variantOf(s) };
   }
   function median(vs) {

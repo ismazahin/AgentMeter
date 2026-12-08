@@ -386,6 +386,15 @@ class JobManager:
             raise JobError(f"unknown base config {name!r} (use a file in configs/)", "bad_request", 400)
         return str(p)
 
+    def _lab_default_config(self, run_dir: str | Path) -> Optional[str]:
+        """A live-lab prepared set (input_role lab_pcap) uses configs/lab.yaml — its own class
+        scheme, MITRE map, triage policy and severity — unless the caller named a config."""
+        try:
+            meta = json.loads((Path(run_dir) / "input.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return "lab.yaml" if meta.get("input_role") == "lab_pcap" else None
+
     def validate(self, run_dir: Path, models: list[str], provider: Optional[str],
                  base_config: Optional[str]) -> dict[str, Any]:
         from ..ingest.unified import InputContractError, load_input_run
@@ -448,7 +457,7 @@ class JobManager:
         run_dir = Path(run).resolve() if Path(str(run)).is_absolute() else self.resolve_run(run)
         if not (run_dir / "input.json").exists():
             raise JobError(f"prepared run not found: {run_dir}", "run_missing", 404)
-        cfg_path = self._base_config(base_config)
+        cfg_path = self._base_config(base_config or self._lab_default_config(run_dir))
         v = self.validate(run_dir, models, provider, cfg_path)
         job = {
             "job_id": _new_job_id(), "status": "queued",
@@ -523,9 +532,10 @@ class JobManager:
             raise JobError(f"the data preparation {prep['status']}: "
                            f"{prep.get('error') or prep.get('message') or 'not finished'}", "prepare_failed", 409)
         run_dir = self.resolve_run(prep["prepared"])
-        v = self.validate(run_dir, job["models"], job.get("provider"), job.get("base_config"))
+        base = job.get("base_config") or self._base_config(self._lab_default_config(run_dir))
+        v = self.validate(run_dir, job["models"], job.get("provider"), base)
         return self._update(job["job_id"], run_dir=str(run_dir), run_name=f"{run_dir.parent.name}/{run_dir.name}",
-                            n_flows=v["n_flows"], evaluation_mode=v["evaluation_mode"],
+                            base_config=base, n_flows=v["n_flows"], evaluation_mode=v["evaluation_mode"],
                             class_scheme=v["class_scheme"])
 
     def create_verify_job(self, model: str, *, environment: Optional[dict] = None,

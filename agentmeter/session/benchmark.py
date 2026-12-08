@@ -197,7 +197,7 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
     data["storage"] = {"sqlite_path": str(db_path)}
     data["session"] = {                          # informational; not read by the runner
         "source_run": str(run_dir), "base_config": str(base.path),
-        "class_scheme": "6-class" if six else "5-class",
+        "class_scheme": (meta.get("class_scheme") or {}).get("name") or ("6-class" if six else "5-class"),
         "evaluation_mode": meta["evaluation_mode"], "non_validated": True,
     }
     cfg_path = run_dir / SESSION_CONFIG

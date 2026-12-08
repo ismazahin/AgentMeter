@@ -45,6 +45,54 @@ BENIGN = "Benign"
 DEMO_CSV = ROOT / "data" / "cicids_full_300.csv"
 
 
+def _is_lab_set(p: Path) -> bool:
+    """A lab prepared set: a run dir with input.json input_role 'lab_pcap' and features+labels."""
+    try:
+        meta = json.loads((p / "input.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return meta.get("input_role") == "lab_pcap" and (p / "features.csv").is_file() and (p / "labels.csv").is_file()
+
+
+def read_lab_inputs(paths: list[Path], allow_benchmark: bool) -> tuple[pd.DataFrame, list[dict]]:
+    """Read live-lab prepared sets (features.csv + held-out labels.csv) as training data. The
+    labels are already the canonical lab-6 classes. A BENCHMARK capture (purpose 'benchmark') is
+    refused unless --allow-benchmark-captures: training the IDS on the captures it is then judged
+    on would leak the evaluation (the design keeps training captures apart, tagged purpose:training)."""
+    dirs: list[Path] = []
+    for p in paths:
+        if _is_lab_set(p):
+            dirs.append(p)
+        elif p.is_dir():
+            dirs += [d for d in sorted(p.iterdir()) if d.is_dir() and _is_lab_set(d)]
+    if not dirs:
+        raise SystemExit("no lab prepared sets found (a run dir with input.json input_role 'lab_pcap')")
+    parts, info = [], []
+    for d in dirs:
+        feats = pd.read_csv(d / "features.csv", dtype={"flow_id": str})
+        labels = pd.read_csv(d / "labels.csv", dtype=str)
+        if len(labels) != len(feats):
+            raise SystemExit(f"{d.name}: labels.csv does not align with features.csv")
+        purpose = None
+        lm = d / "lab_manifest.json"
+        if lm.is_file():
+            try:
+                purpose = json.loads(lm.read_text(encoding="utf-8")).get("purpose")
+            except (OSError, ValueError):
+                purpose = None
+        if purpose == "benchmark" and not allow_benchmark:
+            raise SystemExit(f"{d.name}: this is a BENCHMARK capture (purpose 'benchmark'). Training the IDS "
+                             "on benchmark captures leaks the evaluation. Make training captures "
+                             "(purpose: training in the lab run), or pass --allow-benchmark-captures.")
+        df = feats[CIC_FEATURES].copy()
+        df["label"] = labels["label"].to_numpy()
+        df["label_raw"] = (labels["label_raw"] if "label_raw" in labels.columns else labels["label"]).to_numpy()
+        parts.append(df)
+        info.append({"set": d.name, "rows_used": int(len(df)), "purpose": purpose})
+        print(f"  {d.name}: {len(df):,} labelled lab flows (purpose {purpose or 'unknown'})")
+    return pd.concat(parts, ignore_index=True), info
+
+
 def read_inputs(paths: list[Path], max_rows: int | None) -> tuple[pd.DataFrame, list[dict]]:
     files: list[Path] = []
     for p in paths:
@@ -145,9 +193,12 @@ def holdout_sample(df: pd.DataFrame, cap: int, seed: int) -> pd.DataFrame:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("inputs", nargs="*", type=Path, help="CSV files or folders of CSV files")
+    ap.add_argument("inputs", nargs="*", type=Path, help="CSV files/folders, or lab prepared-set dirs with --lab")
     ap.add_argument("--out", type=Path, default=DEFAULT_DIR / DEFAULT_STEM, help="output stem (no extension)")
     ap.add_argument("--demo", action="store_true", help="tiny demo model from the bundled 300 flows")
+    ap.add_argument("--lab", action="store_true", help="inputs are live-lab prepared sets (features + held-out labels)")
+    ap.add_argument("--allow-benchmark-captures", action="store_true",
+                    help="with --lab: allow benchmark captures as training data (leaks the evaluation; off by default)")
     ap.add_argument("--holdout", type=float, default=0.30)
     ap.add_argument("--target-recall", type=float, default=0.99, help="tau never above the one giving this recall")
     ap.add_argument("--max-fpr", type=float, default=0.001, help="false-alarm budget: lowest tau with validation FPR <= this")
@@ -171,11 +222,17 @@ def main(argv: list[str] | None = None) -> int:
         a.trees, a.holdout_max = min(a.trees, 50), 0
         if a.out == DEFAULT_DIR / DEFAULT_STEM:
             a.out = DEFAULT_DIR / "demo_ids"
+    lab = a.lab or (not a.demo and bool(inputs) and all(_is_lab_set(Path(p)) for p in inputs))
+    if lab and a.out == DEFAULT_DIR / DEFAULT_STEM:
+        a.out = DEFAULT_DIR / "lab_ids"
     if not inputs:
-        ap.error("give the dataset CSV files or folders (or --demo)")
+        ap.error("give the dataset CSV files or folders (or --demo, or lab prepared sets with --lab)")
 
     print("1. reading")
-    df, files = read_inputs(inputs, a.max_rows_per_file)
+    if lab:
+        df, files = read_lab_inputs(inputs, a.allow_benchmark_captures)
+    else:
+        df, files = read_inputs(inputs, a.max_rows_per_file)
     print("2. removing duplicate and ambiguous flows")
     df, dd = dedupe(df)
     print(f"   {dd['rows']:,} -> {dd['rows_after']:,} ({dd['duplicates_dropped']:,} duplicates, "
@@ -227,6 +284,10 @@ def main(argv: list[str] | None = None) -> int:
         "name": out.name, "version": f"{out.name}-{created[:10]}", "algorithm": "RandomForestClassifier (binary: attack vs benign)",
         "demo": bool(a.demo), "created_at": created, "sklearn": sklearn.__version__, "params": params, "seed": a.seed,
         "features": CIC_FEATURES, "threshold": tau,
+        "source": "lab" if lab else "csv",
+        **({"class_scheme": "lab-6",
+            "training_captures": [{"set": f["set"], "purpose": f.get("purpose")} for f in files],
+            "allow_benchmark_captures": bool(a.allow_benchmark_captures)} if lab else {}),
         "threshold_rule": rule, "target_recall": a.target_recall, "max_fpr": a.max_fpr,
         "data": {"files": files, "dedupe": dd, "holdout_share": a.holdout,
                  "classes": {k: {"fit": int((fit['label'] == k).sum()), "validation": int((val['label'] == k).sum()),

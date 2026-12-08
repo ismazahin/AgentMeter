@@ -1,0 +1,139 @@
+# Live-lab config (Phase 5): the class scheme, MITRE map, triage policy and severity for
+# sessions whose data comes from the live attack lab (input_role lab_pcap, class_scheme lab-6).
+# The locked study config (run_full_l4.yaml) is left untouched; a lab session merges THIS file
+# instead. The runner overwrites dataset and storage from the prepared set, so the dataset block
+# below is only a placeholder that keeps the file a valid stand-alone config.
+#
+# AgentMeter still MEASURES LLM resource efficiency (and accuracy, now from the lab's own ground
+# truth). It is not a threat-detection product.
+
+run:
+  mode: precompute
+  device: cuda
+  require_gpu: true
+  seed: 42
+  free_vram_tolerance_mb: 500
+  cleanup_model_cache_after: true
+  models:
+    - mistralai/Mistral-7B-Instruct-v0.3
+    - meta-llama/Meta-Llama-3-8B-Instruct
+    - Qwen/Qwen2.5-7B-Instruct
+    - microsoft/Phi-3-mini-4k-instruct
+    - google/gemma-2-9b-it
+
+model:
+  provider: hf
+  name: mistralai/Mistral-7B-Instruct-v0.3
+  hf:
+    token_env: HF_TOKEN
+    dtype: float16
+    device_map: null
+    max_new_tokens: 200
+    temperature: 0.0
+    do_sample: false
+    quantization:
+      load_in_4bit: true
+      load_in_8bit: false
+      bnb_4bit_quant_type: nf4
+      bnb_4bit_use_double_quant: true
+      bnb_4bit_compute_dtype: float16
+  mock:
+    latency_s: 0.0
+
+dataset:
+  path: data/cicids_full_300.csv   # placeholder: a lab session's scenarios come from its prepared set
+  label_column: label
+  id_column: null
+  drop_columns: []
+  limit: null
+  max_feature_chars: 4000
+  label_map: {}
+  drop_labels: []
+
+pipeline:
+  agents:
+    - perceive
+    - reason
+    - decide
+    - act
+  max_new_tokens:
+    perceive: 160
+    reason: 200
+    decide: 12
+    act: 160
+
+# The six lab classes (design D7 / section 5). The prepared set carries class_scheme "lab-6";
+# a session built on this config reads these classes, so lab runs never share a class set with
+# the public-data study.
+class_scheme: lab-6
+classes:
+  - Benign
+  - Port Scan
+  - Brute Force
+  - HTTP Flood
+  - Slow DoS
+  - Web Attack
+
+mitre:
+  Benign: "N/A - No adversary technique"
+  Port Scan: "T1046 - Network Service Discovery"
+  Brute Force: "T1110 - Brute Force"
+  HTTP Flood: "T1499 - Endpoint Denial of Service"
+  Slow DoS: "T1499 - Endpoint Denial of Service"
+  Web Attack: "T1190 - Exploit Public-Facing Application"
+
+# Triage policy: what an analyst does with each predicted class (Escalate / Investigate /
+# Dismiss). The model never chooses it; it is looked up like the MITRE technique.
+triage:
+  Benign: Dismiss
+  Port Scan: Investigate
+  Brute Force: Escalate
+  HTTP Flood: Escalate
+  Slow DoS: Escalate
+  Web Attack: Escalate
+
+# Severity: each class -> a Snort/Suricata classtype; its default priority in
+# classification.config gives the level (1 High, 2 Medium, 3 Low).
+severity:
+  Benign: not-suspicious
+  Port Scan: attempted-recon
+  Brute Force: attempted-user
+  HTTP Flood: attempted-dos
+  Slow DoS: attempted-dos
+  Web Attack: web-application-attack
+
+# Triage gate: a model is recommended for triage only if it meets every limit. Context only:
+# never part of the efficiency score or the ranking.
+triage_gate:
+  max_missed_attack_rate: 0.15
+  max_false_escalation_rate: 0.30
+  min_valid_rate: 0.95
+
+# SAW scoring — the same weights, tiers and sensitivity sets as every other config. The targets
+# stay placeholders until scripts/calibrate_targets.py runs on a real lab GPU study (the reports
+# say so while placeholder), exactly as the mock and pilot configs do.
+scoring:
+  weights:
+    accuracy: 0.40
+    latency: 0.25
+    vram: 0.20
+    tokens: 0.15
+  targets_source: placeholder
+  targets:
+    accuracy_pct: 80.0
+    latency_s: 5.0
+    vram_mb: 16000.0
+    tokens_total: 1200.0
+  tiers:
+    healthy_min: 80.0
+    degraded_min: 60.0
+  sensitivity_weight_sets:
+    equal: {accuracy: 0.25, latency: 0.25, vram: 0.25, tokens: 0.25}
+    accuracy_heavy: {accuracy: 0.55, latency: 0.20, vram: 0.15, tokens: 0.10}
+    efficiency_heavy: {accuracy: 0.25, latency: 0.30, vram: 0.30, tokens: 0.15}
+
+storage:
+  sqlite_path: results/agentmeter_lab.db
+
+output:
+  results_dir: results

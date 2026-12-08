@@ -18,6 +18,9 @@ def test_every_config_has_the_same_complete_policy():
         data = yaml.safe_load(p.read_text())
         if "classes" not in data:
             continue
+        if data.get("class_scheme") == "lab-6":                 # the live-lab scheme has its own policy
+            validate_triage(data["triage"], data["classes"])    # still internally complete
+            continue
         assert data.get("triage") == DEFAULT_TRIAGE, p.name     # code fallback == configs
         validate_triage(data["triage"], data["classes"])
 
@@ -142,7 +145,10 @@ def test_every_config_has_the_same_severity_and_gate():
         data = yaml.safe_load(p.read_text())
         if "classes" not in data:
             continue
-        assert data.get("severity") == DEFAULT_SEVERITY, p.name
+        if data.get("class_scheme") == "lab-6":                 # the live-lab scheme has its own severity map
+            validate_severity(data["severity"], data["classes"])
+        else:
+            assert data.get("severity") == DEFAULT_SEVERITY, p.name
         assert {k: data["triage_gate"][k] for k in data["triage_gate"]} == \
             {k: v for k, v in DEFAULT_GATE.items() if k != "basis"}, p.name
         src = data["scoring"]["targets_source"]

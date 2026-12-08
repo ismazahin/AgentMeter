@@ -32,12 +32,13 @@ BENIGN = "Benign"
 # IDS source: each class is mapped (``severity:`` in the config) to a Snort/Suricata classtype,
 # whose default priority in classification.config (1 = most severe) gives the level.
 SNORT_CLASSTYPE_PRIORITY: dict[str, int] = {
-    "attempted-admin": 1,      # Attempted Administrator Privilege Gain
-    "attempted-user": 1,       # Attempted User Privilege Gain
-    "attempted-dos": 2,        # Attempted Denial of Service
-    "attempted-recon": 2,      # Attempted Information Leak
-    "not-suspicious": 3,       # Not Suspicious Traffic
-    "unknown": 3,              # Unknown Traffic
+    "attempted-admin": 1,            # Attempted Administrator Privilege Gain
+    "attempted-user": 1,             # Attempted User Privilege Gain
+    "web-application-attack": 1,     # Web Application Attack (the lab Web Attack class)
+    "attempted-dos": 2,              # Attempted Denial of Service
+    "attempted-recon": 2,            # Attempted Information Leak
+    "not-suspicious": 3,             # Not Suspicious Traffic
+    "unknown": 3,                    # Unknown Traffic
 }
 SEVERITY_LEVEL = {1: "High", 2: "Medium", 3: "Low"}
 DEFAULT_SEVERITY: dict[str, str] = {

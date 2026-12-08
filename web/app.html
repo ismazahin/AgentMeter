@@ -1111,6 +1111,13 @@
   .cmp-chips label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-2); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; min-height: 32px; }
   .cmp-chips label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
   .cmp-chips input { margin: 0; }
+  .lab-pick { border: 1px solid var(--border-2); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
+  .lab-pick legend { padding: 0 6px; font-weight: 600; font-size: 13px; }
+  .lab-pick label { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: 14px; }
+  .lab-pick input { margin: 0; }
+  .lab-runs { list-style: none; margin: 8px 0 0; padding: 0; }
+  .lab-runs li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; }
+  #lab-run-log { max-height: 200px; margin: 8px 0; }
   .cmp-pipes { margin: 8px 0 0; padding-left: 18px; }
   .warn-text { color: var(--warn-text); }
   .ok-t { color: var(--success); font-weight: 600; }
@@ -1928,14 +1935,51 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
     <div class="page-head"><div><h1 id="h-new">New benchmark</h1></div></div>
     <div id="wiz-offline" class="notice error" role="status" hidden><b>GPU offline.</b> You can upload and prepare data now. To run a benchmark, the GPU server must be running first.<span class="info-i" tabindex="0" role="button" data-tip="The benchmark backend is not running (no GPU rented). Sessions, Compare and Leaderboard still work. This page notices by itself when the GPU comes back.">i</span></div>
     <ol class="stepper" id="wiz-steps" aria-label="Benchmark steps">
-      <li data-step="data"><b>1</b>Upload</li>
+      <li data-step="data"><b>1</b><span id="wiz-step1-label">Upload</span></li>
       <li data-step="prep"><b>2</b>Preparing</li>
       <li data-step="review"><b>3</b>Your data</li>
       <li data-step="models"><b>4</b>Models and settings</li>
       <li data-step="run"><b>5</b>Run</li>
     </ol>
 
-    <!-- step 1: upload -->
+    <!-- step 1: lab run (control plane) — the owner's live lab captures the traffic -->
+    <div id="wiz-lab" hidden>
+      <div class="card" id="wiz-lab-card">
+        <div class="row" style="margin-top:0;justify-content:space-between">
+          <h2>Lab run</h2><span id="lab-status-chip" class="status Running">Checking the lab…</span>
+        </div>
+        <p class="small muted" id="lab-intro">Benign traffic always runs. Add up to three attacks. The lab on the owner's laptop captures the traffic, it is prepared on the GPU, then you pick the models.</p>
+        <div id="lab-notice" class="notice" role="status" hidden></div>
+        <form id="lab-form" novalidate>
+          <fieldset class="lab-pick" id="lab-scenarios"><legend>Attacks to include</legend></fieldset>
+          <div class="field" id="lab-length-field">
+            <label id="lab-length-label">Length of the run</label>
+            <div class="cmp-chips" id="lab-lengths" role="radiogroup" aria-labelledby="lab-length-label"></div>
+          </div>
+          <div class="row">
+            <button type="submit" class="btn primary" id="lab-start" disabled>Start lab run</button>
+            <span id="lab-start-busy" class="muted" hidden role="status">Starting…</span>
+          </div>
+          <div id="lab-form-error" class="notice error" role="alert" hidden></div>
+        </form>
+      </div>
+      <div class="card" id="lab-active" hidden>
+        <div class="row" style="margin-top:0;justify-content:space-between">
+          <h2>This lab run</h2><span id="lab-run-chip" class="status Running">Waiting</span>
+        </div>
+        <p id="lab-run-phase" class="small" aria-live="polite"></p>
+        <div class="bar indet" id="lab-run-bar" role="progressbar" aria-label="Lab run progress"><span></span></div>
+        <div class="tel-log mono" id="lab-run-log" role="log" aria-label="Lab run log" tabindex="0" hidden></div>
+        <div class="row">
+          <button type="button" class="btn danger" id="lab-stop" hidden>Emergency stop</button>
+          <span id="lab-stop-busy" class="muted" hidden role="status">Stopping…</span>
+        </div>
+        <div id="lab-run-error" class="notice error" role="alert" hidden></div>
+      </div>
+      <section id="lab-mine" aria-label="Your recent lab runs"></section>
+    </div>
+
+    <!-- step 1: upload (single GPU server / study, no control plane) -->
     <div id="wiz-step-data">
       <div id="an-unavailable" class="notice warn" hidden></div>
       <div class="tabs" role="tablist" aria-label="Where the data comes from" id="src-tabs" hidden>
@@ -2196,6 +2240,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
     <div class="page-head"><div><h1 id="h-queue">Queue</h1>
       <p>Benchmarks running now and the ones waiting their turn. The GPU runs one at a time, first come first served.</p></div>
       <a class="btn" href="#/gpu">GPU details</a></div>
+    <div id="qu-lab"></div>
     <div id="qu-running"></div>
     <div id="qu-waiting"></div>
   </section>

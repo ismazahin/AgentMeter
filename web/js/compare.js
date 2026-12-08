@@ -718,18 +718,35 @@ function quSetup(r) {
 }
 function loadQueue() {
   var token = pollToken;
+  if ($("qu-lab")) $("qu-lab").innerHTML = "";
   $("qu-running").innerHTML = skel(2); $("qu-waiting").innerHTML = "";
   var tick = function () {
     if (token !== pollToken) return;                          // left the page
-    Promise.all([CP ? allSessions(true) : Promise.resolve(null), CP && !ONLINE ? Promise.resolve(null) : api("/api/gpu")]).then(function (rs) {
+    Promise.all([CP ? allSessions(true) : Promise.resolve(null), CP && !ONLINE ? Promise.resolve(null) : api("/api/gpu"),
+                 CP ? api("/api/lab/mine") : Promise.resolve(null)]).then(function (rs) {
       if (token !== pollToken) return;
       var ss = rs[0] && rs[0].ok ? rs[0].data.sessions : null, g = rs[1] && rs[1].ok ? rs[1].data : null;
       if (CP && !ss) { $("qu-running").innerHTML = '<div class="notice error">' + esc(((rs[0] || {}).data || {}).error || "Could not load the sessions.") + '</div>'; return; }
+      renderLabQueue(rs[2] && rs[2].ok ? rs[2].data.lab_runs : null);
       renderQueue(queueRows(ss, g), !!g);
       setTimeout(tick, g ? 4000 : 10000);
     });
   };
   tick();
+}
+// the lab runs the caller still has in flight (Waiting / Running / Uploading): the live-lab queue
+function renderLabQueue(runs) {
+  var box = $("qu-lab");
+  if (!box) return;
+  var live = (runs || []).filter(function (r) { return ["Waiting", "Running", "Uploading"].indexOf(r.status) >= 0; });
+  if (!live.length) { box.innerHTML = ""; return; }
+  var name = (typeof labScenarioText === "function") ? labScenarioText : function (s) { return (s || []).join(", "); };
+  box.innerHTML = '<div class="card" id="qu-lab-card"><h2>Lab runs (' + live.length + ')</h2>' + live.map(function (r) {
+    var chip = { Waiting: "Running", Running: "Running", Uploading: "Running" }[r.status] || "Running";
+    return '<div class="gq-job" data-lab="' + esc(r.job_id) + '"><p style="margin:0 0 6px"><span class="status ' + chip + '">' + esc(r.status) + '</span> <b>' +
+      esc(name(r.scenario_set)) + '</b> <span class="small muted">' + esc(r.length_min) + ' min</span><br><span class="small muted">' +
+      esc(r.message || r.phase || "waiting") + '</span></p><p style="margin:8px 0 0"><a class="btn small-btn" href="#/new">Open</a></p></div>';
+  }).join("") + '<p class="small muted" style="margin-bottom:0">The lab captures one run at a time. Watch a run, or stop it, on New benchmark.</p></div>';
 }
 function renderQueue(q, live) {
   queueBadge(q.running.length + q.waiting.length);

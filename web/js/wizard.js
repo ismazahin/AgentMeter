@@ -13,6 +13,11 @@ function viaService() {
 function wizStep(step) {
   var panel = step === "review" ? "prep" : step;            // steps 2 and 3 share one panel (analyse.js)
   ["data", "prep", "models", "run"].forEach(function (s) { $("wiz-step-" + s).hidden = s !== panel; });
+  // With a control plane the data comes from the live lab, not an upload (New Benchmark step 1).
+  var lab = !!CP && !!$("wiz-lab");
+  if ($("wiz-lab")) $("wiz-lab").hidden = !(lab && panel === "data");
+  if (lab && panel === "data") { $("wiz-step-data").hidden = true; if ($("wiz-offline")) $("wiz-offline").hidden = true; }
+  if ($("wiz-step1-label")) $("wiz-step1-label").textContent = lab ? "Lab run" : "Upload";
   var order = ["data", "prep", "review", "models", "run"], idx = order.indexOf(step), n = 0;
   document.querySelectorAll("#wiz-steps li").forEach(function (li, i) {
     // steps 2-3 (the preparation service) exist with a control plane only; the others are renumbered
@@ -62,8 +67,172 @@ tablist(document.querySelector("#wiz-step-data .tabs"), function (t) {
   setSrc(src);
 });
 function wizData(src) {
+  if (CP && $("wiz-lab")) { labData(); return; }   // the live lab is the only data source with a control plane
   setSrc(src === "url" ? "url" : "file");
   if (viaService()) { anServiceNotice(); anUploads(); } else { $("an-unavailable").hidden = true; $("svc-prep-where").hidden = true; $("an-uploads").hidden = true; }
+}
+
+// ---------- LAB RUN (New Benchmark step 1, control plane) ----------
+// The owner's laptop lab captures the traffic. The user picks the attacks and the length, starts the
+// run, watches it live (with an emergency stop), and when the capture is prepared the models step opens.
+var LAB = { token: 0, active: null, attacks: [], lengths: [], heartbeat: 15 };
+var LAB_ATTACK_NAME = { port_scan: "Port scan", brute_force: "Brute force", http_flood: "HTTP flood",
+  slow_dos: "Slow DoS", web_attack: "Web attack" };
+var LAB_ATTACK_HINT = { port_scan: "nmap maps the open ports", brute_force: "hydra tries SSH logins",
+  http_flood: "many requests per second", slow_dos: "slowloris holds connections open", web_attack: "sqlmap probes the web app" };
+var LAB_STATUS_CHIP = { Waiting: "Running", Running: "Running", Uploading: "Running", Done: "Done",
+  Failed: "Failed", Stopped: "Stopped", Cancelled: "Stopped" };
+function labAttackName(k) { return LAB_ATTACK_NAME[k] || k.replace(/_/g, " "); }
+function labScenarioText(set) {
+  var atk = (set || []).filter(function (x) { return x !== "benign"; });
+  return "Benign" + (atk.length ? " + " + atk.map(labAttackName).join(", ") : " only");
+}
+function labData() {
+  LAB.token = pollToken;                      // every running lab poll stops when the route changes
+  $("lab-form-error").hidden = true;
+  labStatus(LAB.token);
+  labMine(LAB.token);
+}
+// GET /api/lab: is the lab online, may the caller start, which attacks and lengths are offered
+function labStatus(token) {
+  api("/api/lab").then(function (r) {
+    if (token !== pollToken) return;
+    if (!r.ok) { labChip("Failed", "Lab unavailable"); showError($("lab-notice"), r.data); return; }
+    var d = r.data;
+    LAB.attacks = d.attacks || []; LAB.lengths = d.lengths || []; LAB.heartbeat = d.heartbeat_s || 15;
+    if (!$("lab-scenarios").querySelector("input")) labForm(d);
+    labChip(d.online ? "Done" : "Stopped", d.online ? (d.state === "running" ? "Online, a run is in progress" : "Online") : "Offline");
+    var note = $("lab-notice");
+    if (!d.online) { note.hidden = false; note.className = "notice warn"; note.textContent = "The lab is offline. It is on the owner's laptop, so it runs only while that is on. This page notices by itself when the lab comes back."; }
+    else if (!d.can_start) { note.hidden = false; note.className = "notice warn"; note.textContent = "You are not on the lab allow-list yet. Ask an admin to add you before starting a run."; }
+    else if (d.running && !d.running.mine) { note.hidden = false; note.className = "notice"; note.textContent = "Another lab run is in progress (" + labScenarioText(d.running.scenario_set) + "). Yours waits its turn."; }
+    else note.hidden = true;
+    labSyncStart(d);
+    // keep the lab's online/offline state fresh while the user is on this step (the lab polls
+    // regardless of the GPU backend, so it is not gated on ONLINE)
+    setTimeout(function () { if (token === pollToken) labStatus(token); }, Math.max(5, LAB.heartbeat) * 1000);
+  });
+}
+function labChip(kind, text) { var c = $("lab-status-chip"); c.className = "status " + kind; c.textContent = text; }
+function labForm(d) {
+  $("lab-scenarios").innerHTML = '<legend>Attacks to include</legend>' +
+    '<label class="lab-benign"><input type="checkbox" checked disabled> Benign traffic <span class="small muted">(always on)</span></label>' +
+    (d.attacks || []).map(function (a) {
+      return '<label><input type="checkbox" name="lab-attack" value="' + esc(a) + '"> ' + esc(labAttackName(a)) +
+        ' <span class="small muted">' + esc(LAB_ATTACK_HINT[a] || "") + '</span></label>';
+    }).join("");
+  var lens = d.lengths || [];
+  $("lab-lengths").innerHTML = lens.map(function (m, i) {
+    return '<label><input type="radio" name="lab-length" value="' + m + '"' + (i === 0 ? " checked" : "") + '> ' + m + ' min</label>';
+  }).join("");
+  $("lab-scenarios").querySelectorAll('input[name="lab-attack"]').forEach(function (el) { el.addEventListener("change", labAttackLimit); });
+}
+// at most the server's max attacks: once that many are ticked, the rest disable
+function labAttackLimit() {
+  var max = LAB.maxAttacks || 3, boxes = Array.prototype.slice.call($("lab-scenarios").querySelectorAll('input[name="lab-attack"]'));
+  var n = boxes.filter(function (b) { return b.checked; }).length;
+  boxes.forEach(function (b) { b.disabled = !b.checked && n >= max; });
+}
+function labChosenAttacks() {
+  return Array.prototype.filter.call($("lab-scenarios").querySelectorAll('input[name="lab-attack"]'), function (b) { return b.checked; }).map(function (b) { return b.value; });
+}
+function labChosenLength() { var el = $("lab-lengths").querySelector('input:checked'); return el ? +el.value : (LAB.lengths[0] || 3); }
+function labSyncStart(d) {
+  LAB.maxAttacks = d.max_attacks || 3;
+  var blocked = !d.online || !d.can_start || !!LAB.active;
+  $("lab-start").disabled = blocked;
+  $("lab-start").textContent = !d.online ? "Lab offline" : !d.can_start ? "Not allowed" : LAB.active ? "A run is in progress" : "Start lab run";
+}
+$("lab-form").addEventListener("submit", function (ev) {
+  ev.preventDefault();
+  var err = $("lab-form-error"); err.hidden = true;
+  var body = { scenario_set: labChosenAttacks(), length_min: labChosenLength() };
+  $("lab-start").disabled = true; $("lab-start-busy").hidden = false;
+  api("/api/lab/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+    $("lab-start-busy").hidden = true;
+    if (!r.ok) { showError(err, r.data); $("lab-start").disabled = false; return; }
+    watchLabRun(r.data.job_id);
+  });
+});
+// the caller's recent lab runs: resume watching one that is still going, and list the rest
+function labMine(token) {
+  api("/api/lab/mine").then(function (r) {
+    if (token !== pollToken || !r.ok) return;
+    var runs = r.data.lab_runs || [];
+    var live = runs.filter(function (x) { return ["Waiting", "Running", "Uploading"].indexOf(x.status) >= 0; })[0];
+    if (live && !LAB.active) watchLabRun(live.job_id);
+    renderLabMine(runs);
+  });
+}
+function renderLabMine(runs) {
+  var box = $("lab-mine"), past = runs.filter(function (x) { return ["Waiting", "Running", "Uploading"].indexOf(x.status) < 0; }).slice(0, 8);
+  if (!past.length) { box.innerHTML = ""; return; }
+  box.innerHTML = '<details class="card"><summary>Your recent lab runs (' + past.length + ')</summary><ul class="lab-runs">' +
+    past.map(function (x) {
+      var link = x.status === "Done" && x.prep_job_id ? ' <a href="#/new/prep/' + enc(x.prep_job_id) + '">see the data</a>' : "";
+      return '<li><span class="status ' + (LAB_STATUS_CHIP[x.status] || "Running") + '">' + esc(x.status) + '</span> ' +
+        esc(labScenarioText(x.scenario_set)) + ' <span class="small muted">' + esc(x.length_min) + ' min, ' + esc(fmtDate(x.created_at)) + '</span>' + link + '</li>';
+    }).join("") + '</ul></details>';
+}
+function watchLabRun(id) {
+  LAB.active = id;
+  $("lab-active").hidden = false;
+  $("lab-start").disabled = true; $("lab-start").textContent = "A run is in progress";
+  var token = pollToken;
+  (function tick() {
+    if (token !== pollToken) return;
+    api("/api/lab/jobs/" + enc(id)).then(function (r) {
+      if (token !== pollToken) return;
+      if (!r.ok) { showError($("lab-run-error"), r.data); return; }
+      renderLabRun(r.data);
+      var st = r.data.status;
+      // the capture is prepared on the GPU as a control-plane prep job: hand off to the standard
+      // "Your data" review (anDetail), which shows it finish preparing then opens the models step
+      if (st === "Done" && r.data.prep_job_id) { LAB.active = null; location.hash = "#/new/prep/" + enc(r.data.prep_job_id); return; }
+      if (["Done", "Failed", "Stopped", "Cancelled"].indexOf(st) >= 0) { LAB.active = null; labStatus(token); labMine(token); return; }
+      setTimeout(tick, 2000);
+    });
+  })();
+}
+function renderLabRun(j) {
+  var chip = $("lab-run-chip");
+  chip.className = "status " + (LAB_STATUS_CHIP[j.status] || "Running");
+  chip.textContent = j.status;
+  var phase = j.message || j.phase || j.status;
+  if (j.status === "Waiting") phase = "Waiting for the lab to pick up this run" + (j.queue_position ? ", " + j.queue_position + " ahead" : "") + ".";
+  else if (j.status === "Done") phase = "Capture prepared. Opening the models step…";
+  $("lab-run-phase").textContent = phase;
+  var bar = $("lab-run-bar"), running = j.status === "Running" || j.status === "Uploading" || j.status === "Waiting";
+  bar.hidden = !running; bar.classList.toggle("indet", running);
+  var log = $("lab-run-log"), lines = j.log || [];
+  if (lines.length) {
+    log.hidden = false;
+    var stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    log.innerHTML = lines.slice(-200).map(function (e) {
+      var t = e.t ? new Date(e.t).toTimeString().slice(0, 8) : "";
+      return '<div class="tel-line"><span class="muted">' + esc(t) + '</span> ' + esc(e.message || e.msg || "") + '</div>';
+    }).join("");
+    if (stick) log.scrollTop = log.scrollHeight;
+  } else log.hidden = true;
+  var stop = $("lab-stop");
+  stop.hidden = !((j.status === "Running" || j.status === "Uploading") && !j.stop_requested);
+  if (j.stop_requested && (j.status === "Running" || j.status === "Uploading")) $("lab-run-phase").textContent = "Stopping the run and every generator…";
+  if (stop.getAttribute("data-wired") !== id2(j)) { stop.setAttribute("data-wired", id2(j)); stop.onclick = function () { stopLabRun(j.job_id); }; }
+  $("lab-run-error").hidden = !(j.status === "Failed");
+  if (j.status === "Failed") showError($("lab-run-error"), { error: j.error || j.message || "The lab run failed.", code: j.code });
+}
+function id2(j) { return j.job_id; }
+function stopLabRun(id) {
+  confirmAction({ title: "Emergency stop this lab run?", ok: "Stop the run", cancel: "Keep running", danger: true,
+    body: "The lab stops every generator and the capture at once. The run ends and is not prepared." }).then(function (yes) {
+    if (!yes) return;
+    $("lab-stop").disabled = true; $("lab-stop-busy").hidden = false;
+    api("/api/lab/jobs/" + enc(id) + "/cancel", { method: "POST" }).then(function (r) {
+      $("lab-stop").disabled = false; $("lab-stop-busy").hidden = true;
+      if (!r.ok) { showError($("lab-run-error"), r.data); return; }
+      $("lab-stop").hidden = true; $("lab-run-phase").textContent = "Stopping the run and every generator…";
+    });
+  });
 }
 
 $("svc-upload-form").addEventListener("submit", function (ev) {

@@ -368,13 +368,63 @@ def drift_test(xs: list[float], skip: int = WARMUP_N) -> dict[str, Any]:
 FLOW_TEXT_CHARS = 1200        # each agent answer kept up to this many characters in flows_<run>.json
 
 
+def _lab_s(v: Any) -> Optional[str]:
+    try:
+        import math
+        if v is None or (isinstance(v, float) and math.isnan(v)):
+            return None
+    except (TypeError, ValueError):
+        pass
+    s = str(v).strip()
+    return s or None
+
+
+def _lab_i(v: Any) -> Optional[int]:
+    try:
+        import math
+        if v is None or (isinstance(v, float) and math.isnan(v)):
+            return None
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def lab_flow_details(run_dir: str | Path) -> dict[str, dict]:
+    """The whitelisted Request details and Suricata context per flow id for a lab-v1 run, so the
+    flow explorer can show what the agent saw. Same fields the prompt uses (design 6); never a
+    host, IP, port, signature id or text."""
+    import pandas as pd
+    rd = Path(run_dir)
+
+    def _csv(name: str):
+        p = rd / name
+        try:
+            return pd.read_csv(p, dtype=str) if p.exists() else None
+        except Exception:
+            return None
+
+    http, suri = _csv("http_details.csv"), _csv("suricata_alerts.csv")
+    out: dict[str, dict] = {}
+    if http is not None and "flow_id" in http.columns:
+        for _, r in http.iterrows():
+            out.setdefault(str(r["flow_id"]), {}).update(
+                method=_lab_s(r.get("method")), path=_lab_s(r.get("path")), qlen=_lab_i(r.get("query_len")),
+                status=_lab_i(r.get("status")), bytes=_lab_i(r.get("bytes")), reqs=_lab_i(r.get("request_count")))
+    if suri is not None and "flow_id" in suri.columns:
+        for _, r in suri.iterrows():
+            out.setdefault(str(r["flow_id"]), {}).update(cat=_lab_s(r.get("category")), sev=_lab_i(r.get("severity")))
+    return out
+
+
 def flows_file(db: str | Path, run_id: str, label_of: dict[str, str], labelled: bool = True,
                triage: Optional[dict[str, str]] = None,
                severity: Optional[dict[str, str]] = None,
-               ids_scores: Optional[dict[str, float]] = None) -> dict[str, Any]:
+               ids_scores: Optional[dict[str, float]] = None,
+               lab_details: Optional[dict[str, dict]] = None) -> dict[str, Any]:
     """Every flow of the run, per model: truth, answer, time, and each agent's time, tokens and
-    answer text (when it was recorded) — the flow explorer's data. Read-only; written beside the
-    results as flows_<run_id>.json, never inside session_results.json."""
+    answer text (when it was recorded) — the flow explorer's data. For a lab-v1 run, `lab_details`
+    adds per flow the Request details and sensor context the agent saw. Read-only; written beside
+    the results as flows_<run_id>.json, never inside session_results.json."""
     sr, am = read_rows(db, run_id)
     con = sqlite3.connect(f"file:{Path(db)}?mode=ro", uri=True)
     try:
@@ -401,6 +451,12 @@ def flows_file(db: str | Path, run_id: str, label_of: dict[str, str], labelled: 
                                                 "truth_priority": priority_of(r["held_out_label"], table) if labelled else None,
                                                 "ids_score": (ids_scores or {}).get(str(r["scenario_id"])),
                                                 "per_model": {}})
+        if lab_details and "saw" not in f:
+            saw = lab_details.get(str(r["scenario_id"]))
+            if saw:
+                kept = {k: v for k, v in saw.items() if v is not None}
+                if kept:
+                    f["saw"] = kept
         rows = sorted(agents.get((r["model"], r["scenario_id"]), []), key=lambda a: order.index(a["agent_name"]) if a["agent_name"] in order else 99)
         f["per_model"][model_of[r["model"]]] = {
             "predicted": r["predicted_label"],

@@ -344,6 +344,12 @@ def build_report_pdf(res: dict[str, Any], *, job: Optional[dict] = None,
         if excl_rows:
             story.append(P(f"{fmt_int(ds.get('excluded_total'))} flow(s) excluded from labelling (no trustworthy class), never benchmarked:", "small"))
             story.append(table([["Excluded", "Flows"]] + excl_rows, [60 * mm, 30 * mm]))
+        gdet = (ds.get("gate") or {}).get("detectors") or {}
+        drows = [[nm, fmt_int(gdet[k].get("flagged")), fmt_pct(gdet[k].get("recall")), fmt_pct(gdet[k].get("precision")), fmt_pct(gdet[k].get("false_positive_rate"))]
+                 for k, nm in (("rf", "Random Forest"), ("suricata", "Suricata"), ("combined", "Either (the gate)")) if isinstance(gdet.get(k), dict)]
+        if drows:
+            story.append(P("How each detector did (against the held-out labels, attack vs benign):", "small"))
+            story.append(table([["Detector", "Flagged", "Recall", "Precision", "False alarms"]] + drows, [40 * mm, 24 * mm, 22 * mm, 24 * mm, 26 * mm]))
 
     rules = audit.get("rules") or []
     if rules:

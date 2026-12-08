@@ -905,6 +905,21 @@ function labDataCards(res) {
         exclKeys.map(function (k) { return esc(k.replace(/_/g, " ")) + " " + fmtNum(excl[k]); }).join(", ") + '.</p>' : "") +
       labFlowsTable(d.flows) + '</div>';
   }
+  if (d && d.gate && d.gate.detectors) {
+    var g = d.gate, gdet = g.detectors, names = [["rf", "Random Forest"], ["suricata", "Suricata"], ["combined", "Either (the gate)"]];
+    var drows = names.filter(function (n) { return gdet[n[0]] && typeof gdet[n[0]] === "object"; }).map(function (n) {
+      var x = gdet[n[0]];
+      return '<tr><td>' + esc(n[1]) + '</td><td class="num">' + fmtNum(x.flagged) + '</td><td class="num">' + fmtPct(x.recall, 0) +
+        '</td><td class="num">' + fmtPct(x.precision, 0) + '</td><td class="num">' + fmtPct(x.false_positive_rate, 1) + '</td></tr>';
+    }).join("");
+    if (drows) {
+      html += '<div class="card"><h2>How did each detector do?</h2>' +
+        '<p class="muted small">A flow becomes an alert when the Random Forest flags it' + (g.rf_threshold != null ? " (score at or above " + fmtNum(g.rf_threshold, 3) + ")" : "") +
+        ' or Suricata raises an alert. These figures are the detectors measured against the held-out labels, attack against benign. AgentMeter measures the models that triage the alerts, not the detectors.</p>' +
+        '<div class="table-wrap"><table id="lab-detectors-table"><thead><tr><th>Detector</th><th class="num">Flagged</th><th class="num">Recall</th><th class="num">Precision</th><th class="num">False alarms</th></tr></thead><tbody>' +
+        drows + '</tbody></table></div></div>';
+    }
+  }
   return html;
 }
 function labFlowsTable(flows) {

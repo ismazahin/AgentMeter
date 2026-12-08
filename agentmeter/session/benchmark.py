@@ -292,17 +292,19 @@ def run_session(run_dir: str | Path, models: list[str], *, base_config: Optional
     write_results(Path(plan["run_dir"]) / RESULTS_JSON, payload)
     telemetry.emit("results", "Results written; the PDF report is generated on request.")
     # the flow explorer's data: every flow, every agent (own file per run, never in the results)
-    from .analyses import flows_file
+    from .analyses import flows_file, lab_flow_details
     label_of = {pm["model"]: pm.get("db_label") or pm["model"] for pm in payload.get("per_model") or []}
     cfg_data = load_config(plan["config_path"]).data
     from ..ids.stage import read_ids
     _, ids_df = read_ids(Path(plan["run_dir"]))
     ids_scores = dict(zip(ids_df["flow_id"].astype(str), ids_df["score"].astype(float))) if ids_df is not None else None
+    # a lab-v1 run also records the Request details each flow showed the agents (the flow explorer)
+    lab_details = lab_flow_details(plan["run_dir"]) if (cfg_data.get("dataset") or {}).get("lab_details") else None
     (Path(plan["run_dir"]) / f"flows_{result.run_id}.json").write_text(
         json.dumps(flows_file(plan["db_path"], result.run_id, label_of,
                               labelled=bool((payload.get("session") or {}).get("accuracy_available")),
                               triage=triage_table(cfg_data), severity=severity_table(cfg_data),
-                              ids_scores=ids_scores)), encoding="utf-8")
+                              ids_scores=ids_scores, lab_details=lab_details)), encoding="utf-8")
     # Last step: the explainer writes this session's explanations from its finished results, in
     # its own process, after every measured model has released the GPU. Never fails the session.
     if not explain:                  # a cell of an experiment: one explanation for the experiment instead

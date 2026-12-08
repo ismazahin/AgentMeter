@@ -2272,11 +2272,22 @@ function drawFlows() {
   }); });
   if ($("flows-prev")) { $("flows-prev").addEventListener("click", function () { FLOWS.page--; drawFlows(); }); $("flows-next").addEventListener("click", function () { FLOWS.page++; drawFlows(); }); }
 }
+// what the agent saw for this flow (lab-v1): the whitelisted Request details and sensor context
+function flowSaw(saw) {
+  if (!saw) return "";
+  var bits = [];
+  if (saw.method) bits.push(["Request", esc(saw.method + " " + (saw.path || "")) + (saw.status != null ? " · status " + saw.status : "") +
+    (saw.qlen ? " · query " + saw.qlen : "") + (saw.bytes != null ? " · " + fmtNum(saw.bytes) + " bytes" : "") + (saw.reqs != null ? " · " + fmtNum(saw.reqs) + " in flow" : "")]);
+  if (saw.cat) bits.push(["Sensor", esc(saw.cat) + (saw.sev != null ? " (severity " + saw.sev + ")" : "")]);
+  if (!bits.length) return "";
+  return '<div class="flow-saw"><p class="small muted" style="margin:0 0 4px">What the agents saw for this flow</p><dl class="kv">' +
+    bits.map(function (b) { return '<dt>' + b[0] + '</dt><dd class="small">' + b[1] + '</dd>'; }).join("") + '</dl></div>';
+}
 function flowDetail() {
   var d = FLOWS.data, f = FLOWS.open && d.flows.filter(function (x) { return x.scenario_id === FLOWS.open; })[0];
   if (!f) return "";
   return '<div class="flow-detail"><h3>Flow ' + esc(f.scenario_id) + (f.truth ? ' <span class="muted small">true class ' + esc(f.truth) + '</span>' : "") +
-    (f.ids_score != null ? ' <span class="muted small">IDS score ' + fmtNum(f.ids_score, 3) + '</span>' : "") + '</h3><div class="flow-cols">' +
+    (f.ids_score != null ? ' <span class="muted small">IDS score ' + fmtNum(f.ids_score, 3) + '</span>' : "") + '</h3>' + flowSaw(f.saw) + '<div class="flow-cols">' +
     d.models.map(function (m) {
       var pm = f.per_model[m];
       if (!pm) return '<div class="flow-col"><h4>' + esc(short(m)) + '</h4><p class="muted">Not run.</p></div>';

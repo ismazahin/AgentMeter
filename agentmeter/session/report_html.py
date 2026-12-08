@@ -45,7 +45,7 @@ _DIR = Path(__file__).resolve().parent / "report_templates"
 # Written into every PDF's metadata (Keywords). scripts/rebuild_pdfs.py --stale-only rebuilds a stored
 # PDF only when it lacks the current marker, so each rental redoes nothing that is already current.
 # Raise the number whenever the report's layout or content rules change.
-LAYOUT = "agentmeter-report-layout-4"   # 4: page one leads with the triage gate
+LAYOUT = "agentmeter-report-layout-5"   # 5: per-detector lab figures and the request details the agents saw
 
 
 # ---------------------------------------------------------------- number formats (as the web shows them)
@@ -832,7 +832,7 @@ class Report:
         trust = self.card("Can these results be trusted?", self.gpu_health_html(), answer=None)
         verdict = self.card("The session's full verdict", f'<p class="explain">{e(self.plain(self.rel["verdict"]))}</p>', answer="") if self.rel else ""
         return self.part("Overview", "What was run, the headline numbers and how far to trust them.", None,
-                         [inp, self.lab_provenance_card(), self.lab_dataset_card(), verdict, sel, find, trust])
+                         [inp, self.lab_provenance_card(), self.lab_dataset_card(), self.lab_detectors_card(), verdict, sel, find, trust])
 
     # ---- live lab (Phase 7): where the data came from, and the data set ----
     def lab_provenance_card(self) -> str:
@@ -872,6 +872,23 @@ class Report:
             body += (f'<p class="read">{fint(d.get("excluded_total"))} flow(s) were excluded from labelling (no trustworthy class) '
                      f'and never benchmarked:</p>' + self.table(["Excluded", "Flows"], excl_rows, num=(1,), cls="kv"))
         return self.card("What was in the data set?", body, answer="")
+
+    def lab_detectors_card(self) -> str:
+        d = self.res.get("lab_dataset") or {}
+        g = d.get("gate") or {}
+        det = g.get("detectors") or {}
+        if not det:
+            return ""
+        names = [("rf", "Random Forest"), ("suricata", "Suricata"), ("combined", "Either (the gate)")]
+        rows = [[nm, fint(det[k].get("flagged")), fpct(det[k].get("recall"), 0), fpct(det[k].get("precision"), 0), fpct(det[k].get("false_positive_rate"), 1)]
+                for k, nm in names if isinstance(det.get(k), dict)]
+        if not rows:
+            return ""
+        intro = (f"A flow becomes an alert when the Random Forest flags it (score at or above {fnum(g.get('rf_threshold'), 3)}) "
+                 f"or Suricata raises an alert. These figures are the detectors measured against the held-out labels, "
+                 f"attack against benign. AgentMeter measures the models that triage the alerts, not the detectors.")
+        return self.card("How did each detector do?", self.table(["Detector", "Flagged", "Recall", "Precision", "False alarms"], rows, num=(1, 2, 3, 4)),
+                         answer="", intro=intro)
 
     def fmt_unit(self, v, unit):
         return {"s": ftime, "MB": fmb, "tokens": fint, "USD": fusd, "Wh": fwh, "%": fpct}.get(unit, lambda x: fnum(x, 2))(v)

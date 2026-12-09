@@ -2,7 +2,15 @@
 
 A small private network in Docker on the owner's laptop. It produces network traffic whose
 labels are known, because the lab itself decides what runs, from which host, and when.
-This folder is Phases 1 and 2 of `docs/superpowers/specs/2026-12-07-live-lab-design.md`.
+
+This folder is the laptop side of the Live Lab. On the live site a lab run is started from the
+website (New Benchmark › Lab run); the lab agent (`agent.py`) beside this lab polls the control
+plane, claims the run, captures it with the runner below, and uploads the four artifacts for the
+GPU to prepare and benchmark. The commands here (`labctl.py`) drive and check the lab directly,
+without the website, for development and for collecting IDS training captures. For the full
+end-to-end flow and the system picture see section 4 of `docs/AGENTMETER_SYSTEM_OVERVIEW.md`; to
+run a lab benchmark end to end see Runbook C in `docs/DEPLOY.md`; for the design and build log see
+`docs/superpowers/specs/2026-12-07-live-lab-design.md`.
 
 ## What is in it
 

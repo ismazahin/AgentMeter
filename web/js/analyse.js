@@ -159,9 +159,14 @@ function anDetail(id) {
         anFile(id, "manifest.json").then(function (m) {
           if (token !== pollToken) return;
           try { AN.manifest = m ? JSON.parse(m) : null; } catch (e) { AN.manifest = null; }
-          box.innerHTML = '<p><a href="#/new">← Upload another file</a></p><h2>' + esc(anName(j)) + '</h2>' + anContents() +
+          // A live-lab set is gated by the hybrid IDS (Random Forest or Suricata) at prep time and
+          // keeps its per-detector figures in the gate report, not in ids_scores.csv, so the
+          // "no IDS model" message (which checks for that public-path file) does not apply to it.
+          var note = j.source === "lab" ? anLabGate(AN.manifest) :
             '<div class="notice warn">No IDS model was stored when this was prepared, so there are no IDS results. An admin can upload one in ' +
-            '<a href="#/admin">Admin › IDS model</a>. You can still benchmark every flow of the sample.</div>' + anContinue(false);
+            '<a href="#/admin">Admin › IDS model</a>. You can still benchmark every flow of the sample.</div>';
+          box.innerHTML = '<p><a href="#/new">← Upload another file</a></p><h2>' + esc(anName(j)) + '</h2>' + anContents() +
+            note + anContinue(false);
           $("an-bench-go").addEventListener("click", anBenchmark);
         });
         return;
@@ -283,6 +288,15 @@ function anContents() {
     '<div>' + (keys.length ? '<h3 style="margin-top:0">Benchmark sample by class</h3><div class="hbars">' + keys.map(function (k) {
       return '<div class="hbar"><span class="hb-l">' + esc(k) + '</span><span class="hb-t"><span class="hb-f" style="width:' + (100 * mix[k] / tot).toFixed(1) + '%"></span></span><span class="hb-v num">' + fmtNum(mix[k]) + '</span></div>';
     }).join("") + '</div>' : '<p class="muted small">No class labels (PCAP or unlabelled CSV).</p>') + '</div></div></div>';
+}
+// a live-lab set: its flows were gated by the hybrid IDS at prep time and its per-detector figures
+// live in the gate report (not ids_scores.csv), so this replaces the public-path "no IDS model" note
+function anLabGate(man) {
+  var g = (((man || {}).lab || {}).gate) || {};
+  var flagged = (typeof g.flagged === "number") ? g.flagged : null;
+  return '<div class="notice">The flows were gated by the hybrid IDS (Random Forest or Suricata)' +
+    (flagged != null ? ', which flagged ' + fmtNum(flagged) + ' of them' : '') +
+    '. The per-detector figures (recall, precision and false-positive rate) show on the session Data tab after you run the benchmark.</div>';
 }
 // step 3 -> 4: needs the GPU server (the set goes to it; then models and settings)
 function anContinue(ids) {

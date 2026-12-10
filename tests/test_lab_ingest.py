@@ -323,6 +323,13 @@ def test_prepare_lab_produces_a_labelled_prepared_set(tmp_path, monkeypatch):
     assert lr["labelling"]["excluded"].get(lab.EXCL_STRAY_ATTACKER) == 1
     assert lr["gate"]["flagged"] >= 1 and lr["suricata_join"]["matched"] == 2
 
+    # a lab set is LABELLED: the prepared-set class counts are available (the web app's "What is in
+    # it" card reads this to say "Labels: yes" and show the class mix), not the CSV-only fallback.
+    cc = man["prepared_set"]["class_counts"]
+    assert cc["available"] is True
+    assert cc["class_set"] == lab.LAB_CLASSES
+    assert cc["selected"].get("Benign") == 1 and cc["selected"].get("Web Attack") == 1
+
     # the lab extra files travel and are recorded in the prepared-set hash block
     for f in ("http_details.csv", "suricata_alerts.csv", "lab_manifest.json"):
         assert (run_dir / f).is_file()

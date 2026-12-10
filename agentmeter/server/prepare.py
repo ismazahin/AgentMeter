@@ -323,7 +323,27 @@ def write_ids_analysis(run_dir: Path, pool, pool_labels, model_path: Optional[Pa
 
 
 def _class_counts(meta: dict, man: dict) -> dict[str, Any]:
-    """Class counts before/after selection and classes lost (labelled CSV only)."""
+    """Class counts before/after selection and classes lost. Labelled CSV and live-lab sets.
+
+    A live-lab capture is a labelled PCAP (input_role 'lab_pcap'): its ground truth comes from the
+    lab manifest, so the class mix is available even though the source is not a CSV. The labelled
+    pool counts are in the run manifest's lab block; the selected mix is in input.json."""
+    if meta.get("input_role") == "lab_pcap":
+        scheme = (meta.get("class_scheme") or {}).get("classes") or []
+        selected = {k: int(n) for k, n in (meta.get("label_distribution_selected") or {}).items()}
+        pool = {k: int(n) for k, n in
+                (((man.get("lab") or {}).get("labelling") or {}).get("class_counts") or {}).items()}
+        in_file = pool or selected
+        scheme = scheme or sorted(set(in_file) | set(selected))
+        return {
+            "available": True, "class_set": scheme,
+            "in_file": in_file,                    # the labelled flows found in the capture
+            "in_pool": in_file,                    # (a lab capture is not sub-sampled before selection)
+            "selected": selected,                  # the prepared set
+            "absent_in_file": [c for c in scheme if not in_file.get(c)],
+            "lost_in_sampling": [],
+            "lost_in_selection": [c for c in scheme if in_file.get(c) and not selected.get(c)],
+        }
     if meta.get("source_type") != "csv" or not meta.get("labelled"):
         return {"available": False, "reason": "no ground-truth labels in this input"}
     v = man.get("validation") or {}

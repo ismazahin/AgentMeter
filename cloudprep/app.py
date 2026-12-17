@@ -66,6 +66,11 @@ FILES = ("manifest.json", "features.csv", "labels.csv")
 # A live-lab job (source.kind == "lab"): its four artifacts come down, and three more files go up
 # beside FILES — the per-flow Nginx and Suricata joins and a held-out copy of the ground truth.
 LAB_ARTIFACTS = ("capture.pcap", "nginx_access.json", "eve.json", "manifest.json")
+# capture.pcap + manifest.json are the ground truth and the traffic; eve.json (the Suricata gate /
+# baseline) and nginx_access.json (web request details) are optional, so a browser-uploaded capture
+# with neither still prepares.
+LAB_REQUIRED = ("capture.pcap", "manifest.json")
+LAB_OPTIONAL = ("nginx_access.json", "eve.json")
 LAB_OUT = ("http_details.csv", "suricata_alerts.csv", "lab_manifest.json")
 # The traffic analysis (optional, when the job carries `ids`): the IDS scores every pool flow.
 IDS_OUT = ("ids_scores.csv", "ids_pool.json", "ids_flows_identity.csv")
@@ -217,9 +222,14 @@ def run_job(job: dict, rep: Reporter, work_root: Path) -> bool:
             rep.event(phase="downloading", message="reading the lab artifacts")
             arts: dict[str, Path] = {}
             total, shas = 0, {}
+            # capture.pcap + manifest.json always; eve.json and nginx_access.json only when supplied
+            # (a browser-uploaded capture may omit them). prepare_lab treats the two optional ones as absent.
             for n in LAB_ARTIFACTS:
+                url = src["artifacts"].get(n)
+                if not url:
+                    continue
                 p = work / n
-                size, sha = _download(src["artifacts"][n], p, max_bytes)
+                size, sha = _download(url, p, max_bytes)
                 arts[n], total = p, total + size
                 shas[n] = {"size_bytes": size, "sha256": sha}
             lab_run_id = src.get("lab_run_id")
@@ -304,8 +314,12 @@ def validate(job: Any) -> Optional[str]:
         return "source must be {kind: file|url|lab}"
     if src.get("kind") == "lab":
         arts = src.get("artifacts")
-        if not isinstance(arts, dict) or not all(str(arts.get(n, "")).startswith(("https://", "http://")) for n in LAB_ARTIFACTS):
-            return "source.artifacts needs a download URL for " + ", ".join(LAB_ARTIFACTS)
+        # capture.pcap + manifest.json are required; eve.json and nginx_access.json are optional (a
+        # browser-uploaded capture may have neither). Any artifact that IS given must be a real URL.
+        if not isinstance(arts, dict) or not all(str(arts.get(n, "")).startswith(("https://", "http://")) for n in LAB_REQUIRED):
+            return "source.artifacts needs a download URL for " + ", ".join(LAB_REQUIRED)
+        if any(n in arts and not str(arts.get(n, "")).startswith(("https://", "http://")) for n in LAB_OPTIONAL):
+            return "source.artifacts URLs must be http(s) for " + ", ".join(LAB_OPTIONAL)
     elif not str(src.get("url", "")).startswith(("https://", "http://")):
         return "source must be {kind: file|url, url}"
     if not isinstance(job["outputs"], dict) or not all(isinstance(job["outputs"].get(n), str) for n in FILES):

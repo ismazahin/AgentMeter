@@ -597,6 +597,84 @@ async function tellOwner(env: Env, ownerId: string, text: string): Promise<void>
   } catch { /* never fails the report */ }
 }
 
+// ---------- a capture bundle uploaded in the browser (source_kind 'lab') ----------
+// The user runs attacks off-site against a monitored victim and uploads the capture here, instead of
+// the owner's laptop lab producing it. The four live-lab artifacts go straight to the lab-prepare
+// path: capture.pcap + manifest.json are required (the manifest carries the ground-truth windows,
+// never a detector); eve.json and nginx_access.json are optional (the Suricata gate/baseline and the
+// web request details). They are stored under this job's own input prefix and labelled on the GPU
+// exactly as a lab capture (ingest/lab.py), so every step after preparation is the one users know.
+export const CAPTURE_REQUIRED = ["capture.pcap", "manifest.json"] as const;
+export const CAPTURE_OPTIONAL = ["eve.json", "nginx_access.json"] as const;
+const CAPTURE_ARTIFACTS: readonly string[] = [...CAPTURE_REQUIRED, ...CAPTURE_OPTIONAL];
+const captureKey = (id: string, name: string) => `prep/${id}/input/${name}`;
+
+/** POST /api/prep/capture — a capture bundle uploaded in the browser. Declares each artifact and its
+ *  size; returns single-use upload URLs. The browser PUTs each file, then calls /start. */
+export async function createCaptureJob(req: Request, env: Env): Promise<Response> {
+  const a = await requireUser(req, env);
+  await requireCloud(env);
+  publicBase(env);                                    // the service needs somewhere to report to
+  const b = await readJson<Record<string, any>>(req);
+  const maxFlows = Number(b.max_flows);
+  if (!Number.isInteger(maxFlows) || maxFlows < 1 || maxFlows > 500) fail(400, "bad_request", "max_flows: 1 to 500");
+  const art = (b.artifacts && typeof b.artifacts === "object") ? b.artifacts as Record<string, unknown> : {};
+  for (const n of CAPTURE_REQUIRED) {
+    const s = Number(art[n]);
+    if (!Number.isInteger(s) || s < 1) fail(400, "bad_request", `artifacts.${n}: its size in bytes (required)`);
+  }
+  const names = CAPTURE_ARTIFACTS.filter((n) => Number.isInteger(Number(art[n])) && Number(art[n]) >= 1);
+  const maxBytes = await maxUploadBytes(env);
+  let total = 0;
+  for (const n of names) {
+    const s = Number(art[n]);
+    if (s > maxBytes) fail(413, "too_large", `${n} is larger than ${Math.round(maxBytes / 2 ** 20)} MB. Prepare a smaller capture, or sample the PCAP first.`);
+    total += s;
+  }
+  await housekeeping(env);
+  const active = await env.DB.prepare(`SELECT COUNT(*) AS n FROM prep_jobs WHERE owner_id=? AND status IN ${UNFINISHED}`)
+    .bind(a.user.id).first<{ n: number }>();
+  if ((active?.n || 0) >= MAX_ACTIVE) fail(429, "too_many_preparations", `You have ${MAX_ACTIVE} uploads waiting or being prepared. Wait for one to finish, or cancel one.`);
+  const held = await env.DB.prepare(`SELECT COALESCE(SUM(size_bytes),0) AS n FROM prep_jobs WHERE source_kind IN ('file','lab') AND size_bytes IS NOT NULL AND status IN ${UNFINISHED}`)
+    .first<{ n: number }>();
+  if ((held?.n || 0) + total > intVar(env.PREP_STORAGE_MAX_MB, 800) * 1024 * 1024)
+    fail(507, "storage_full", "Too many uploads are waiting. Try again later.");
+  const id = randomHex(16), t = nowIso();
+  const labKeys = Object.fromEntries(names.map((n) => [n, captureKey(id, n)]));
+  const options = {
+    source: "capture", lab_keys: labKeys, scenario_set: [] as string[],
+    max_flows: Math.max(1, Math.min(500, Math.floor(maxFlows))), other_attack: false, limits: cleanLimits(b.limits),
+  };
+  await env.DB.prepare(
+    `INSERT INTO prep_jobs (id, owner_id, status, source_kind, filename, url, size_bytes, options_json, phase, log_json, created_at, updated_at)
+     VALUES (?,?,'uploading','lab','capture bundle',NULL,?,?,'uploading','[]',?,?)`,
+  ).bind(id, a.user.id, total, JSON.stringify(options), t, t).run();
+  const uploads: Record<string, string> = {};
+  for (const n of names) {
+    const u = await env.STORE.signedUploadUrl(labKeys[n]);
+    if (!u) fail(409, "cloud_prep_unavailable", "this storage cannot hand out upload URLs");
+    uploads[n] = u!;
+  }
+  return json({ job_id: id, status: "uploading", uploads, max_bytes: maxBytes }, 201);
+}
+
+/** POST /api/prep/capture/:id/start — the artifacts are in Storage: onto the waiting list. */
+export async function startCaptureJob(req: Request, env: Env, id: string): Promise<Response> {
+  const r = await mine(req, env, id);
+  if (r.source_kind !== "lab" || r.status !== "uploading") fail(409, "not_uploading", `this upload is ${r.status}`);
+  let labKeys: Record<string, string> = {};
+  try { labKeys = JSON.parse(r.options_json || "{}").lab_keys || {}; } catch { /* none */ }
+  for (const n of CAPTURE_REQUIRED) {
+    if (!labKeys[n]) fail(409, "not_uploaded", `${n} was not part of this upload`);
+    if ((await env.STORE.size(labKeys[n])) === null) fail(409, "not_uploaded", `${n} is not uploaded yet`);
+  }
+  for (const [n, k] of Object.entries(labKeys)) {     // an optional artifact that was declared but never arrived
+    if ((await env.STORE.size(k)) === null) fail(409, "not_uploaded", `${n} is not uploaded yet`);
+  }
+  await enqueue(env, id);
+  return json({ job_id: id, status: "waiting" });
+}
+
 /** When a live-lab run finishes (lab.ts), its four artifacts are in Storage under lab/<id>/. This
  *  creates the preparation job for them (source_kind 'lab'), onto the same waiting list as every
  *  other upload, and returns its id so the lab job can link to it. Phase 4 prepares it on the GPU. */

@@ -1964,6 +1964,38 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
           <div id="lab-form-error" class="notice error" role="alert" hidden></div>
         </form>
       </div>
+      <div class="card" id="wiz-capture-card">
+        <h2>Or upload a capture bundle</h2>
+        <p class="small muted">Captured the traffic on your own setup? Upload the files. The flows are labelled from the manifest's ground truth (never a detector) and prepared on the GPU, then you pick the models.</p>
+        <form id="cap-form" novalidate>
+          <div class="field">
+            <label for="cap-pcap">Capture <span class="small muted">capture.pcap, required</span></label>
+            <input type="file" id="cap-pcap" accept=".pcap,.pcapng" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="cap-manifest">Ground truth <span class="small muted">manifest.json, required</span></label>
+            <input type="file" id="cap-manifest" accept=".json,application/json" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="cap-eve">Suricata events <span class="small muted">eve.json, optional, the IDS gate and baseline</span></label>
+            <input type="file" id="cap-eve" accept=".json,application/json" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="cap-nginx">Web log <span class="small muted">nginx_access.json, optional, web request details</span></label>
+            <input type="file" id="cap-nginx" accept=".json,application/json" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="cap-max-flows">Most alerts to prepare</label>
+            <input type="number" id="cap-max-flows" min="1" max="500" value="200" autocomplete="off" aria-describedby="cap-max-flows-hint">
+            <p class="small muted" id="cap-max-flows-hint" style="margin:4px 0 0">The hybrid IDS gate selects candidate flows and keeps up to this many. You pick how many to triage, and the models, on the next step.</p>
+          </div>
+          <div class="row">
+            <button type="submit" class="btn primary" id="cap-submit">Upload capture bundle</button>
+            <span id="cap-busy" class="muted" hidden role="status"></span>
+          </div>
+          <div id="cap-error" class="notice error" role="alert" hidden></div>
+        </form>
+      </div>
       <div class="card" id="lab-active" hidden>
         <div class="row" style="margin-top:0;justify-content:space-between">
           <h2>This lab run</h2><span id="lab-run-chip" class="status Running">Waiting</span>

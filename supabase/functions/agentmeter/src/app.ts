@@ -7,7 +7,7 @@ import { getBackend, heartbeat, register } from "./backend.ts";
 import { authorize } from "./runs.ts";
 import { backendGetFile, backendGetResults, backendListSessions, backendSetIdentity, compareCandidatesRoute, compareMergedRoute, compareRoute, constraintsRoute, deleteSession, getFile, getResults, getSession, jobCreated, jobStatus, commitUpload, leaderboardRoute, listSessions, patchSession, putFile, putResults, putSummary, uploadUrl } from "./sessions.ts";
 import { telegramLinkCheck, telegramLinkStart, telegramTest } from "./notify.ts";
-import { cancelPrepJob, createPrepJob, getPrepFile, getPrepJob, listAnalyses, listMyPrep, prepClaim, prepEvents, prepPending, prepRegister, startPrepJob } from "./prep.ts";
+import { cancelPrepJob, createCaptureJob, createPrepJob, getPrepFile, getPrepJob, listAnalyses, listMyPrep, prepClaim, prepEvents, prepPending, prepRegister, startCaptureJob, startPrepJob } from "./prep.ts";
 import { getLimits, getSettings, putLimits, putSettings } from "./settings.ts";
 import { backendModelState, backendModelVerified, getAdminModels, putAdminModels } from "./models.ts";
 import { type Env, corsHeaders, fail, json } from "./util.ts";
@@ -55,6 +55,9 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/runs\/authorize$/, authorize],
   // data preparation on the GPU machine, with a waiting list (prep.ts; cloudprep/)
   ["POST", /^\/api\/prep\/jobs$/, createPrepJob],
+  // a capture bundle uploaded in the browser (capture.pcap + manifest.json [+ eve.json, nginx_access.json])
+  ["POST", /^\/api\/prep\/capture$/, createCaptureJob],
+  ["POST", /^\/api\/prep\/capture\/([0-9a-f]{32})\/start$/, startCaptureJob],
   ["GET", /^\/api\/prep\/mine$/, listMyPrep],
   ["POST", /^\/api\/prep\/register$/, prepRegister],          // signed by the preparation service
   ["POST", /^\/api\/prep\/heartbeat$/, prepRegister],

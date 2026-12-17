@@ -154,6 +154,59 @@ $("lab-form").addEventListener("submit", function (ev) {
     watchLabRun(r.data.job_id);
   });
 });
+// ---------- UPLOAD A CAPTURE BUNDLE (New Benchmark step 1) ----------
+// The user captured the traffic on their own setup (a monitored victim) and uploads the four lab
+// artifacts here instead of starting a lab run. capture.pcap + manifest.json are required; eve.json
+// and nginx_access.json are optional. They go to the lab-prepare path (source_kind 'lab'): labelled
+// from the manifest's ground truth on the GPU, then the standard "Your data" review and models step.
+var CAP_FIELDS = [["capture.pcap", "cap-pcap"], ["manifest.json", "cap-manifest"],
+  ["eve.json", "cap-eve"], ["nginx_access.json", "cap-nginx"]];
+var CAP_CTYPE = { "capture.pcap": "application/octet-stream", "manifest.json": "application/json",
+  "eve.json": "application/x-ndjson", "nginx_access.json": "application/x-ndjson" };
+function capFiles() {
+  var out = [];
+  CAP_FIELDS.forEach(function (f) { var el = $(f[1]), file = el && el.files[0]; if (file) out.push({ name: f[0], file: file }); });
+  return out;
+}
+$("cap-form").addEventListener("submit", function (ev) {
+  ev.preventDefault();
+  var err = $("cap-error"), busy = $("cap-busy"), btn = $("cap-submit");
+  err.hidden = true;
+  if (!anCloud()) { showError(err, { error: AN_OFF, code: "cloud_prep_unavailable" }); return; }
+  if (!$("cap-pcap").files[0] || !$("cap-manifest").files[0]) {
+    showError(err, { error: "Choose both the capture (capture.pcap) and the ground truth (manifest.json). The Suricata and web-log files are optional." });
+    return;
+  }
+  var files = capFiles(), artifacts = {};
+  files.forEach(function (f) { artifacts[f.name] = f.file.size; });
+  var body = { max_flows: Math.max(1, Math.min(500, parseInt($("cap-max-flows").value || "200", 10) || 200)),
+               artifacts: artifacts, limits: (CONFIG && CONFIG.limits) || {} };
+  var fail = function (d) { btn.disabled = false; busy.hidden = true; showError(err, d); };
+  btn.disabled = true; busy.hidden = false; busy.textContent = "Saving your upload…";
+  cpFetch("/api/prep/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+    if (!r.ok) { fail(r.data); return; }
+    var id = r.data.job_id, uploads = r.data.uploads || {};
+    // each file in turn; a failed PUT is retried (3 tries) before the whole upload gives up
+    var put = function (f, tries) {
+      busy.textContent = "Uploading " + f.name + "…" + (tries ? " (trying again)" : "");
+      return fetch(uploads[f.name], { method: "PUT", body: f.file, headers: { "content-type": CAP_CTYPE[f.name] || "application/octet-stream" } }).then(function (u) {
+        if (!u.ok) throw new Error("storage answered HTTP " + u.status);
+      }).catch(function (e) {
+        if (tries >= 2) throw e;
+        return new Promise(function (res) { setTimeout(res, 2000 * (tries + 1)); }).then(function () { return put(f, tries + 1); });
+      });
+    };
+    files.reduce(function (chain, f) { return chain.then(function () { return put(f, 0); }); }, Promise.resolve()).then(function () {
+      busy.textContent = "Preparing…";
+      return cpFetch("/api/prep/capture/" + enc(id) + "/start", { method: "POST" });
+    }).then(function (st) {
+      if (!st.ok) { fail(st.data); return; }
+      btn.disabled = false; busy.hidden = true;
+      location.hash = "#/new/prep/" + enc(id);
+    }, function (e) { fail({ error: "The upload failed (" + e.message + "). Try again.", code: "upload_failed" }); });
+  });
+});
+
 // the caller's recent lab runs: resume watching one that is still going, and list the rest
 function labMine(token) {
   api("/api/lab/mine").then(function (r) {

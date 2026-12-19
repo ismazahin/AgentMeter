@@ -390,18 +390,64 @@ describe("data preparation on the GPU machine", () => {
     }
   });
 
-  it("a live-lab job hands the service the four artifacts and takes the extra lab files on done", async () => {
-    const { createLabPrepJob } = await import("../../supabase/functions/agentmeter/src/prep.ts");
+  // ---- a capture uploaded in the browser (capture.pcap + manifest.json [+ eve.json]) ----
+  const CAP_BYTES: Record<string, Uint8Array> = {
+    "capture.pcap": new Uint8Array([0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0]),
+    "manifest.json": new TextEncoder().encode('{"hosts":{"attacker":"10.0.0.1"},"windows":[]}'),
+    "eve.json": new TextEncoder().encode('{"event_type":"alert"}\n'),
+  };
+  const sizes = (names: string[]) => Object.fromEntries(names.map((n) => [n, CAP_BYTES[n].length]));
+  const putAll = async (uploads: Record<string, string>) => {
+    for (const [n, url] of Object.entries(uploads))
+      expect(await store().acceptUpload(url.split("/upload/")[1], CAP_BYTES[n], "application/octet-stream")).toBe(true);
+  };
+
+  it("a capture upload needs the service, both required files, and sizes within the cap", async () => {
+    const u = await user();
+    const body = { artifacts: sizes(["capture.pcap", "manifest.json"]), max_flows: 20, limits: LIMITS };
+    expect((await api("/api/prep/capture", { token: u.token, body })).data.code).toBe("cloud_prep_unavailable");
+    expect((await api("/api/prep/capture", { body })).status).toBe(401);
+    await online();
+    let r = await api("/api/prep/capture", { token: u.token, body: { ...body, artifacts: sizes(["capture.pcap"]) } });
+    expect(r.status).toBe(400);
+    expect(r.data.error).toMatch(/manifest\.json/);
+    expect((await api("/api/prep/capture", { token: u.token, body: { ...body, max_flows: 0 } })).status).toBe(400);
+    E.CLOUD_PREP_MAX_MB = "1";
+    r = await api("/api/prep/capture", { token: u.token, body: { ...body, artifacts: { ...body.artifacts, "capture.pcap": 2 * 2 ** 20 } } });
+    expect(r.status).toBe(413);
+    expect(r.data.error).toMatch(/capture\.pcap/);
+  });
+
+  it("a capture upload takes eve.json as optional, ignores a web-server log, and waits for every file", async () => {
     const u = await user();
     await online();
-    const labKeys = { "capture.pcap": "lab/lab_x/capture.pcap", "manifest.json": "lab/lab_x/manifest.json",
-                      "nginx_access.json": "lab/lab_x/nginx_access.json", "eve.json": "lab/lab_x/eve.json" };
-    const id = await createLabPrepJob(E, u.id, { labRunId: "lab_x", labKeys, scenarioSet: ["benign", "web_attack"], maxFlows: 20 });
+    const r = await api("/api/prep/capture", { token: u.token, body: {
+      artifacts: { ...sizes(["capture.pcap", "manifest.json", "eve.json"]), "nginx_access.json": 50 }, max_flows: 20, limits: LIMITS } });
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(Object.keys(r.data.uploads).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json"]);
+    const id = r.data.job_id as string;
+    const start = () => api(`/api/prep/capture/${id}/start`, { method: "POST", token: u.token });
+    let s = await start();
+    expect(s.status).toBe(409);
+    expect(s.data.code).toBe("not_uploaded");
+    const { "eve.json": eve, ...required } = r.data.uploads;
+    await putAll(required);
+    s = await start();
+    expect(s.status).toBe(409);                                         // eve.json was declared and never arrived
+    expect(s.data.error).toMatch(/eve\.json/);
+    await putAll({ "eve.json": eve });
+    const other = await user();
+    expect((await api(`/api/prep/capture/${id}/start`, { method: "POST", token: other.token })).status).toBe(404);
+    s = await start();
+    expect(s.status, JSON.stringify(s.data)).toBe(200);
+    expect(s.data.status).toBe("waiting");
+    expect((await start()).data.code).toBe("not_uploading");            // only once
+
+    // the service gets a download URL for each stored artifact, and the extra lab output files
     const job = await claim();
     expect(job.job_id).toBe(id);
     expect(job.source.kind).toBe("lab");
-    expect(Object.keys(job.source.artifacts).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json", "nginx_access.json"]);
-    // the extra lab files get their own single-use upload URLs, beside the three canonical ones
+    expect(Object.keys(job.source.artifacts).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json"]);
     expect(Object.keys(job.outputs).sort()).toEqual(
       ["features.csv", "http_details.csv", "lab_manifest.json", "labels.csv", "manifest.json", "suricata_alerts.csv"]);
     const files = ["manifest.json", "features.csv", "labels.csv", "http_details.csv", "suricata_alerts.csv", "lab_manifest.json"];
@@ -409,5 +455,16 @@ describe("data preparation on the GPU machine", () => {
       expect(await store().acceptUpload(job.outputs[n].split("/upload/")[1], new TextEncoder().encode(`${n} bytes`), "text/plain")).toBe(true);
     expect((await report(id, { done: { set_name: "pcap_runs/labset_x", files } })).status).toBe(200);
     expect((await api(`/api/prep/jobs/${id}/files/http_details.csv`, { token: u.token })).text).toBe("http_details.csv bytes");
+  });
+
+  it("a capture without eve.json hands the service the two required files only", async () => {
+    const u = await user();
+    await online();
+    const r = await api("/api/prep/capture", { token: u.token, body: { artifacts: sizes(["capture.pcap", "manifest.json"]), max_flows: 20, limits: LIMITS } });
+    expect(r.status).toBe(201);
+    await putAll(r.data.uploads);
+    expect((await api(`/api/prep/capture/${r.data.job_id}/start`, { method: "POST", token: u.token })).status).toBe(200);
+    const job = await claim();
+    expect(Object.keys(job.source.artifacts).sort()).toEqual(["capture.pcap", "manifest.json"]);
   });
 });

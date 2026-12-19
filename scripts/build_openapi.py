@@ -110,6 +110,15 @@ op(CP, "get", "/api/prep/mine", "Data preparation", "Your uploads not yet benchm
 op(CP, "get", "/api/prep/jobs/{id}", "Data preparation", "An upload's state, progress and why it waits", USER, [PREP_ID],
    desc="status: uploading | waiting | running | done | failed | cancelled | expired. waiting: {reason: gpu_off | benchmark | queue | next, holder?, ahead}.")
 op(CP, "post", "/api/prep/jobs/{id}/start", "Data preparation", "The file is uploaded: join the waiting list", USER, [PREP_ID])
+op(CP, "post", "/api/prep/capture", "Data preparation", "A new capture upload: capture.pcap + manifest.json, optional eve.json (returns an upload URL per file)", USER,
+   body={"artifacts": "object {capture.pcap: size_bytes, manifest.json: size_bytes, eve.json?: size_bytes}",
+         "max_flows": "integer (1 to 500)", "limits": "object"}, ok="201",
+   errors=["400 bad_request", "409 cloud_prep_unavailable", "413 too_large", "429 too_many_preparations", "507 storage_full"],
+   desc="A capture of staged attacks the user ran by hand (docs/LAB_MANUAL.md). The manifest is the ground truth "
+        "(from scripts/make_manifest.py); flows are labelled from it on the GPU, never from a detector. "
+        "Returns {job_id, status: uploading, uploads: {name: url}, max_bytes}; PUT each file, then call /start.")
+op(CP, "post", "/api/prep/capture/{id}/start", "Data preparation", "The capture's files are uploaded: join the waiting list", USER, [PREP_ID],
+   errors=["409 not_uploading", "409 not_uploaded"])
 op(CP, "post", "/api/prep/jobs/{id}/cancel", "Data preparation", "Cancel an upload that has not started preparing (its owner)", USER, [PREP_ID], errors=["409 not_waiting"])
 op(CP, "get", "/api/prep/jobs/{id}/files/{name}", "Data preparation", "A prepared file", USER, [PREP_ID, FILE], errors=["403 owner_only"],
    desc="manifest.json, features.csv, labels.csv; a traffic analysis adds ids_scores.csv, ids_pool.json and ids_flows_identity.csv (source/destination addresses: the job's owner only, not admins).")

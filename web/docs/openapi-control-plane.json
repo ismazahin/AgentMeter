@@ -2208,6 +2208,159 @@
     }
    }
   },
+  "/api/prep/capture": {
+   "post": {
+    "operationId": "post__api_prep_capture",
+    "tags": [
+     "Data preparation"
+    ],
+    "summary": "A new capture upload: capture.pcap + manifest.json, optional eve.json (returns an upload URL per file)",
+    "security": [
+     {
+      "userToken": []
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not logged in / bad or missing token or signature",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "bad_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "cloud_prep_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "too_large",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "too_many_preparations",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "507": {
+      "description": "storage_full",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "description": "A capture of staged attacks the user ran by hand (docs/LAB_MANUAL.md). The manifest is the ground truth (from scripts/make_manifest.py); flows are labelled from it on the GPU, never from a detector. Returns {job_id, status: uploading, uploads: {name: url}, max_bytes}; PUT each file, then call /start.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artifacts": {
+          "type": "object",
+          "description": "object {capture.pcap: size_bytes, manifest.json: size_bytes, eve.json?: size_bytes}"
+         },
+         "max_flows": {
+          "type": "integer",
+          "description": "integer (1 to 500)"
+         },
+         "limits": {
+          "type": "object"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/prep/capture/{id}/start": {
+   "post": {
+    "operationId": "post__api_prep_capture_id_start",
+    "tags": [
+     "Data preparation"
+    ],
+    "summary": "The capture's files are uploaded: join the waiting list",
+    "security": [
+     {
+      "userToken": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not logged in / bad or missing token or signature",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "not_uploading · not_uploaded",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Cloud preparation job id (32 hex)",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
   "/api/prep/claim": {
    "post": {
     "operationId": "post__api_prep_claim",

@@ -35,8 +35,8 @@ import { sendTelegram, siteUrl, tgEsc, tgMessage } from "./notify.ts";
 
 export const PREP_FILES = ["manifest.json", "features.csv", "labels.csv"] as const;
 export const PREP_IDS_FILES = ["ids_scores.csv", "ids_pool.json", "ids_flows_identity.csv"] as const;
-// A live-lab prepared set (source_kind 'lab') carries three more files: the per-flow Nginx and
-// Suricata joins (the agents' prompt, Phase 6) and a held-out copy of the ground truth (lab.ts).
+// A labelled capture (source_kind 'lab') carries three more files: the per-flow Nginx and
+// Suricata joins (the agents' prompt, Phase 6) and a held-out copy of the ground truth (the manifest).
 export const PREP_LAB_FILES = ["http_details.csv", "suricata_alerts.csv", "lab_manifest.json"] as const;
 const OWNER_ONLY = "ids_flows_identity.csv";      // source/destination addresses: never another user, not admins
 const ALL_FILES: readonly string[] = [...PREP_FILES, ...PREP_IDS_FILES];
@@ -81,7 +81,7 @@ const inputKeys = (r: Pick<Row, "id" | "filename" | "options_json">): string[] =
 const outKey = (id: string, name: string) => `prep/${id}/out/${name}`;
 
 /** The stored input of a job, to delete when it fails or expires: an uploaded file's part(s), or a
- *  live-lab capture's four artifacts (lab.ts owns them; their keys live in options_json.lab_keys). */
+ *  labelled capture's artifacts (their keys live in options_json.lab_keys). */
 function sourceKeys(r: Pick<Row, "id" | "filename" | "options_json" | "source_kind">): string[] {
   if (r.source_kind === "file" && r.filename) return inputKeys(r);
   if (r.source_kind === "lab") {
@@ -328,8 +328,8 @@ async function jobBody(env: Env, r: Row): Promise<Record<string, unknown>> {
     }
     source = { kind: "file", url: urls[0], ...(urls.length > 1 ? { urls } : {}) };
   } else if (r.source_kind === "lab") {
-    // A live-lab capture (lab.ts). Its four artifacts live in Storage; hand the service a
-    // single-use download URL for each, keyed by name. Phase 4's cloudprep reads them.
+    // A labelled capture uploaded in the browser (createCaptureJob). Its artifacts live in Storage;
+    // hand the service a single-use download URL for each one present, keyed by name.
     const artifacts: Record<string, string> = {};
     for (const [n, k] of Object.entries((opts.lab_keys || {}) as Record<string, string>)) {
       const u = await env.STORE.signedDownloadUrl(k, URL_GET_S);
@@ -597,15 +597,15 @@ async function tellOwner(env: Env, ownerId: string, text: string): Promise<void>
   } catch { /* never fails the report */ }
 }
 
-// ---------- a capture bundle uploaded in the browser (source_kind 'lab') ----------
-// The user runs attacks off-site against a monitored victim and uploads the capture here, instead of
-// the owner's laptop lab producing it. The four live-lab artifacts go straight to the lab-prepare
-// path: capture.pcap + manifest.json are required (the manifest carries the ground-truth windows,
-// never a detector); eve.json and nginx_access.json are optional (the Suricata gate/baseline and the
-// web request details). They are stored under this job's own input prefix and labelled on the GPU
-// exactly as a lab capture (ingest/lab.py), so every step after preparation is the one users know.
+// ---------- a capture uploaded in the browser (source_kind 'lab') ----------
+// The user runs staged attacks by hand against a monitored victim (docs/LAB_MANUAL.md) and uploads
+// the capture here. capture.pcap + manifest.json are required (the manifest carries the ground-truth
+// windows, made from the user's attack log by scripts/make_manifest.py, never from a detector);
+// eve.json (Suricata: the gate and a baseline) is optional. They are stored under this job's own
+// input prefix and labelled on the GPU by the lab-prepare path (ingest/lab.py), so every step after
+// preparation is the one users know.
 export const CAPTURE_REQUIRED = ["capture.pcap", "manifest.json"] as const;
-export const CAPTURE_OPTIONAL = ["eve.json", "nginx_access.json"] as const;
+export const CAPTURE_OPTIONAL = ["eve.json"] as const;
 const CAPTURE_ARTIFACTS: readonly string[] = [...CAPTURE_REQUIRED, ...CAPTURE_OPTIONAL];
 const captureKey = (id: string, name: string) => `prep/${id}/input/${name}`;
 
@@ -673,25 +673,4 @@ export async function startCaptureJob(req: Request, env: Env, id: string): Promi
   }
   await enqueue(env, id);
   return json({ job_id: id, status: "waiting" });
-}
-
-/** When a live-lab run finishes (lab.ts), its four artifacts are in Storage under lab/<id>/. This
- *  creates the preparation job for them (source_kind 'lab'), onto the same waiting list as every
- *  other upload, and returns its id so the lab job can link to it. Phase 4 prepares it on the GPU. */
-export async function createLabPrepJob(
-  env: Env,
-  ownerId: string,
-  args: { labRunId: string; labKeys: Record<string, string>; scenarioSet: string[]; maxFlows: number },
-): Promise<string> {
-  const id = randomHex(16), t = nowIso();
-  const options = {
-    source: "lab", lab_run_id: args.labRunId, lab_keys: args.labKeys, scenario_set: args.scenarioSet,
-    max_flows: Math.max(1, Math.min(500, Math.floor(args.maxFlows) || 20)), other_attack: false, limits: cleanLimits({}),
-  };
-  await env.DB.prepare(
-    `INSERT INTO prep_jobs (id, owner_id, status, source_kind, filename, url, size_bytes, options_json, phase, log_json, created_at, updated_at)
-     VALUES (?,?,'uploading','lab',NULL,NULL,NULL,?,'waiting','[]',?,?)`,
-  ).bind(id, ownerId, JSON.stringify(options), t, t).run();
-  await enqueue(env, id);        // -> waiting, queued_at set, service nudged
-  return id;
 }

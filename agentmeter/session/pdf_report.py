@@ -313,21 +313,25 @@ def build_report_pdf(res: dict[str, Any], *, job: Optional[dict] = None,
         kv.append(["Classes absent after sampling", ", ".join(lost) if lost else "none"])
     story.append(table(kv, [52 * mm, W - 52 * mm], head=False))
 
-    # --- live lab (Phase 7): provenance and the data set -----------------------------------------
+    # --- labelled captures (Phase 7): provenance and the data set --------------------------------
     prov = res.get("data_provenance")
     if prov:
         cap, ver, ids = prov.get("capture") or {}, prov.get("versions") or {}, prov.get("ids") or {}
-        story.append(P("Data provenance (live lab)", "h"))
+        from ..ingest.lab import class_with_technique
+        story.append(P("Data provenance (own capture)", "h"))
         pk = [
-            ["Lab run", prov.get("lab_run_id") or "-"],
-            ["Scenarios", ", ".join(prov.get("scenario_set") or []) or "benign only"],
+            ["Capture", prov.get("lab_run_id") or "-"],
+            ["Classes", ", ".join(class_with_technique(c) for c in (prov.get("scenario_set") or [])) or "benign only"],
             ["Captured", (f"{cap.get('start')} to {cap.get('end')}" if cap.get("start") else "-")],
             ["Packets", fmt_int(cap.get("packets")) + (f", {fmt_int(cap.get('dropped'))} dropped" if cap.get("dropped") else ", none dropped")],
-            ["Laptop CPU during capture", fmt_pct(cap.get("laptop_cpu_mean")) if cap.get("laptop_cpu_mean") is not None else "-"],
-            ["Suricata", (ver.get("suricata") or "-") + (f", ET Open {ver['et_open_rules']}" if ver.get("et_open_rules") else "")],
-            ["Nginx / Juice Shop", (ver.get("nginx") or "-") + " / " + (ver.get("juice_shop") or "-")],
-            ["IDS model", (ids.get("version") or "-") + (" (demo)" if ids.get("demo") else "")],
         ]
+        if cap.get("laptop_cpu_mean") is not None:               # the earlier laptop lab only
+            pk.append(["Laptop CPU during capture", fmt_pct(cap.get("laptop_cpu_mean"))])
+        if ver.get("suricata") or ver.get("et_open_rules"):
+            pk.append(["Suricata", (ver.get("suricata") or "-") + (f", ET Open {ver['et_open_rules']}" if ver.get("et_open_rules") else "")])
+        if ver.get("nginx") or ver.get("juice_shop"):
+            pk.append(["Nginx / Juice Shop", (ver.get("nginx") or "-") + " / " + (ver.get("juice_shop") or "-")])
+        pk.append(["IDS model", (ids.get("version") or "-") + (" (demo)" if ids.get("demo") else "")])
         story.append(table(pk, [52 * mm, W - 52 * mm], head=False))
     ds = res.get("lab_dataset")
     if ds:

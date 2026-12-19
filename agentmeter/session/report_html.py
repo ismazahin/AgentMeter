@@ -834,25 +834,30 @@ class Report:
         return self.part("Overview", "What was run, the headline numbers and how far to trust them.", None,
                          [inp, self.lab_provenance_card(), self.lab_dataset_card(), self.lab_detectors_card(), verdict, sel, find, trust])
 
-    # ---- live lab (Phase 7): where the data came from, and the data set ----
+    # ---- labelled captures (Phase 7): where the data came from, and the data set ----
     def lab_provenance_card(self) -> str:
         p = self.res.get("data_provenance")
         if not p:
             return ""
         cap, ver, ids = p.get("capture") or {}, p.get("versions") or {}, p.get("ids") or {}
-        kv = [["Lab run", e(p.get("lab_run_id") or "–")],
-              ["Scenarios", e(", ".join(p.get("scenario_set") or []) or "benign only")]]
+        from ..ingest.lab import class_with_technique
+        kv = [["Capture", e(p.get("lab_run_id") or "–")],
+              ["Classes", e(", ".join(class_with_technique(c) for c in (p.get("scenario_set") or [])) or "benign only")]]
         if p.get("purpose") and p["purpose"] != "benchmark":
             kv.append(["Purpose", e(p["purpose"])])
         kv += [["Captured", e(f"{ftime_iso(cap.get('start'))} to {ftime_iso(cap.get('end'))}" if cap.get("start") else "–")],
-               ["Packets", fint(cap.get("packets")) + (f", {fint(cap.get('dropped'))} dropped" if cap.get("dropped") else ", none dropped")],
-               ["Laptop CPU during capture", fpct(cap.get("laptop_cpu_mean"), 0) if cap.get("laptop_cpu_mean") is not None else "–"],
-               ["Suricata", e(ver.get("suricata") or "–") + (f", ET Open {e(ver['et_open_rules'])}" if ver.get("et_open_rules") else "")],
-               ["Nginx / Juice Shop", e((ver.get("nginx") or "–") + " / " + (ver.get("juice_shop") or "–"))],
-               ["IDS model", e(ids.get("version") or "–") + (" (demo)" if ids.get("demo") else "") +
+               ["Packets", fint(cap.get("packets")) + (f", {fint(cap.get('dropped'))} dropped" if cap.get("dropped") else ", none dropped")]]
+        # the earlier laptop lab recorded these; an uploaded capture usually does not
+        if cap.get("laptop_cpu_mean") is not None:
+            kv.append(["Laptop CPU during capture", fpct(cap.get("laptop_cpu_mean"), 0)])
+        if ver.get("suricata") or ver.get("et_open_rules"):
+            kv.append(["Suricata", e(ver.get("suricata") or "–") + (f", ET Open {e(ver['et_open_rules'])}" if ver.get("et_open_rules") else "")])
+        if ver.get("nginx") or ver.get("juice_shop"):
+            kv.append(["Nginx / Juice Shop", e((ver.get("nginx") or "–") + " / " + (ver.get("juice_shop") or "–"))])
+        kv += [["IDS model", e(ids.get("version") or "–") + (" (demo)" if ids.get("demo") else "") +
                 (f", threshold {fnum(ids['threshold'], 3)}" if ids.get("threshold") is not None else "")]]
         return self.card("Where did this data come from?", self.table(["", ""], kv, cls="kv"), answer="",
-                         note="The live lab on the owner's laptop captured this traffic; the models were measured later on the GPU.")
+                         note="This traffic was captured from staged attacks and each flow was labelled from the attack log, never from a detector. The models were measured later on the GPU.")
 
     def lab_dataset_card(self) -> str:
         d = self.res.get("lab_dataset")

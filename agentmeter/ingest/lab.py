@@ -67,6 +67,22 @@ def read_jsonl(path: str | Path) -> list[dict]:
 
 # The six lab classes (design D7 / section 5). Also the class scheme name used in input.json.
 LAB_CLASSES = ["Benign", "Port Scan", "Brute Force", "HTTP Flood", "Slow DoS", "Web Attack"]
+
+# MITRE ATT&CK technique per attack class (shown with the class on reports; the same map as
+# scripts/make_manifest.py, which stays standalone, and web/js/core.js ATTACK_TECHNIQUE).
+ATTACK_TECHNIQUE: dict[str, tuple[str, str]] = {
+    "Port Scan": ("T1046", "Network Service Discovery"),
+    "Brute Force": ("T1110.001", "Password Guessing"),
+    "HTTP Flood": ("T1499.002", "Service Exhaustion Flood"),
+    "Slow DoS": ("T1499.002", "Service Exhaustion Flood"),
+    "Web Attack": ("T1190", "Exploit Public-Facing Application"),
+}
+
+
+def class_with_technique(label: str) -> str:
+    """'Brute Force · T1110.001' for an attack class, the class alone otherwise."""
+    t = ATTACK_TECHNIQUE.get(label)
+    return f"{label} · {t[0]}" if t else str(label)
 LAB_CLASS_SCHEME = {"name": "lab-6", "classes": LAB_CLASSES}
 BENIGN = "Benign"
 

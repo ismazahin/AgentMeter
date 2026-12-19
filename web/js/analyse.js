@@ -287,7 +287,7 @@ function anContents() {
     '<li>Labels: <b>' + (cc.available ? "yes, so accuracy can be checked" : "no, so efficiency only") + '</b></li>' +
     (ps.content_sha256 ? '<li>Fingerprint: <span class="mono">' + esc(ps.content_sha256.slice(0, 16)) + '…</span></li>' : "") + '</ul></div>' +
     '<div>' + (keys.length ? '<h3 style="margin-top:0">Benchmark sample by class</h3><div class="hbars">' + keys.map(function (k) {
-      return '<div class="hbar"><span class="hb-l">' + esc(k) + '</span><span class="hb-t"><span class="hb-f" style="width:' + (100 * mix[k] / tot).toFixed(1) + '%"></span></span><span class="hb-v num">' + fmtNum(mix[k]) + '</span></div>';
+      return '<div class="hbar"><span class="hb-l">' + esc(AN.job && AN.job.source === "lab" ? classWithTechnique(k) : k) + '</span><span class="hb-t"><span class="hb-f" style="width:' + (100 * mix[k] / tot).toFixed(1) + '%"></span></span><span class="hb-v num">' + fmtNum(mix[k]) + '</span></div>';
     }).join("") + '</div>' : '<p class="muted small">No class labels (PCAP or unlabelled CSV).</p>') + '</div></div></div>';
 }
 // a live-lab set: its flows were gated by the hybrid IDS at prep time and its per-detector figures
@@ -319,7 +319,7 @@ function anFigures() {
     tile("Alerts that are attacks (precision)", fmtPct(t.precision), fmtNum(t.false_alarms) + " false alarms") +
     tile("False-positive rate", fmtPct(t.false_positive_rate), "benign flows flagged");
   var cls = t.labelled && t.per_class.length ? '<h3>Recall per attack class</h3><div class="table-wrap"><table id="an-classes"><thead><tr><th>Class</th><th class="num">Flows</th><th class="num">Caught</th></tr></thead><tbody>' +
-    t.per_class.map(function (c) { return '<tr><td>' + esc(c.cls) + '</td><td class="num">' + fmtNum(c.n) + '</td><td class="num">' + fmtPct(c.recall) + '</td></tr>'; }).join("") + '</tbody></table></div>'
+    t.per_class.map(function (c) { return '<tr><td>' + esc(AN.job && AN.job.source === "lab" ? classWithTechnique(c.cls) : c.cls) + '</td><td class="num">' + fmtNum(c.n) + '</td><td class="num">' + fmtPct(c.recall) + '</td></tr>'; }).join("") + '</tbody></table></div>'
     : (t.labelled ? "" : '<p class="small muted">This file has no labels (PCAP or unlabelled CSV). The alerts are shown, but what the IDS missed cannot be known.</p>');
   $("an-figures").innerHTML = '<div class="tiles">' + tiles + '</div>' + cls;
   anAlerts();

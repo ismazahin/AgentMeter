@@ -155,12 +155,12 @@ function gVariantChip(g) {
   var v = gVariant(g);
   return '<span class="chip ' + (gStandard(g) ? "lb-std" : "lb-var") + '">' + esc(LB_SIZE[v.precision] + ", " + v.agents + " agent" + (v.agents === 1 ? "" : "s")) + '</span>';
 }
-// a live-lab setup: captured by the lab, scored on the lab-v1 input and the lab-6 classes. Its
+// a labelled capture (own staged attacks), scored on the lab-v1 input and the lab-6 classes. Its
 // settings fingerprint carries the input format, so it never pools with a public-dataset run.
 function gIsLab(g) { return g.input_format === "lab-v1" || g.class_scheme === "lab-6"; }
 function gLabChip(g) {
   if (!gIsLab(g)) return "";
-  return '<span class="chip lb-lab" title="Captured by the live attack lab, scored on the lab-v1 input and the lab-6 classes. Never pooled with public-dataset runs.">Live lab · ' +
+  return '<span class="chip lb-lab" title="Own capture: staged attacks labelled from the attack log, scored on the lab-v1 input and the lab-6 classes. Never pooled with public-dataset runs.">Own capture · ' +
     esc(g.input_format || "lab-v1") + ' · ' + esc(g.class_scheme || "lab-6") + '</span>';
 }
 function ranked(g) { return (g.rows || []).filter(function (r) { return r.rank != null; }); }
@@ -458,7 +458,7 @@ function setupPanel(g) {
   }
   return '<h2 id="lb-panel-h">' + esc(gName(g)) + ' ' + gLabChip(g) + '</h2><p class="sub">' + esc((g.gpu || "GPU") + ", " + (g.input_type || "") + ", " + fmtNum(g.n_flows_per_session) + " flows per session, " +
       g.n_sessions + " session" + (g.n_sessions === 1 ? "" : "s")) + (showOwners() && people.length ? " by " + esc(people.map(meName).join(", ")) : "") + (g.demo ? ", demo runs" : "") + '.' + infoI(LB.data.rule || "") + '</p>' +
-    (gIsLab(g) ? '<p class="notice small" style="margin:0 0 10px">A live-lab setup: the traffic was captured by the attack lab and scored on the lab-v1 input and the lab-6 classes. It is ranked only against other lab runs on the same setup, never pooled with public-dataset runs.</p>' : "") +
+    (gIsLab(g) ? '<p class="notice small" style="margin:0 0 10px">An own-capture setup: the traffic comes from staged attacks, labelled from the attack log and scored on the lab-v1 input and the lab-6 classes. It is ranked only against other own-capture runs on the same setup, never pooled with public-dataset runs.</p>' : "") +
     '<div class="seg" role="group" aria-label="Rank by" id="lb-sort">' + LB_MEASURES.map(function (m) {
       return '<button type="button" data-sort="' + m[0] + '" aria-pressed="' + String(m[0] === LBF.sort) + '">' + esc(m[1]) + '</button>'; }).join("") + '</div>' + ne +
     '<div class="table-wrap"><table class="lb-table rk" id="lb-table-0"><thead><tr><th class="num">Rank</th><th>Model</th><th><span class="sr-only">Bar</span></th><th class="num">' + esc(col[1]) +

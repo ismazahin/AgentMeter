@@ -229,3 +229,15 @@ def test_round_trip_labels_flows():
     got = dict(zip(r.labels["flow_id"], r.labels["label"]))
     assert got == {"a": "Port Scan", "b": "Brute Force", "c": "HTTP Flood", "d": "Benign"}
     assert r.excluded == {lab.EXCL_STRAY_ATTACKER: 1}
+
+
+def test_the_attack_map_matches_the_app():
+    """make_manifest.py stays standalone, so its ATT&CK map is a copy: it must match the package's
+    and the web app's."""
+    import re as _re
+    from agentmeter.ingest import lab
+    assert {k: tuple(v) for k, v in mm.ATTACK_TECHNIQUE.items()} == lab.ATTACK_TECHNIQUE
+    assert lab.class_with_technique("Brute Force") == "Brute Force · T1110.001" and lab.class_with_technique("Benign") == "Benign"
+    core = (ROOT / "web" / "js" / "core.js").read_text(encoding="utf-8")
+    web = dict((c, (i, n)) for c, i, n in _re.findall(r'"([A-Za-z ]+)": \["(T[\d.]+)", "([^"]+)"\]', core))
+    assert web == lab.ATTACK_TECHNIQUE

@@ -178,7 +178,6 @@ npx supabase db push --remote                            # creates the tables an
 npx supabase secrets set ACCESS_TOKEN_SECRET=<value> RUN_TOKEN_SECRET=<value> BACKEND_SECRET=<value> PASSWORD_PEPPER=<value>
 npx supabase secrets set ALLOWED_ORIGINS=https://agentmeter.pages.dev    # the site's exact origin(s), comma-separated
 npx supabase secrets set TELEGRAM_BOT_TOKEN=<token>                      # optional: "notify me" in Settings
-npx supabase secrets set LAB_SECRET=<value>                             # the Live Lab: the SAME value goes to the lab agent on the laptop (Runbook C)
 # Rotating a secret later (e.g. one that was shared by mistake): docs/SECURITY.md
 # A staging copy to try changes first (second Supabase project + Pages preview branch): docs/STAGING.md
 
@@ -534,54 +533,40 @@ still points the app straight at a backend.
 - **`refusing to start in REAL mode`**: read the listed problems. Each says what to
   install or set.
 
-## Runbook C: running a Live Lab benchmark (each time you want lab data)
+## Runbook C: benchmarking your own capture (each time you want new data)
 
-On the live site the data for a new benchmark comes from the controlled attack lab on the owner's laptop, not from an upload. The laptop only produces data: it polls the control plane, runs the scenario, and uploads the capture. Nothing on the laptop is reachable from outside (no inbound port, no tunnel). The GPU prepares and benchmarks the data as in Runbook B. Full design and the lab commands: `lab/README.md` and `docs/superpowers/specs/2026-12-07-live-lab-design.md`.
+The data for a new benchmark is a capture of staged attacks you run by hand in your own lab: a Kali VM attacking a monitored victim VM on an isolated network. The full procedure (lab set-up, recording, the attack log, the commands per class) is in `docs/LAB_MANUAL.md`. The website never generates traffic; it only takes the files.
 
-### C0. One time
-- Set `LAB_SECRET` in the Supabase secrets (A2). It must be at least 16 characters. The lab agent on the laptop uses the **same** value.
-- Decide who may start lab runs. Admins always may. To let a non-admin start runs, open the site as an admin → **Admin › Lab access** and add them. Everyone can still view their own results.
+### C1. Record a session (in your lab)
+Follow `docs/LAB_MANUAL.md` section 2: start `tcpdump` and Suricata on the victim, run the benign traffic, run the attacks from Kali with the `run_attack` helper (it writes `attack_log.txt`), then copy `capture.pcap`, `eve.json` and `attack_log.txt` to your laptop.
 
-### C1. Start the lab and the agent (on the laptop)
-Docker Desktop must be running (WSL 2 engine, at least 4 GB of memory). From the repository root, in PowerShell:
+### C2. Make the manifest (on your laptop)
 ```powershell
-python lab/labctl.py up         # first run pulls images and the ET Open rules (a few minutes)
-python lab/labctl.py check      # every container up, network internal, no published port, sensors see the bridge
+python scripts/make_manifest.py attack_log.txt --pcap capture.pcap --tz +08:00 -o manifest.json
 ```
-Then start the lab agent in its own terminal. It polls the control plane every 15 seconds and runs one lab job at a time. Set the two variables first (the secret is the same value you set in C0; do not commit it):
-```powershell
-$env:LAB_SECRET="<the same value as the control plane>"
-$env:AGENTMETER_CONTROL_PLANE_URL="https://<project-ref>.supabase.co/functions/v1/agentmeter"
-python lab/agent.py
-```
-While the agent is polling, the site shows the lab as online. `python lab/agent.py --once` polls a single time (useful for a check), then exits.
+It checks the classes, converts the times to UTC, tags each attack with its MITRE ATT&CK technique, and warns about windows outside the capture or overlapping. Fix the log and run it again until there are no warnings you did not expect.
 
-### C2. Start a run from the website
-New Benchmark → **Lab run** → pick 0 to 3 attacks and the length (3 to 5 minutes) → **Start**. The job waits in the lab queue; the agent claims the oldest waiting one, runs it, and uploads four artifacts (`capture.pcap`, `nginx_access.json`, `eve.json`, `manifest.json`). The control plane then creates a preparation job automatically.
+### C3. Upload, prepare and benchmark
+A GPU backend must be running (Runbook B). New Benchmark → **Your capture** → choose `capture.pcap`, `manifest.json` and (recommended) `eve.json` → check **What your manifest says** → **Upload and prepare**. The preparation service extracts the flows, labels them from the manifest, runs the hybrid gate (Random Forest, plus Suricata when `eve.json` is given) and freezes a prepared set. Then pick the models and run the benchmark as for any upload. Preparation never runs while a benchmark runs (the GPU lock).
 
-### C3. Prepare and benchmark on the GPU
-A GPU backend must be running (Runbook B). The preparation service picks up the lab job, extracts the flows, labels them from the manifest, runs the hybrid gate (Random Forest or Suricata), and freezes a prepared set. Then pick the models and run the benchmark exactly as for an upload. Preparation never runs while a benchmark runs (the GPU lock), and the GPU machine never generates attack traffic.
-
-### C4. Stop and tidy up
-- **Emergency stop** of a running lab capture: press stop on the site, or from a second laptop terminal `python lab/labctl.py stop`. The agent stops every generator within one poll and reports the run stopped.
-- Stop the agent with Ctrl+C.
-- Take the lab down: `python lab/labctl.py down` (add `--wipe` to also delete `lab/out/`).
+### C4. Tidy up
+- Shut the lab VMs down. Keep the four files of each session together, so the run can be checked later.
 - Destroy the Vast instance when you are done benchmarking (Runbook B, step 7).
 
 ### C5. IDS training captures (only when retraining the gate)
-The Random Forest is trained on separate captures, never on the benchmark captures it is then measured against. To collect training data, capture runs with `python lab/labctl.py run --attacks ... --length ... --purpose training`, then train with `scripts/train_ids.py` against the lab classes (`configs/lab.yaml`). Benchmark and training captures are kept apart by the `purpose` field.
+The Random Forest is trained on separate captures, never on the benchmark captures it is then measured against. Record training sessions the same way and make their manifests with `--purpose training`, then train with `scripts/train_ids.py` against the lab classes (`configs/lab.yaml`). Benchmark and training captures are kept apart by the `purpose` field.
 
 ---
 
 ## Phase 9: end-to-end validation (owner-run)
 
-These checks confirm the lab path on real runs. They need the laptop lab, a rented GPU and real models, so the owner runs them. Record the results in the design doc build log.
+These checks confirm the capture path on real runs. They need your two-VM lab, a rented GPU and real models, so the owner runs them.
 
-1. **One real run, every stage.** Bring the lab up (C1), start a mixed run from the site (C2, for example port scan plus web attack, 4 minutes), let the GPU prepare and benchmark it on two models (C3). Confirm: the lab showed online, the capture uploaded, the prepared set was created, both models ran, and the session page shows the IDS figures, the per-detector card, the per-class results and the "Live lab" labelling.
-2. **Labels by hand.** For a sample of flows in the prepared set, check the label against the run manifest (the host and the time window it fell in). They must agree, because labels come from the manifest, never a detector.
-3. **Repeatability.** Capture the same scenario twice (`python lab/labctl.py compare <run_a> <run_b>`) and confirm comparable class counts and IDS figures, and that two benchmarks on the two prepared sets land on the same labelled setup and give results within the usual spread.
+1. **One real session, every stage.** Record a mixed session (C1, for example port scan, brute force and web attack with benign traffic, 15 minutes), make the manifest (C2), upload it and benchmark two models (C3). Confirm: the preview matched what you ran, the prepared set was created, both models ran, and the session page shows the IDS figures, the per-detector card, the per-class results with their ATT&CK techniques and the "Own capture" labelling.
+2. **Labels by hand.** For a sample of flows in the prepared set, check the label against the attack log (the machines and the time window it fell in). They must agree, because labels come from the manifest, never a detector.
+3. **Repeatability.** Record the same plan twice and confirm comparable class counts and IDS figures, and that two benchmarks on the two prepared sets land on the same labelled setup and give results within the usual spread.
 4. **IDS validation on unseen captures.** Confirm the gate's recall, precision and false-positive rate on benchmark captures the Random Forest was never trained on (training uses `--purpose training` captures only).
-5. **Separation.** Confirm a lab setup and any old public-data setup are never pooled: different setup identity (the `lab-v1` input format in the fingerprint), the "Live lab" chip shown, and the note in the setup panel.
+5. **Separation.** Confirm a labelled-capture setup and any old public-data setup are never pooled: different setup identity (the `lab-v1` input format in the fingerprint), the "Own capture" chip shown, and the note in the setup panel.
 
 ## Optional: the vLLM engine
 
@@ -632,4 +617,4 @@ runs on transformers, one request at a time. `VLLM_EXPLAINER=0` skips the instal
 - [ ] `/health` says `"provider":"real"` and the badge reads *Real GPU*.
 - [ ] `.env` and `backend.env` are **not** committed; the Supabase service-role key is never copied anywhere but your laptop (A6).
 - [ ] A Prepare without a run token returns **401** (`python -m pytest tests/test_control_plane.py tests/test_deploy_split.py`).
-- [ ] Live Lab: `LAB_SECRET` is set in the Supabase secrets and the lab agent uses the same value; the lab publishes no port and has no internet route (`python lab/labctl.py check`).
+- [ ] Your attack lab is on an isolated host-only network with no route to anything else (`docs/LAB_MANUAL.md`).

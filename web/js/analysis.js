@@ -37,12 +37,13 @@ function trSetName(s) {
   }
   return "set " + String(s.setup.prepared_set_sha256 || "").slice(0, 8);
 }
-// a live-lab setup: label it by input format and class scheme; it never pools with a public run
+// a labelled capture (own staged attacks, or the earlier laptop lab): label it by input format and
+// class scheme; it never pools with a public run
 function trIsLab(s) { var u = s.setup || {}; return u.input_format === "lab-v1" || u.class_scheme === "lab-6"; }
 function trLabChip(s) {
   if (!trIsLab(s)) return "";
   var u = s.setup || {};
-  return ' <span class="chip lb-lab" title="Live-lab setup (lab-v1 input, lab-6 classes). Never pooled with public-dataset runs.">Live lab · ' +
+  return ' <span class="chip lb-lab" title="Own capture: staged attacks labelled from the attack log (lab-v1 input, lab-6 classes). Never pooled with public-dataset runs.">Own capture · ' +
     esc(u.input_format || "lab-v1") + ' · ' + esc(u.class_scheme || "lab-6") + '</span>';
 }
 // the runs of one measure as dots against the band around their median (an SVG drawn to the card's width)
@@ -882,13 +883,13 @@ function wireDecision(res) {
 }
 
 // Downloads tab
-// ---- live lab (Phase 7): provenance and the data set, on the Data tab (lab sessions only) ----
+// ---- labelled captures (Phase 7): provenance and the data set, on the Data tab (lab-6 sessions only) ----
 function labIsoTime(v) { return v ? String(v).replace("T", " ").replace("Z", " UTC") : "—"; }
 function labDataCards(res) {
   var p = res.data_provenance, d = res.lab_dataset, html = "";
   if (p) {
     var cap = p.capture || {}, ver = p.versions || {}, ids = p.ids || {};
-    var rows = [["Lab run", p.lab_run_id || "—"], ["Scenarios", (p.scenario_set || []).join(", ") || "benign only"]];
+    var rows = [["Capture", p.lab_run_id || "—"], ["Classes", (p.scenario_set || []).map(classWithTechnique).join(", ") || "benign only"]];
     if (p.purpose && p.purpose !== "benchmark") rows.push(["Purpose", p.purpose]);
     rows.push(["Captured", cap.start ? labIsoTime(cap.start) + " to " + labIsoTime(cap.end) : "—"],
       ["Packets", cap.packets != null ? fmtNum(cap.packets) + (cap.dropped ? ", " + fmtNum(cap.dropped) + " dropped" : ", none dropped") : "—"]);

@@ -125,67 +125,55 @@ Recorded per agent and per flow (`agentmeter/pipeline/instrument.py`, `agentmete
 
 ---
 
-## 4. The Live Lab (the data source for new runs)
+## 4. Your own capture (the data source for new runs)
 
-The lab replaces public datasets as the data source for new benchmarks. It shows the whole chain in one system: generate attack traffic, capture it, label it from known ground truth, detect it (ML IDS plus Suricata), triage it with the LLM agents, measure the efficiency. AgentMeter is still an LLM resource-efficiency benchmark, not a threat detector. The measurement harness, sequential execution, instrumentation, SAW scoring, statistics, fairness rules and model catalogue are unchanged. The lab only changes where the data comes from and adds the labels and request context the agents triage.
+New benchmarks run on traffic the user captures from staged attacks they run by hand, not on public datasets. It shows the whole chain in one system: generate attack traffic, capture it, label it from known ground truth, detect it (ML IDS plus Suricata), triage it with the LLM agents, measure the efficiency. AgentMeter is still an LLM resource-efficiency benchmark, not a threat detector. The measurement harness, sequential execution, instrumentation, SAW scoring, statistics, fairness rules and model catalogue are unchanged. The capture only changes where the data comes from and adds the labels and context the agents triage.
 
-Design and build log: `docs/superpowers/specs/2026-12-07-live-lab-design.md`. Lab folder and commands: `lab/README.md`.
+Design: `docs/superpowers/specs/2026-12-20-manual-capture-upload-design.md`. Procedure: `docs/LAB_MANUAL.md`. (An earlier version ran a Docker lab on the owner's laptop from the website, `docs/superpowers/specs/2026-12-07-live-lab-design.md`; it was replaced by this manual flow.)
 
-### 4.1 What the lab is
+### 4.1 What the user produces
 
-A small private network in Docker on the owner's laptop (`lab/`). It decides what runs, from which host and when, so every flow's label is known without asking a detector.
+A small isolated lab of two or three VMs: a Kali attacker, a victim running the target services with `tcpdump` and Suricata, and optionally a benign-traffic machine. The user runs the attacks themselves and keeps an attack log (a `run_attack` helper writes one line per attack with its start and end time). Three files are uploaded:
 
-| Container | Role |
-|---|---|
-| `lab-nginx` | Reverse proxy in front of the shop. JSON access log with the client port. |
-| `lab-juice` | OWASP Juice Shop, the target web app. |
-| `lab-ssh` | OpenSSH server with one lab-only test account. |
-| `lab-benign` | Normal traffic: browsing, shop logins, occasional SSH logins. |
-| `lab-attacker` | nmap, hydra, sqlmap, slowloris and a rate-limited HTTP flood script. |
-| `lab-capture` | tcpdump on the lab bridge. |
-| `lab-suricata` | Suricata with ET Open rules on the lab bridge, writing `eve.json`. |
+| File | Made by | Role |
+|---|---|---|
+| `capture.pcap` | tcpdump on the victim | every packet; flows are extracted from it |
+| `manifest.json` | `scripts/make_manifest.py`, from the attack log | the ground truth: class, machines and time window of each attack (with its MITRE ATT&CK technique), and the benign window |
+| `eve.json` (optional) | Suricata on the victim | alerts: the second detector of the gate, and a baseline |
 
-Safety, all checked by `lab/labctl.py check` and `tests/test_lab_files.py`: the lab network is internal (no route to the internet), no container publishes a port, the sensors use host networking only to listen on the bridge, every generator refuses targets outside the lab subnet and has hard rate and time limits, and the SSH account and its password are dummy values that exist only inside the lab.
+### 4.2 The classes
 
-### 4.2 The lab classes
+Six classes (`configs/lab.yaml`, `agentmeter/ingest/lab.py`), each attack class with its MITRE ATT&CK technique: Benign, Port Scan (T1046), Brute Force (T1110.001), HTTP Flood (T1499.002), Slow DoS (T1499.002), Web Attack (T1190).
 
-Six classes (`configs/lab.yaml`, `agentmeter/ingest/lab.py`): Benign, Port Scan, Brute Force, HTTP Flood, Slow DoS, Web Attack. Each attack maps to a tool and a fixed, rate-limited scenario in `lab/scenarios.yaml`. Benign traffic runs for the whole capture; 0 to 3 attacks run one after another, each in its own time window, with the attacker idle between them.
-
-### 4.3 How a lab run flows end to end
+### 4.3 How a capture flows end to end
 
 ```
-AgentMeter website, New Benchmark › Lab run: pick the attacks and length → Start
-   │ HTTPS
+The user's lab: staged attacks from Kali, tcpdump + Suricata on the victim, the attack log
+   ▼  scripts/make_manifest.py: attack log → manifest.json (UTC, ATT&CK, checked against the capture)
+AgentMeter website, New Benchmark › Your capture: capture.pcap + manifest.json (+ eve.json)
+   the manifest is previewed and checked in the browser, then the files go to single-use Storage URLs
    ▼
-Control plane: lab_jobs table, one lab run at a time, lab shown online or offline
-   ▲ signed requests (HMAC), the laptop polls out every 15 s, nothing inbound
-   │
-Owner's laptop: the lab agent (lab/agent.py) beside the Docker lab
-   claims the oldest waiting run, runs the scenario, streams progress,
-   uploads four artifacts to single-use Storage URLs:
-     capture.pcap, nginx_access.json, eve.json, manifest.json (the ground truth)
-   ▼
-Control plane creates a preparation job automatically
+Control plane: a preparation job (source_kind 'lab') on the usual waiting list
    ▼
 GPU (Vast): data preparation (cloudprep/app.py)
-   flows (78 features) + labels from the manifest + Nginx request details
-   + Suricata alerts → hybrid IDS gate → selected flows → prepared set (frozen, hashed)
+   flows (78 features) + labels from the manifest + Suricata alerts
+   → hybrid IDS gate → selected flows → prepared set (frozen, hashed)
    ▼
-Owner picks the models → benchmark on the GPU (unchanged) → results, PDF, Telegram
+The user picks the models → benchmark on the GPU (unchanged) → results, PDF, Telegram
 ```
 
-The laptop only produces data. Every model measurement happens later, on the GPU, on a frozen prepared set, and preparation never overlaps a benchmark (the GPU lock). The lab agent reaches out and polls; nothing on the laptop is reachable from outside, and the GPU machine never generates attacks.
+Every model measurement happens on the GPU, on a frozen prepared set, and preparation never overlaps a benchmark (the GPU lock). The website and the GPU machine never generate attack traffic.
 
 ### 4.4 Labelling, the gate and what the agents see
 
-- **Labels** come from the run manifest (which host, which class, which time window), never from a detector. Flows that fall outside a clean window are excluded and counted.
+- **Labels** come from the manifest made from the user's attack log (which machines, which class, which time window), never from a detector. Flows that fall outside a clean window are excluded and counted.
 - **Hybrid IDS gate (two detectors):** a flow reaches the agents if the Random Forest on the flow features flags it **or** Suricata raised an alert for it. The prepared set records, per detector (Random Forest, Suricata, and the combined gate), recall, precision and false-positive rate against the manifest labels. These measure the detectors, not the models AgentMeter ranks.
 - **What the agents see (the lab-v1 input format):** flow statistics plus, for web flows, the Nginx request details (method, path, query length, status, bytes, request count) and the Suricata alert category and severity. They never see a host, IP, port, signature id or signature text, a scenario name or a label file. The report and the session Data tab show, per flow, exactly this.
-- **IDS training is kept separate:** the Random Forest is trained on captures taken with `--purpose training`, never on the benchmark captures it is then measured against.
+- **IDS training is kept separate:** the Random Forest is trained on captures whose manifest says `--purpose training`, never on the benchmark captures it is then measured against.
 
 ### 4.5 Separation from public-data runs
 
-Lab runs are never pooled or ranked with earlier public-data runs. The separation is structural: the settings fingerprint carries `input_format: "lab-v1"`, so a lab setup and a public setup never share a setup identity (section 5) and are never compared. On top of that, the leaderboard, compare and trends views label a lab setup with a "Live lab" chip and the class scheme (`lab-6`), and the setup panel notes that a live-lab setup is never pooled with public-dataset runs. Old public-data results are kept for now; the owner removes them later.
+Lab runs are never pooled or ranked with earlier public-data runs. The separation is structural: the settings fingerprint carries `input_format: "lab-v1"`, so a lab setup and a public setup never share a setup identity (section 5) and are never compared. On top of that, the leaderboard, compare and trends views label such a setup with an "Own capture" chip and the class scheme (`lab-6`), and the setup panel notes that it is never pooled with public-dataset runs. Old public-data results are kept for now; the owner removes them later.
 
 ---
 
@@ -392,7 +380,7 @@ Each combination is its own session (up to 12 per test) on the same flows, IDS t
 - **Repeatability and drift alerts, Leaderboard by labelled setup, Cost planner** (standard runs on the same data).
 - **Queue page, Queued status, Telegram notifications** (redesigned layout).
 - **Self-setting-up GPU machine** on Vast.ai with a stable tunnel address.
-- **Live Lab (phases 1 to 8):** the Docker attack lab on the laptop, the scenarios and ground-truth runner, the lab agent and the control-plane lab queue, GPU-side preparation of lab data, the lab classes and lab IDS trainer, the lab-v1 input format and its fingerprint, the website lab panel and queue, the data-provenance block and data-set view, the Telegram lab messages, the per-detector figures and request details in reports, and the "Live lab" labelling in the leaderboard and trends. See section 4. Phase 9 (end-to-end validation on real runs) is the owner's to carry out; its runbook is in `lab/README.md`.
+- **Own capture upload (replaces the Live Lab run):** staged attacks the user runs by hand in a two-VM lab (`docs/LAB_MANUAL.md`), `scripts/make_manifest.py` turning the attack log into the ground-truth manifest with MITRE ATT&CK tags, and New Benchmark › Your capture with an in-browser manifest preview and checks. The lab labelling, the hybrid gate, the lab-v1 input format, the data-provenance block, the per-detector figures and the separation from public-data runs are kept. See section 4.
 
 ### 9.2 Recently fixed and verified
 
@@ -410,9 +398,9 @@ Each combination is its own session (up to 12 per test) on the same flows, IDS t
 
 ### 9.4 Testing
 
-- Python: pytest suite (CPU only, mock provider), including the lab phases (`tests/test_lab_phase5` to `test_lab_phase8`, `test_lab_files`), all passing.
-- Control plane: vitest suite, 119 tests, all passing (the lab queue and lab labelling included).
-- Front end: end-to-end flow tests against a local mock server (`tests/e2e/`, the public flow and the lab flow), plus CSP header checks.
+- Python: pytest suite (CPU only, mock provider), including the lab phases (`tests/test_lab_phase5` to `test_lab_phase8`, `test_lab_ingest`) and `test_make_manifest`, all passing.
+- Control plane: vitest suite, all passing (the capture upload included).
+- Front end: end-to-end flow tests against a local mock server (`tests/e2e/`), plus CSP header checks.
 
 ---
 

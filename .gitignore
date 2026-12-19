@@ -66,3 +66,7 @@ data/cicids_raw/
 .cloudprep_secret
 cloudflared.exe
 /cloudflared
+
+# captures from the earlier laptop lab (kept locally, never committed)
+lab/out/
+lab/__pycache__/

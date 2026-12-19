@@ -1,14 +1,14 @@
-"""Live-lab labelling and joins (Phase 4): turn a lab capture's flows into a
-labelled, gated candidate set using the run's own ground truth.
+"""Labelling and joins for a labelled capture (Phase 4): turn a capture's flows into a
+labelled, gated candidate set using the capture's own ground truth.
 
 Everything here works on the extracted flow table (ingest/flows.py columns) plus
-the three JSON artifacts the lab agent uploads, so it is pure pandas + stdlib and
+the JSON artifacts uploaded with the capture, so it is pure pandas + stdlib and
 is tested without scapy, CICFlowMeter or Docker (tests/test_lab_ingest.py).
 
-The four artifacts (see lab/runner.py and the design doc section 4):
+The artifacts of a capture (made by hand, docs/LAB_MANUAL.md; manifest from scripts/make_manifest.py):
 
-    capture.pcap        every packet on the lab bridge (flows extracted upstream)
-    nginx_access.json   one JSON object per line: remote_addr, remote_port,
+    capture.pcap        every packet seen on the victim (flows extracted upstream)
+    nginx_access.json   (earlier laptop-lab captures only) one JSON object per line: remote_addr, remote_port,
                         server_port, msec, request_method, request_uri, status,
                         body_bytes_sent, request_time, http_user_agent, ...
     eve.json            Suricata events, one JSON object per line (alerts used)

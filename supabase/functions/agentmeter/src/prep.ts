@@ -639,6 +639,8 @@ export async function createCaptureJob(req: Request, env: Env): Promise<Response
     .first<{ n: number }>();
   if ((held?.n || 0) + total > intVar(env.PREP_STORAGE_MAX_MB, 800) * 1024 * 1024)
     fail(507, "storage_full", "Too many uploads are waiting. Try again later.");
+  // a name for the uploads list: the manifest's run id, cleaned (the browser reads it from manifest.json)
+  const label = typeof b.name === "string" ? b.name.replace(/[^\w .:-]/g, "").trim().slice(0, 80) : "";
   const id = randomHex(16), t = nowIso();
   const labKeys = Object.fromEntries(names.map((n) => [n, captureKey(id, n)]));
   const options = {
@@ -647,8 +649,8 @@ export async function createCaptureJob(req: Request, env: Env): Promise<Response
   };
   await env.DB.prepare(
     `INSERT INTO prep_jobs (id, owner_id, status, source_kind, filename, url, size_bytes, options_json, phase, log_json, created_at, updated_at)
-     VALUES (?,?,'uploading','lab','capture bundle',NULL,?,?,'uploading','[]',?,?)`,
-  ).bind(id, a.user.id, total, JSON.stringify(options), t, t).run();
+     VALUES (?,?,'uploading','lab',?,NULL,?,?,'uploading','[]',?,?)`,
+  ).bind(id, a.user.id, label || "capture", total, JSON.stringify(options), t, t).run();
   const uploads: Record<string, string> = {};
   for (const n of names) {
     const u = await env.STORE.signedUploadUrl(labKeys[n]);

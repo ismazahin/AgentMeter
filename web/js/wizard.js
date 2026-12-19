@@ -13,11 +13,12 @@ function viaService() {
 function wizStep(step) {
   var panel = step === "review" ? "prep" : step;            // steps 2 and 3 share one panel (analyse.js)
   ["data", "prep", "models", "run"].forEach(function (s) { $("wiz-step-" + s).hidden = s !== panel; });
-  // With a control plane the data comes from the live lab, not an upload (New Benchmark step 1).
-  var lab = !!CP && !!$("wiz-lab");
-  if ($("wiz-lab")) $("wiz-lab").hidden = !(lab && panel === "data");
-  if (lab && panel === "data") { $("wiz-step-data").hidden = true; if ($("wiz-offline")) $("wiz-offline").hidden = true; }
-  if ($("wiz-step1-label")) $("wiz-step1-label").textContent = lab ? "Lab run" : "Upload";
+  // With a control plane step 1 is your capture (staged attacks you ran); without one, a file upload.
+  var cap = !!CP && !!$("wiz-capture");
+  if ($("wiz-capture")) $("wiz-capture").hidden = !cap;
+  $("svc-upload-form").hidden = cap;
+  if (cap) { $("src-tabs").hidden = true; if (panel === "data" && $("wiz-offline")) $("wiz-offline").hidden = true; }
+  if ($("wiz-step1-label")) $("wiz-step1-label").textContent = cap ? "Your capture" : "Upload";
   var order = ["data", "prep", "review", "models", "run"], idx = order.indexOf(step), n = 0;
   document.querySelectorAll("#wiz-steps li").forEach(function (li, i) {
     // steps 2-3 (the preparation service) exist with a control plane only; the others are renumbered
@@ -67,106 +68,236 @@ tablist(document.querySelector("#wiz-step-data .tabs"), function (t) {
   setSrc(src);
 });
 function wizData(src) {
-  if (CP && $("wiz-lab")) { labData(); return; }   // the live lab is the only data source with a control plane
+  if (CP && $("wiz-capture")) { captureData(); return; }   // with a control plane, a capture you made is the data
   setSrc(src === "url" ? "url" : "file");
   if (viaService()) { anServiceNotice(); anUploads(); } else { $("an-unavailable").hidden = true; $("svc-prep-where").hidden = true; $("an-uploads").hidden = true; }
 }
 
-// ---------- LAB RUN (New Benchmark step 1, control plane) ----------
-// The owner's laptop lab captures the traffic. The user picks the attacks and the length, starts the
-// run, watches it live (with an emergency stop), and when the capture is prepared the models step opens.
-var LAB = { token: 0, active: null, attacks: [], lengths: [], heartbeat: 15 };
-var LAB_ATTACK_NAME = { port_scan: "Port scan", brute_force: "Brute force", http_flood: "HTTP flood",
-  slow_dos: "Slow DoS", web_attack: "Web attack" };
-var LAB_ATTACK_HINT = { port_scan: "nmap maps the open ports", brute_force: "hydra tries SSH logins",
-  http_flood: "many requests per second", slow_dos: "slowloris holds connections open", web_attack: "sqlmap probes the web app" };
-var LAB_STATUS_CHIP = { Waiting: "Running", Running: "Running", Uploading: "Running", Done: "Done",
-  Failed: "Failed", Stopped: "Stopped", Cancelled: "Stopped" };
-function labAttackName(k) { return LAB_ATTACK_NAME[k] || k.replace(/_/g, " "); }
-function labScenarioText(set) {
-  var atk = (set || []).filter(function (x) { return x !== "benign"; });
-  return "Benign" + (atk.length ? " + " + atk.map(labAttackName).join(", ") : " only");
-}
-function labData() {
-  LAB.token = pollToken;                      // every running lab poll stops when the route changes
-  $("lab-form-error").hidden = true;
-  labStatus(LAB.token);
-  labMine(LAB.token);
-}
-// GET /api/lab: is the lab online, may the caller start, which attacks and lengths are offered
-function labStatus(token) {
-  api("/api/lab").then(function (r) {
-    if (token !== pollToken) return;
-    if (!r.ok) { labChip("Failed", "Lab unavailable"); showError($("lab-notice"), r.data); return; }
-    var d = r.data;
-    LAB.attacks = d.attacks || []; LAB.lengths = d.lengths || []; LAB.heartbeat = d.heartbeat_s || 15;
-    if (!$("lab-scenarios").querySelector("input")) labForm(d);
-    labChip(d.online ? "Done" : "Stopped", d.online ? (d.state === "running" ? "Online, a run is in progress" : "Online") : "Offline");
-    var note = $("lab-notice");
-    if (!d.online) { note.hidden = false; note.className = "notice warn"; note.textContent = "The lab is offline. It is on the owner's laptop, so it runs only while that is on. This page notices by itself when the lab comes back."; }
-    else if (!d.can_start) { note.hidden = false; note.className = "notice warn"; note.textContent = "You are not on the lab allow-list yet. Ask an admin to add you before starting a run."; }
-    else if (d.running && !d.running.mine) { note.hidden = false; note.className = "notice"; note.textContent = "Another lab run is in progress (" + labScenarioText(d.running.scenario_set) + "). Yours waits its turn."; }
-    else note.hidden = true;
-    labSyncStart(d);
-    // keep the lab's online/offline state fresh while the user is on this step (the lab polls
-    // regardless of the GPU backend, so it is not gated on ONLINE)
-    setTimeout(function () { if (token === pollToken) labStatus(token); }, Math.max(5, LAB.heartbeat) * 1000);
-  });
-}
-function labChip(kind, text) { var c = $("lab-status-chip"); c.className = "status " + kind; c.textContent = text; }
-function labForm(d) {
-  $("lab-scenarios").innerHTML = '<legend>Attacks to include</legend>' +
-    '<label class="lab-benign"><input type="checkbox" checked disabled> Benign traffic <span class="small muted">(always on)</span></label>' +
-    (d.attacks || []).map(function (a) {
-      return '<label><input type="checkbox" name="lab-attack" value="' + esc(a) + '"> ' + esc(labAttackName(a)) +
-        ' <span class="small muted">' + esc(LAB_ATTACK_HINT[a] || "") + '</span></label>';
-    }).join("");
-  var lens = d.lengths || [];
-  $("lab-lengths").innerHTML = lens.map(function (m, i) {
-    return '<label><input type="radio" name="lab-length" value="' + m + '"' + (i === 0 ? " checked" : "") + '> ' + m + ' min</label>';
-  }).join("");
-  $("lab-scenarios").querySelectorAll('input[name="lab-attack"]').forEach(function (el) { el.addEventListener("change", labAttackLimit); });
-}
-// at most the server's max attacks: once that many are ticked, the rest disable
-function labAttackLimit() {
-  var max = LAB.maxAttacks || 3, boxes = Array.prototype.slice.call($("lab-scenarios").querySelectorAll('input[name="lab-attack"]'));
-  var n = boxes.filter(function (b) { return b.checked; }).length;
-  boxes.forEach(function (b) { b.disabled = !b.checked && n >= max; });
-}
-function labChosenAttacks() {
-  return Array.prototype.filter.call($("lab-scenarios").querySelectorAll('input[name="lab-attack"]'), function (b) { return b.checked; }).map(function (b) { return b.value; });
-}
-function labChosenLength() { var el = $("lab-lengths").querySelector('input:checked'); return el ? +el.value : (LAB.lengths[0] || 3); }
-function labSyncStart(d) {
-  LAB.maxAttacks = d.max_attacks || 3;
-  var blocked = !d.online || !d.can_start || !!LAB.active;
-  $("lab-start").disabled = blocked;
-  $("lab-start").textContent = !d.online ? "Lab offline" : !d.can_start ? "Not allowed" : LAB.active ? "A run is in progress" : "Start lab run";
-}
-$("lab-form").addEventListener("submit", function (ev) {
-  ev.preventDefault();
-  var err = $("lab-form-error"); err.hidden = true;
-  var body = { scenario_set: labChosenAttacks(), length_min: labChosenLength() };
-  $("lab-start").disabled = true; $("lab-start-busy").hidden = false;
-  api("/api/lab/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
-    $("lab-start-busy").hidden = true;
-    if (!r.ok) { showError(err, r.data); $("lab-start").disabled = false; return; }
-    watchLabRun(r.data.job_id);
-  });
-});
-// ---------- UPLOAD A CAPTURE BUNDLE (New Benchmark step 1) ----------
-// The user captured the traffic on their own setup (a monitored victim) and uploads the four lab
-// artifacts here instead of starting a lab run. capture.pcap + manifest.json are required; eve.json
-// and nginx_access.json are optional. They go to the lab-prepare path (source_kind 'lab'): labelled
-// from the manifest's ground truth on the GPU, then the standard "Your data" review and models step.
-var CAP_FIELDS = [["capture.pcap", "cap-pcap"], ["manifest.json", "cap-manifest"],
-  ["eve.json", "cap-eve"], ["nginx_access.json", "cap-nginx"]];
-var CAP_CTYPE = { "capture.pcap": "application/octet-stream", "manifest.json": "application/json",
-  "eve.json": "application/x-ndjson", "nginx_access.json": "application/x-ndjson" };
+// ---------- YOUR CAPTURE (New Benchmark step 1, control plane) ----------
+// The user ran staged attacks by hand against a monitored victim (docs/LAB_MANUAL.md) and uploads
+// capture.pcap + manifest.json (the ground truth, from their attack log) and optionally eve.json.
+// Everything is read in the browser first: the capture's time span, the manifest's windows with
+// their ATT&CK technique and the checks, the alert count. The checks warn and do not block, except a
+// manifest that cannot be read or has no usable window. The files go to the lab-prepare path
+// (source_kind 'lab'): labelled from the manifest on the GPU, then "Your data" and the models.
+var CAP_CLASSES = ["Benign", "Port Scan", "Brute Force", "HTTP Flood", "Slow DoS", "Web Attack"];
+var CAP_LEAD_S = 1, CAP_GRACE_S = 5;                    // agentmeter/ingest/lab.py WINDOW_LEAD_S / WINDOW_GRACE_S
+var CAP_FIELDS = [["capture.pcap", "cap-pcap", "pcap"], ["manifest.json", "cap-manifest", "manifest"], ["eve.json", "cap-eve", "eve"]];
+var CAP_CTYPE = { "capture.pcap": "application/octet-stream", "manifest.json": "application/json", "eve.json": "application/x-ndjson" };
+var CAP = { span: null, spanErr: null, manifest: null, manifestErr: null, read: 0 };
+
 function capFiles() {
   var out = [];
   CAP_FIELDS.forEach(function (f) { var el = $(f[1]), file = el && el.files[0]; if (file) out.push({ name: f[0], file: file }); });
   return out;
+}
+function capSlot(key, state, text) {
+  var slot = $("cap-slot-" + key);
+  slot.classList.toggle("chosen", state === "ok");
+  slot.classList.toggle("bad", state === "bad");
+  $("cap-meta-" + key).textContent = text || "";
+  $("cap-pick-" + key).textContent = state ? "Change" : "Choose";
+}
+function capClock(ms, withDate) {
+  var d = new Date(ms), o = { hour: "2-digit", minute: "2-digit" };
+  if (withDate) { o.day = "numeric"; o.month = "short"; }
+  return d.toLocaleString(undefined, o);
+}
+function capIso(ms) { return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z"); }
+
+// ---- the capture's first and last packet time, read in chunks (pcap: both byte orders, micro and
+// nano seconds; pcapng: SHB byte order, the interface's if_tsresol), as make_manifest.py does
+var CAP_CHUNK = 8 * 1024 * 1024;
+function capRead(file, off, n) { return file.slice(off, off + n).arrayBuffer().then(function (b) { return new DataView(b); }); }
+function capSpan(file) {
+  return capRead(file, 0, 24).then(function (h) {
+    if (h.byteLength < 4) throw new Error("This file is too short to be a capture.");
+    var m = h.getUint32(0, false);
+    if (m === 0xD4C3B2A1 || m === 0xA1B2C3D4 || m === 0x4D3CB2A1 || m === 0xA1B23C4D)
+      return capWalkPcap(file, m === 0xD4C3B2A1 || m === 0x4D3CB2A1, (m === 0x4D3CB2A1 || m === 0xA1B23C4D) ? 1e-9 : 1e-6);
+    if (m === 0x0A0D0D0A) return capWalkPcapng(file);
+    throw new Error("This is not a pcap or pcapng file.");
+  });
+}
+function capWalk(file, start, step) {
+  // step(view, pos, absOffset) -> bytes consumed, or -1 when it needs more bytes than the chunk holds
+  var st = { first: null, last: null, packets: 0 };
+  function chunk(off) {
+    if (off >= file.size) return Promise.resolve(st);
+    return capRead(file, off, CAP_CHUNK).then(function (v) {
+      var pos = 0;
+      while (off + pos < file.size) {
+        var used = step(v, pos, st);
+        if (used === -1) break;
+        if (used <= 0) return st;                         // a broken block: stop with what was read
+        pos += used;
+      }
+      if (off + pos >= file.size || pos === 0) return st;
+      return chunk(off + pos);
+    });
+  }
+  return chunk(start);
+}
+function capStamp(st, t) { if (st.first === null) st.first = t; st.last = t; st.packets++; }
+function capWalkPcap(file, le, unit) {
+  return capWalk(file, 24, function (v, pos, st) {
+    if (pos + 16 > v.byteLength) return -1;
+    var sec = v.getUint32(pos, le), frac = v.getUint32(pos + 4, le), incl = v.getUint32(pos + 8, le);
+    capStamp(st, (sec + frac * unit) * 1000);
+    return 16 + incl;
+  });
+}
+function capWalkPcapng(file) {
+  var le = true, resol = [];
+  return capWalk(file, 0, function (v, pos, st) {
+    if (pos + 12 > v.byteLength) return -1;
+    if (v.getUint32(pos, true) === 0x0A0D0D0A) {          // a section header: its byte-order magic decides
+      le = v.getUint32(pos + 8, true) === 0x1A2B3C4D;
+      resol = [];
+      return v.getUint32(pos + 4, le);
+    }
+    var type = v.getUint32(pos, le), total = v.getUint32(pos + 4, le);
+    if (total < 12) return 0;
+    if (type === 1) {                                     // interface description: its time resolution
+      if (pos + total > v.byteLength) return -1;
+      var u = 1e-6, i = pos + 16, end = pos + total - 4;
+      while (i + 4 <= end) {
+        var code = v.getUint16(i, le), len = v.getUint16(i + 2, le);
+        if (code === 0) break;
+        if (code === 9 && len >= 1) { var r = v.getUint8(i + 4); u = (r & 0x80) ? Math.pow(2, -(r & 0x7F)) : Math.pow(10, -r); break; }
+        i += 4 + len + ((4 - len % 4) % 4);
+      }
+      resol.push(u);
+    } else if (type === 6 || type === 2) {                // enhanced (or obsolete) packet block
+      if (pos + 20 > v.byteLength) return -1;
+      var iface = type === 6 ? v.getUint32(pos + 8, le) : v.getUint16(pos + 8, le);
+      var hi = v.getUint32(pos + 12, le), lo = v.getUint32(pos + 16, le);
+      capStamp(st, (hi * 4294967296 + lo) * (resol[iface] || 1e-6) * 1000);
+    }
+    return total;
+  });
+}
+
+// ---- the manifest's windows, as agentmeter/ingest/lab.py windows_from_manifest reads them
+function capParseManifest(text) {
+  var m;
+  try { m = JSON.parse(text); } catch (e) { throw new Error("This is not valid JSON, so it cannot be read as a manifest."); }
+  if (!m || typeof m !== "object" || Array.isArray(m)) throw new Error("This is not a manifest (a JSON object).");
+  if (!Array.isArray(m.windows) || !m.windows.length) throw new Error("This manifest has no windows.");
+  var wins = [], skipped = 0;
+  m.windows.forEach(function (w) {
+    var s = w && Date.parse(w.start), e = w && Date.parse(w.end);
+    if (!w || CAP_CLASSES.indexOf(w["class"]) < 0 || !w.src || !Array.isArray(w.dst) || !w.dst.length || !isFinite(s) || !isFinite(e)) { skipped++; return; }
+    wins.push({ cls: w["class"], src: String(w.src), dst: w.dst.map(String), start: s, end: e });
+  });
+  if (!wins.length) throw new Error("This manifest has no usable windows. Each needs a class, src, dst (a list), start and end. Make it with make_manifest.py.");
+  return { windows: wins, skipped: skipped, purpose: m.purpose || "benchmark", attacker: (m.hosts || {}).attacker || "", runId: String(m.lab_run_id || "") };
+}
+function capChecks() {
+  var m = CAP.manifest, out = [];
+  if (!m) return out;
+  var attacks = {}, w = m.windows;
+  w.forEach(function (x) { if (x.cls !== "Benign") attacks[x.cls] = 1; });
+  var na = Object.keys(attacks).length;
+  out.push(na ? ["ok", na + " attack class" + (na === 1 ? "" : "es")] : ["warn", "no attack windows, so accuracy covers Benign only"]);
+  if (!w.some(function (x) { return x.cls === "Benign"; })) out.push(["warn", "no Benign window, so false alarms cannot be measured"]);
+  if (m.skipped) out.push(["warn", m.skipped + " window" + (m.skipped === 1 ? " was" : "s were") + " skipped (not readable)"]);
+  var overlaps = 0;
+  for (var i = 0; i < w.length; i++) for (var j = i + 1; j < w.length; j++) {
+    var a = w[i], b = w[j];
+    if (a.cls !== b.cls && a.src === b.src && a.dst.some(function (d) { return b.dst.indexOf(d) >= 0; }) && a.start < b.end && b.start < a.end) overlaps++;
+  }
+  out.push(overlaps ? ["warn", overlaps + " pair" + (overlaps === 1 ? "" : "s") + " of windows overlap, so those flows are dropped as ambiguous"] : ["ok", "no windows overlap"]);
+  if (CAP.span) {
+    var outside = w.filter(function (x) { return x.start < CAP.span.first - CAP_LEAD_S * 1000 || x.end > CAP.span.last + CAP_GRACE_S * 1000; }).length;
+    out.push(outside ? ["warn", outside + " window" + (outside === 1 ? " is" : "s are") + " not fully inside the capture. Check the clocks and the time zone"] : ["ok", "every window is inside the capture"]);
+  } else if (!CAP.spanErr) out.push(["wait", $("cap-pcap").files[0] ? "reading the capture's times…" : "choose the capture to check the times"]);
+  if (m.purpose === "training") out.push(["warn", "marked for training the IDS, not for a benchmark"]);
+  return out;
+}
+function capRenderPreview() {
+  var box = $("cap-preview"), m = CAP.manifest;
+  box.hidden = !m;
+  if (!m) return;
+  var days = {};
+  m.windows.forEach(function (x) { days[new Date(x.start).toDateString()] = 1; days[new Date(x.end).toDateString()] = 1; });
+  var multi = Object.keys(days).length > 1;
+  $("cap-checks").innerHTML = capChecks().map(function (c) {
+    return '<li class="' + (c[0] === "ok" ? "" : c[0]) + '">' + (c[0] === "ok" ? "✓ " : c[0] === "warn" ? "! " : "") + esc(c[1]) + '</li>';
+  }).join("");
+  $("cap-windows").querySelector("tbody").innerHTML = m.windows.map(function (x) {
+    var t = ATTACK_TECHNIQUE[x.cls];
+    return '<tr><td>' + esc(x.cls) + '</td><td>' + (t ? '<span class="att">' + esc(t[0]) + '</span> ' + esc(t[1]) : '<span class="muted">none</span>') +
+      '</td><td class="mono small">' + esc(x.src) + '</td><td class="mono small">' + esc(x.dst.join(", ")) +
+      '</td><td title="' + esc(capIso(x.start)) + '">' + esc(capClock(x.start, multi)) + '</td><td title="' + esc(capIso(x.end)) + '">' + esc(capClock(x.end, multi)) + '</td></tr>';
+  }).join("");
+}
+function capOnPcap() {
+  var file = $("cap-pcap").files[0], token = ++CAP.read;
+  CAP.span = null; CAP.spanErr = null;
+  if (!file) { capSlot("pcap", "", ""); capRenderPreview(); return; }
+  capSlot("pcap", "ok", "✓ " + file.name + ", " + fmtSize(file.size) + ", reading the times…");
+  capRenderPreview();
+  capSpan(file).then(function (s) {
+    if (token !== CAP.read) return;
+    if (!s.packets) throw new Error("This capture holds no packets.");
+    CAP.span = s;
+    var multi = new Date(s.first).toDateString() !== new Date(s.last).toDateString();
+    capSlot("pcap", "ok", "✓ " + file.name + ", " + fmtSize(file.size) + ", recorded " + capClock(s.first, multi) + " to " + capClock(s.last, multi));
+    capRenderPreview();
+  }).catch(function (e) {
+    if (token !== CAP.read) return;
+    CAP.spanErr = e.message;
+    capSlot("pcap", "bad", file.name + ": " + e.message);
+    capRenderPreview();
+  });
+}
+function capOnManifest() {
+  var file = $("cap-manifest").files[0];
+  CAP.manifest = null; CAP.manifestErr = null;
+  if (!file) { capSlot("manifest", "", ""); capRenderPreview(); return; }
+  if (file.size > 5 * 1024 * 1024) { CAP.manifestErr = "This file is too large to be a manifest."; capSlot("manifest", "bad", file.name + ": " + CAP.manifestErr); capRenderPreview(); return; }
+  file.text().then(function (text) {
+    if ($("cap-manifest").files[0] !== file) return;
+    try { CAP.manifest = capParseManifest(text); } catch (e) { CAP.manifestErr = e.message; capSlot("manifest", "bad", file.name + ": " + e.message); capRenderPreview(); return; }
+    var w = CAP.manifest.windows, na = w.filter(function (x) { return x.cls !== "Benign"; }).length, nb = w.length - na;
+    capSlot("manifest", "ok", "✓ " + file.name + ", " + w.length + " window" + (w.length === 1 ? "" : "s") + ", " +
+      na + " attack" + (na === 1 ? "" : "s") + (nb ? " plus benign traffic" : ", no benign traffic"));
+    capRenderPreview();
+  });
+}
+// eve.json alerts, counted in chunks (a line per event; only "alert" events matter)
+function capOnEve() {
+  var file = $("cap-eve").files[0];
+  if (!file) { capSlot("eve", "", ""); return; }
+  capSlot("eve", "ok", "✓ " + file.name + ", " + fmtSize(file.size) + ", counting the alerts…");
+  var n = 0, tail = "", rx = /"event_type"\s*:\s*"alert"/g, dec = new TextDecoder();
+  var step = function (off) {
+    if ($("cap-eve").files[0] !== file) return;
+    if (off >= file.size) {
+      if (!n) capSlot("eve", "bad", file.name + ": no Suricata alerts found. Upload eve.json from the victim, or leave it out.");
+      else capSlot("eve", "ok", "✓ " + file.name + ", " + fmtNum(n) + " alert" + (n === 1 ? "" : "s"));
+      return;
+    }
+    file.slice(off, off + CAP_CHUNK).arrayBuffer().then(function (b) {
+      var s = tail + dec.decode(b, { stream: off + CAP_CHUNK < file.size }), cut = s.lastIndexOf("\n");
+      var body = cut >= 0 ? s.slice(0, cut) : s;
+      tail = cut >= 0 ? s.slice(cut + 1) : "";
+      if (off + CAP_CHUNK >= file.size) { body = s; tail = ""; }
+      n += (body.match(rx) || []).length;
+      step(off + CAP_CHUNK);
+    });
+  };
+  step(0);
+}
+$("cap-pcap").addEventListener("change", function () { $("cap-error").hidden = true; capOnPcap(); });
+$("cap-manifest").addEventListener("change", function () { $("cap-error").hidden = true; capOnManifest(); });
+$("cap-eve").addEventListener("change", function () { $("cap-error").hidden = true; capOnEve(); });
+
+function captureData() {
+  $("cap-error").hidden = true;
+  anServiceNotice();
+  anUploads();
 }
 $("cap-form").addEventListener("submit", function (ev) {
   ev.preventDefault();
@@ -174,15 +305,17 @@ $("cap-form").addEventListener("submit", function (ev) {
   err.hidden = true;
   if (!anCloud()) { showError(err, { error: AN_OFF, code: "cloud_prep_unavailable" }); return; }
   if (!$("cap-pcap").files[0] || !$("cap-manifest").files[0]) {
-    showError(err, { error: "Choose both the capture (capture.pcap) and the ground truth (manifest.json). The Suricata and web-log files are optional." });
+    showError(err, { error: "Choose both the capture (capture.pcap) and the ground truth (manifest.json). eve.json is optional." });
     return;
   }
+  if (CAP.spanErr) { showError(err, { error: "The capture cannot be read: " + CAP.spanErr }); return; }
+  if (!CAP.manifest) { showError(err, { error: CAP.manifestErr ? "The manifest cannot be used: " + CAP.manifestErr : "The manifest is still being read. Try again in a moment." }); return; }
   var files = capFiles(), artifacts = {};
   files.forEach(function (f) { artifacts[f.name] = f.file.size; });
   var body = { max_flows: Math.max(1, Math.min(500, parseInt($("cap-max-flows").value || "200", 10) || 200)),
-               artifacts: artifacts, limits: (CONFIG && CONFIG.limits) || {} };
-  var fail = function (d) { btn.disabled = false; busy.hidden = true; showError(err, d); };
-  btn.disabled = true; busy.hidden = false; busy.textContent = "Saving your upload…";
+               artifacts: artifacts, limits: (CONFIG && CONFIG.limits) || {}, name: CAP.manifest.runId || $("cap-pcap").files[0].name };
+  var fail = function (d) { btn.disabled = false; busy.hidden = true; $("cap-where").hidden = false; showError(err, d); };
+  btn.disabled = true; busy.hidden = false; $("cap-where").hidden = true; busy.textContent = "Saving your upload…";
   cpFetch("/api/prep/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
     if (!r.ok) { fail(r.data); return; }
     var id = r.data.job_id, uploads = r.data.uploads || {};
@@ -196,97 +329,16 @@ $("cap-form").addEventListener("submit", function (ev) {
         return new Promise(function (res) { setTimeout(res, 2000 * (tries + 1)); }).then(function () { return put(f, tries + 1); });
       });
     };
-    files.reduce(function (chain, f) { return chain.then(function () { return put(f, 0); }); }, Promise.resolve()).then(function () {
+    files.filter(function (f) { return uploads[f.name]; }).reduce(function (chain, f) { return chain.then(function () { return put(f, 0); }); }, Promise.resolve()).then(function () {
       busy.textContent = "Preparing…";
       return cpFetch("/api/prep/capture/" + enc(id) + "/start", { method: "POST" });
     }).then(function (st) {
       if (!st.ok) { fail(st.data); return; }
-      btn.disabled = false; busy.hidden = true;
+      btn.disabled = false; busy.hidden = true; $("cap-where").hidden = false;
       location.hash = "#/new/prep/" + enc(id);
     }, function (e) { fail({ error: "The upload failed (" + e.message + "). Try again.", code: "upload_failed" }); });
   });
 });
-
-// the caller's recent lab runs: resume watching one that is still going, and list the rest
-function labMine(token) {
-  api("/api/lab/mine").then(function (r) {
-    if (token !== pollToken || !r.ok) return;
-    var runs = r.data.lab_runs || [];
-    var live = runs.filter(function (x) { return ["Waiting", "Running", "Uploading"].indexOf(x.status) >= 0; })[0];
-    if (live && !LAB.active) watchLabRun(live.job_id);
-    renderLabMine(runs);
-  });
-}
-function renderLabMine(runs) {
-  var box = $("lab-mine"), past = runs.filter(function (x) { return ["Waiting", "Running", "Uploading"].indexOf(x.status) < 0; }).slice(0, 8);
-  if (!past.length) { box.innerHTML = ""; return; }
-  box.innerHTML = '<details class="card"><summary>Your recent lab runs (' + past.length + ')</summary><ul class="lab-runs">' +
-    past.map(function (x) {
-      var link = x.status === "Done" && x.prep_job_id ? ' <a href="#/new/prep/' + enc(x.prep_job_id) + '">see the data</a>' : "";
-      return '<li><span class="status ' + (LAB_STATUS_CHIP[x.status] || "Running") + '">' + esc(x.status) + '</span> ' +
-        esc(labScenarioText(x.scenario_set)) + ' <span class="small muted">' + esc(x.length_min) + ' min, ' + esc(fmtDate(x.created_at)) + '</span>' + link + '</li>';
-    }).join("") + '</ul></details>';
-}
-function watchLabRun(id) {
-  LAB.active = id;
-  $("lab-active").hidden = false;
-  $("lab-start").disabled = true; $("lab-start").textContent = "A run is in progress";
-  var token = pollToken;
-  (function tick() {
-    if (token !== pollToken) return;
-    api("/api/lab/jobs/" + enc(id)).then(function (r) {
-      if (token !== pollToken) return;
-      if (!r.ok) { showError($("lab-run-error"), r.data); return; }
-      renderLabRun(r.data);
-      var st = r.data.status;
-      // the capture is prepared on the GPU as a control-plane prep job: hand off to the standard
-      // "Your data" review (anDetail), which shows it finish preparing then opens the models step
-      if (st === "Done" && r.data.prep_job_id) { LAB.active = null; location.hash = "#/new/prep/" + enc(r.data.prep_job_id); return; }
-      if (["Done", "Failed", "Stopped", "Cancelled"].indexOf(st) >= 0) { LAB.active = null; labStatus(token); labMine(token); return; }
-      setTimeout(tick, 2000);
-    });
-  })();
-}
-function renderLabRun(j) {
-  var chip = $("lab-run-chip");
-  chip.className = "status " + (LAB_STATUS_CHIP[j.status] || "Running");
-  chip.textContent = j.status;
-  var phase = j.message || j.phase || j.status;
-  if (j.status === "Waiting") phase = "Waiting for the lab to pick up this run" + (j.queue_position ? ", " + j.queue_position + " ahead" : "") + ".";
-  else if (j.status === "Done") phase = "Capture prepared. Opening the models step…";
-  $("lab-run-phase").textContent = phase;
-  var bar = $("lab-run-bar"), running = j.status === "Running" || j.status === "Uploading" || j.status === "Waiting";
-  bar.hidden = !running; bar.classList.toggle("indet", running);
-  var log = $("lab-run-log"), lines = j.log || [];
-  if (lines.length) {
-    log.hidden = false;
-    var stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
-    log.innerHTML = lines.slice(-200).map(function (e) {
-      var t = e.t ? new Date(e.t).toTimeString().slice(0, 8) : "";
-      return '<div class="tel-line"><span class="muted">' + esc(t) + '</span> ' + esc(e.message || e.msg || "") + '</div>';
-    }).join("");
-    if (stick) log.scrollTop = log.scrollHeight;
-  } else log.hidden = true;
-  var stop = $("lab-stop");
-  stop.hidden = !((j.status === "Running" || j.status === "Uploading") && !j.stop_requested);
-  if (j.stop_requested && (j.status === "Running" || j.status === "Uploading")) $("lab-run-phase").textContent = "Stopping the run and every generator…";
-  if (stop.getAttribute("data-wired") !== id2(j)) { stop.setAttribute("data-wired", id2(j)); stop.onclick = function () { stopLabRun(j.job_id); }; }
-  $("lab-run-error").hidden = !(j.status === "Failed");
-  if (j.status === "Failed") showError($("lab-run-error"), { error: j.error || j.message || "The lab run failed.", code: j.code });
-}
-function id2(j) { return j.job_id; }
-function stopLabRun(id) {
-  confirmAction({ title: "Emergency stop this lab run?", ok: "Stop the run", cancel: "Keep running", danger: true,
-    body: "The lab stops every generator and the capture at once. The run ends and is not prepared." }).then(function (yes) {
-    if (!yes) return;
-    $("lab-stop").disabled = true; $("lab-stop-busy").hidden = false;
-    api("/api/lab/jobs/" + enc(id) + "/cancel", { method: "POST" }).then(function (r) {
-      $("lab-stop").disabled = false; $("lab-stop-busy").hidden = true;
-      if (!r.ok) { showError($("lab-run-error"), r.data); return; }
-      $("lab-stop").hidden = true; $("lab-run-phase").textContent = "Stopping the run and every generator…";
-    });
-  });
-}
 
 $("svc-upload-form").addEventListener("submit", function (ev) {
   ev.preventDefault();

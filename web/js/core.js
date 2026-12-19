@@ -49,6 +49,14 @@ function modelVar(m) {
 function mdot(m) { return '<span class="mdot" style="--mc:' + modelVar(m) + '" aria-hidden="true"></span>'; }
 // how a session's model ran (its results' session.variant; older sessions are the standard 4-bit, 4 agents)
 var QUANT_TEXT = { "4bit": "4-bit NF4", "8bit": "8-bit (LLM.int8)", "16bit": "16-bit (fp16)" };
+// MITRE ATT&CK technique per attack class of a labelled capture (the same map as scripts/make_manifest.py)
+var ATTACK_TECHNIQUE = {
+  "Port Scan": ["T1046", "Network Service Discovery"], "Brute Force": ["T1110.001", "Password Guessing"],
+  "HTTP Flood": ["T1499.002", "Service Exhaustion Flood"], "Slow DoS": ["T1499.002", "Service Exhaustion Flood"],
+  "Web Attack": ["T1190", "Exploit Public-Facing Application"],
+};
+// "Brute Force · T1110.001" for an attack class of a labelled capture; the class alone otherwise
+function classWithTechnique(c) { var t = ATTACK_TECHNIQUE[c]; return t ? c + " · " + t[0] : String(c); }
 function quantText(res) { var v = ((res || {}).session || {}).variant || {}; return QUANT_TEXT[v.precision] || QUANT_TEXT["4bit"]; }
 function agentsOf(res) { return (((res || {}).session || {}).variant || {}).agents || 4; }
 function variantText(res) { var n = agentsOf(res); return quantText(res) + ", " + n + " agent" + (n === 1 ? "" : "s"); }
@@ -67,7 +75,7 @@ var METRIC_FMT = { s: fmtTime, MB: fmtMB, tokens: function (v) { return fmtNum(v
 // issued (POST /api/runs/authorize). Without CP (local development) the backend is called
 // directly, without tokens.
 var CP = "", AUTH = { access: null, exp: 0, user: null }, SETTINGS = null, BACKEND = null;
-var WORKER_PATHS = /^\/api\/(sessions(\/|\?|$)|datasets(\/|$)|compare(\/|\?|$)|leaderboard(\?|$)|settings(\/|$)|me(\/|$)|admin\/|backend$|runs\/|auth\/|lab(\/|$))/;
+var WORKER_PATHS = /^\/api\/(sessions(\/|\?|$)|datasets(\/|$)|compare(\/|\?|$)|leaderboard(\?|$)|settings(\/|$)|me(\/|$)|admin\/|backend$|runs\/|auth\/)/;
 var STRONG_JOB = /^job_\d{8}_\d{6}_[0-9a-f]{32}$/;
 var READ_TOK = null, FILE_TOK = {}, GRANTS = {};          // cached read/files tokens; jti of my prepare/import
 // "Remember me" on: the refresh token is kept in localStorage (stays after the browser closes);

@@ -20,6 +20,7 @@ var AN_OFF = "The GPU server is off, so new data cannot be prepared right now. Y
 function anServiceNotice() {
   var un = $("an-unavailable"), where = $("svc-prep-where"), on = anCloud(), st = on && BACKEND.prep_service ? BACKEND.prep_service.state : null;
   if ($("svc-upload-btn") && viaService()) $("svc-upload-btn").disabled = !on;
+  if ($("cap-submit") && CP) $("cap-submit").disabled = !on;
   if (!CP) { un.hidden = false; un.className = "notice warn"; un.textContent = "Uploads need the control plane on the hosted site."; return; }
   un.hidden = on; un.className = "notice warn"; un.textContent = on ? "" : AN_OFF;
   if (!where) return;

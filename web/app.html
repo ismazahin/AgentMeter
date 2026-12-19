@@ -1112,13 +1112,31 @@
   .cmp-chips label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-2); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; min-height: 32px; }
   .cmp-chips label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
   .cmp-chips input { margin: 0; }
-  .lab-pick { border: 1px solid var(--border-2); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
-  .lab-pick legend { padding: 0 6px; font-weight: 600; font-size: 13px; }
-  .lab-pick label { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: 14px; }
-  .lab-pick input { margin: 0; }
-  .lab-runs { list-style: none; margin: 8px 0 0; padding: 0; }
-  .lab-runs li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; }
-  #lab-run-log { max-height: 200px; margin: 8px 0; }
+  /* New benchmark step 1 with a control plane: your capture (three file slots, the manifest preview) */
+  .cap-files { display: grid; gap: 10px; margin: 14px 0 4px; }
+  .cap-file { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface); }
+  .cap-file.chosen { border-color: var(--success); background: var(--success-soft); }
+  .cap-file.bad { border-color: var(--danger); background: var(--danger-soft); }
+  .cap-file .ico { width: 44px; height: 44px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 12px; background: var(--surface-2); color: var(--muted); }
+  .cap-file.chosen .ico { background: var(--surface); color: var(--success); }
+  .cap-file b { display: block; }
+  .cap-file .what { font-size: 13px; color: var(--muted); }
+  .cap-file .meta { font-size: 13px; margin-top: 3px; }
+  .cap-file.chosen .meta { color: var(--success); }
+  .cap-file.bad .meta { color: var(--danger); }
+  .cap-file .side { display: flex; gap: 8px; align-items: center; }
+  .cap-file .vh-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+  .cap-file label.btn { cursor: pointer; }
+  .cap-file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .cap-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); }
+  .cap-tag.req { background: var(--accent-soft); color: var(--accent-text); }
+  .att { font-family: var(--mono); font-size: 12.5px; background: var(--accent-soft); color: var(--accent-text); padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+  #cap-windows td.mono { white-space: nowrap; }
+  .cap-sum { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; padding: 0; list-style: none; }
+  .cap-sum li { font-size: 13px; padding: 3px 10px; border-radius: 99px; background: var(--success-soft); color: var(--success); }
+  .cap-sum li.warn { background: var(--warn-soft); color: var(--warn-text); }
+  .cap-sum li.bad { background: var(--danger-soft); color: var(--danger); }
+  .cap-sum li.wait { background: var(--surface-2); color: var(--muted); }
   .cmp-pipes { margin: 8px 0 0; padding-left: 18px; }
   .warn-text { color: var(--warn-text); }
   .ok-t { color: var(--success); font-weight: 600; }
@@ -1943,78 +1961,69 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <li data-step="run"><b>5</b>Run</li>
     </ol>
 
-    <!-- step 1: lab run (control plane) — the owner's live lab captures the traffic -->
-    <div id="wiz-lab" hidden>
-      <div class="card" id="wiz-lab-card">
-        <div class="row" style="margin-top:0;justify-content:space-between">
-          <h2>Lab run</h2><span id="lab-status-chip" class="status Running">Checking the lab…</span>
+    <!-- step 1. With a control plane: your capture (staged attacks you ran, docs/LAB_MANUAL.md).
+         Without one (a single GPU server): upload a file. -->
+    <div id="wiz-step-data">
+      <div id="an-unavailable" class="notice warn" hidden></div>
+      <div id="wiz-capture" hidden>
+        <div class="card">
+          <div class="row" style="margin-top:0;justify-content:space-between">
+            <h2>Upload your capture</h2>
+            <a class="small" href="https://github.com/ismazahin/AgentMeter/blob/claude/cool-ride-mitmzl/docs/LAB_MANUAL.md" target="_blank" rel="noopener">How to make these files: Lab manual</a>
+          </div>
+          <p class="small muted">Upload the files from a staged attack you ran yourself. AgentMeter labels each flow from your attack log, never from a detector, then benchmarks the models on accuracy and efficiency.</p>
+          <div class="cap-files">
+            <div class="cap-file" id="cap-slot-pcap">
+              <div class="ico" aria-hidden="true">PCAP</div>
+              <div><b>capture.pcap</b><span class="what">The traffic, recorded with tcpdump on the victim</span>
+                <div class="meta" id="cap-meta-pcap" role="status"></div></div>
+              <div class="side"><span class="cap-tag req">Required</span>
+                <label class="btn small-btn" for="cap-pcap" id="cap-pick-pcap">Choose</label>
+                <input type="file" id="cap-pcap" class="vh-input" accept=".pcap,.pcapng,.cap" autocomplete="off" aria-label="Capture file, capture.pcap, required"></div>
+            </div>
+            <div class="cap-file" id="cap-slot-manifest">
+              <div class="ico" aria-hidden="true">JSON</div>
+              <div><b>manifest.json</b><span class="what">The ground truth, made from your attack log with make_manifest.py</span>
+                <div class="meta" id="cap-meta-manifest" role="status"></div></div>
+              <div class="side"><span class="cap-tag req">Required</span>
+                <label class="btn small-btn" for="cap-manifest" id="cap-pick-manifest">Choose</label>
+                <input type="file" id="cap-manifest" class="vh-input" accept=".json,application/json" autocomplete="off" aria-label="Ground truth, manifest.json, required"></div>
+            </div>
+            <div class="cap-file" id="cap-slot-eve">
+              <div class="ico" aria-hidden="true">EVE</div>
+              <div><b>eve.json</b><span class="what">Suricata alerts. They help pick the candidate flows and give a baseline to compare the models against</span>
+                <div class="meta" id="cap-meta-eve" role="status"></div></div>
+              <div class="side"><span class="cap-tag">Optional</span>
+                <label class="btn small-btn" for="cap-eve" id="cap-pick-eve">Choose</label>
+                <input type="file" id="cap-eve" class="vh-input" accept=".json,application/json" autocomplete="off" aria-label="Suricata alerts, eve.json, optional"></div>
+            </div>
+          </div>
         </div>
-        <p class="small muted" id="lab-intro">Benign traffic always runs. Add up to three attacks. The lab on the owner's laptop captures the traffic, it is prepared on the GPU, then you pick the models.</p>
-        <div id="lab-notice" class="notice" role="status" hidden></div>
-        <form id="lab-form" novalidate>
-          <fieldset class="lab-pick" id="lab-scenarios"><legend>Attacks to include</legend></fieldset>
-          <div class="field" id="lab-length-field">
-            <label id="lab-length-label">Length of the run</label>
-            <div class="cmp-chips" id="lab-lengths" role="radiogroup" aria-labelledby="lab-length-label"></div>
+        <div class="card" id="cap-preview" hidden>
+          <h2>What your manifest says</h2>
+          <p class="small muted">Read from manifest.json in your browser before anything is uploaded. Check that it matches what you ran. Times are in your local time.</p>
+          <ul class="cap-sum" id="cap-checks"></ul>
+          <div class="table-wrap"><table id="cap-windows">
+            <thead><tr><th>Class</th><th>ATT&amp;CK technique</th><th>From</th><th>To</th><th>Start</th><th>End</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+        </div>
+        <form class="card" id="cap-form" novalidate>
+          <div class="row" style="margin-top:0">
+            <div class="field">
+              <label for="cap-max-flows">Most alerts to prepare</label>
+              <input type="number" id="cap-max-flows" min="1" max="500" value="200" autocomplete="off" aria-describedby="cap-max-flows-hint">
+              <p class="small muted" id="cap-max-flows-hint" style="margin:4px 0 0">The IDS gate keeps up to this many candidate flows. You pick how many to triage, and the models, on the next steps.</p>
+            </div>
           </div>
           <div class="row">
-            <button type="submit" class="btn primary" id="lab-start" disabled>Start lab run</button>
-            <span id="lab-start-busy" class="muted" hidden role="status">Starting…</span>
-          </div>
-          <div id="lab-form-error" class="notice error" role="alert" hidden></div>
-        </form>
-      </div>
-      <div class="card" id="wiz-capture-card">
-        <h2>Or upload a capture bundle</h2>
-        <p class="small muted">Captured the traffic on your own setup? Upload the files. The flows are labelled from the manifest's ground truth (never a detector) and prepared on the GPU, then you pick the models.</p>
-        <form id="cap-form" novalidate>
-          <div class="field">
-            <label for="cap-pcap">Capture <span class="small muted">capture.pcap, required</span></label>
-            <input type="file" id="cap-pcap" accept=".pcap,.pcapng" autocomplete="off">
-          </div>
-          <div class="field">
-            <label for="cap-manifest">Ground truth <span class="small muted">manifest.json, required</span></label>
-            <input type="file" id="cap-manifest" accept=".json,application/json" autocomplete="off">
-          </div>
-          <div class="field">
-            <label for="cap-eve">Suricata events <span class="small muted">eve.json, optional, the IDS gate and baseline</span></label>
-            <input type="file" id="cap-eve" accept=".json,application/json" autocomplete="off">
-          </div>
-          <div class="field">
-            <label for="cap-nginx">Web log <span class="small muted">nginx_access.json, optional, web request details</span></label>
-            <input type="file" id="cap-nginx" accept=".json,application/json" autocomplete="off">
-          </div>
-          <div class="field">
-            <label for="cap-max-flows">Most alerts to prepare</label>
-            <input type="number" id="cap-max-flows" min="1" max="500" value="200" autocomplete="off" aria-describedby="cap-max-flows-hint">
-            <p class="small muted" id="cap-max-flows-hint" style="margin:4px 0 0">The hybrid IDS gate selects candidate flows and keeps up to this many. You pick how many to triage, and the models, on the next step.</p>
-          </div>
-          <div class="row">
-            <button type="submit" class="btn primary" id="cap-submit">Upload capture bundle</button>
+            <button type="submit" class="btn primary" id="cap-submit">Upload and prepare</button>
             <span id="cap-busy" class="muted" hidden role="status"></span>
+            <span class="small muted" id="cap-where">Preparation runs on the GPU. You can close this page while it works.</span>
           </div>
           <div id="cap-error" class="notice error" role="alert" hidden></div>
         </form>
       </div>
-      <div class="card" id="lab-active" hidden>
-        <div class="row" style="margin-top:0;justify-content:space-between">
-          <h2>This lab run</h2><span id="lab-run-chip" class="status Running">Waiting</span>
-        </div>
-        <p id="lab-run-phase" class="small" aria-live="polite"></p>
-        <div class="bar indet" id="lab-run-bar" role="progressbar" aria-label="Lab run progress"><span></span></div>
-        <div class="tel-log mono" id="lab-run-log" role="log" aria-label="Lab run log" tabindex="0" hidden></div>
-        <div class="row">
-          <button type="button" class="btn danger" id="lab-stop" hidden>Emergency stop</button>
-          <span id="lab-stop-busy" class="muted" hidden role="status">Stopping…</span>
-        </div>
-        <div id="lab-run-error" class="notice error" role="alert" hidden></div>
-      </div>
-      <section id="lab-mine" aria-label="Your recent lab runs"></section>
-    </div>
-
-    <!-- step 1: upload (single GPU server / study, no control plane) -->
-    <div id="wiz-step-data">
-      <div id="an-unavailable" class="notice warn" hidden></div>
       <div class="tabs" role="tablist" aria-label="Where the data comes from" id="src-tabs" hidden>
         <button type="button" role="tab" id="tab-src-file" aria-controls="src-file" aria-selected="true">Upload a file</button>
         <button type="button" role="tab" id="tab-src-url" aria-controls="src-url" aria-selected="false" tabindex="-1">Import from a link</button>
@@ -2273,7 +2282,6 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
     <div class="page-head"><div><h1 id="h-queue">Queue</h1>
       <p>Benchmarks running now and the ones waiting their turn. The GPU runs one at a time, first come first served.</p></div>
       <a class="btn" href="#/gpu">GPU details</a></div>
-    <div id="qu-lab"></div>
     <div id="qu-running"></div>
     <div id="qu-waiting"></div>
   </section>

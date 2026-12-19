@@ -466,5 +466,15 @@ describe("data preparation on the GPU machine", () => {
     expect((await api(`/api/prep/capture/${r.data.job_id}/start`, { method: "POST", token: u.token })).status).toBe(200);
     const job = await claim();
     expect(Object.keys(job.source.artifacts).sort()).toEqual(["capture.pcap", "manifest.json"]);
+    expect((await api(`/api/prep/jobs/${r.data.job_id}`, { token: u.token })).data.filename).toBe("capture");   // no name given
+  });
+
+  it("a capture is listed under the manifest's run name, cleaned", async () => {
+    const u = await user();
+    await online();
+    const r = await api("/api/prep/capture", { token: u.token, body: {
+      artifacts: sizes(["capture.pcap", "manifest.json"]), max_flows: 20, limits: LIMITS, name: "vm-run-20261220 <b>x</b>" } });
+    expect(r.status).toBe(201);
+    expect((await api(`/api/prep/jobs/${r.data.job_id}`, { token: u.token })).data.filename).toBe("vm-run-20261220 bxb");
   });
 });

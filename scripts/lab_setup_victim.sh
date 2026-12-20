@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# AgentMeter lab: set up the Ubuntu 24.04 victim, Desktop or Server (192.168.56.20).
+# Run as root with the NAT adapter still connected (it downloads packages):
+#   curl -fsSL <url of this file> | bash
+# Safe to run again. See docs/LAB_MANUAL.md for how the lab is used.
+set -euo pipefail
+
+LAB_IP=192.168.56.20
+LAB_NET=192.168.56.0/24
+TZ_NAME=${TZ_NAME:-Asia/Kuala_Lumpur}
+LAB_USER=labuser
+LAB_PASS=sunshine1   # deliberately weak: the Brute Force class has to find it
+
+say() { printf '\n== %s\n' "$*"; }
+[ "$(id -u)" = 0 ] || { echo "Run this as root (sudo -i first)."; exit 1; }
+
+say "Finding the network adapters"
+NAT_IF=$(ip route show default | awk '{print $5; exit}')
+[ -n "$NAT_IF" ] || { echo "No internet route. Connect the NAT adapter and run again."; exit 1; }
+LAB_IF=$(ls /sys/class/net | grep -v -e '^lo$' -e "^${NAT_IF}\$" -e '^docker' -e '^veth' -e '^br-' | head -1 || true)
+[ -n "$LAB_IF" ] || { echo "Only one adapter found. Add a Host-only (VMnet1) adapter in VMware and run again."; exit 1; }
+echo "internet: $NAT_IF   lab: $LAB_IF"
+
+say "Static lab address $LAB_IP on $LAB_IF"
+if systemctl is-active --quiet NetworkManager; then
+  # Ubuntu Desktop: NetworkManager owns the adapters
+  rm -f /etc/netplan/60-lab.yaml
+  nmcli -t -f NAME,DEVICE con show | awk -F: -v d="$LAB_IF" '$2==d && $1!="lab"{print $1}' \
+    | while read -r c; do nmcli con mod "$c" connection.autoconnect no || true; nmcli con down "$c" || true; done
+  nmcli con delete lab >/dev/null 2>&1 || true
+  nmcli con add type ethernet ifname "$LAB_IF" con-name lab \
+    ipv4.method manual ipv4.addresses "$LAB_IP/24" ipv4.never-default yes \
+    ipv6.method disabled connection.autoconnect yes >/dev/null
+  nmcli con up lab >/dev/null
+else
+# Ubuntu Server: netplan with systemd-networkd
+cat > /etc/netplan/60-lab.yaml <<EOF
+network:
+  version: 2
+  ethernets:
+    $LAB_IF:
+      dhcp4: false
+      dhcp6: false
+      addresses: [$LAB_IP/24]
+EOF
+chmod 600 /etc/netplan/60-lab.yaml
+netplan apply
+fi
+sleep 2
+
+say "Time zone $TZ_NAME"
+timedatectl set-timezone "$TZ_NAME"
+
+say "Installing packages (this takes a few minutes)"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q nginx openssh-server tcpdump suricata suricata-update docker.io open-vm-tools curl
+vmware-toolbox-cmd timesync enable >/dev/null 2>&1 || true
+
+say "Web server (nginx on port 80)"
+systemctl enable --now nginx
+
+say "SSH with password login, for the Brute Force class"
+id "$LAB_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$LAB_USER"
+echo "$LAB_USER:$LAB_PASS" | chpasswd
+for f in /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; do
+  if [ -f "$f" ]; then sed -i 's/^\s*PasswordAuthentication\s\+no/PasswordAuthentication yes/' "$f"; fi
+done
+printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' > /etc/ssh/sshd_config.d/10-lab.conf
+systemctl enable ssh >/dev/null 2>&1 || true
+systemctl restart ssh
+
+say "DVWA on port 8080, for the Web Attack class"
+systemctl enable --now docker
+if ! docker ps -a --format '{{.Names}}' | grep -qx dvwa; then
+  docker run -d --restart unless-stopped --name dvwa -p 8080:80 vulnerables/web-dvwa
+else
+  docker start dvwa >/dev/null
+fi
+# create DVWA's database (the "Create / Reset Database" button)
+for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8080/setup.php && break; sleep 2; done
+JAR=$(mktemp)
+TOKEN=$(curl -s -c "$JAR" http://127.0.0.1:8080/setup.php | grep -o "user_token' value='[0-9a-f]*" | grep -o '[0-9a-f]*$' || true)
+curl -s -b "$JAR" -c "$JAR" -o /dev/null \
+  --data "create_db=Create+%2F+Reset+Database&user_token=$TOKEN" http://127.0.0.1:8080/setup.php || true
+rm -f "$JAR"
+
+say "Suricata watching $LAB_IF"
+Y=/etc/suricata/suricata.yaml
+sed -i "s|^\(\s*HOME_NET:\).*|\1 \"[$LAB_NET]\"|" "$Y"
+sed -i "0,/^\(\s*\)- interface: .*/s//\1- interface: $LAB_IF/" "$Y"
+if [ -f /etc/default/suricata ]; then sed -i "s/^IFACE=.*/IFACE=$LAB_IF/" /etc/default/suricata; fi
+suricata-update -q || suricata-update
+suricata -T -c "$Y" -q
+systemctl enable suricata >/dev/null 2>&1 || true
+systemctl restart suricata
+
+say "Check"
+ip -br a show "$LAB_IF"
+for s in nginx ssh docker suricata; do printf '%-9s %s\n' "$s" "$(systemctl is-active "$s")"; done
+printf 'nginx    HTTP %s\n' "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)"
+printf 'DVWA     HTTP %s\n' "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/login.php)"
+date
+echo
+echo "Victim ready. Capture interface is $LAB_IF, so record with:"
+echo "  sudo tcpdump -i $LAB_IF -w capture.pcap"
+echo "Suricata alerts go to /var/log/suricata/eve.json"

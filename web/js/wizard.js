@@ -275,7 +275,7 @@ function capOnEve() {
   var step = function (off) {
     if ($("cap-eve").files[0] !== file) return;
     if (off >= file.size) {
-      if (!n) capSlot("eve", "bad", file.name + ": no Suricata alerts found. Upload eve.json from the victim, or leave it out.");
+      if (!n) capSlot("eve", "ok", "✓ " + file.name + ", no alerts in this capture (adds no IDS baseline)");
       else capSlot("eve", "ok", "✓ " + file.name + ", " + fmtNum(n) + " alert" + (n === 1 ? "" : "s"));
       return;
     }

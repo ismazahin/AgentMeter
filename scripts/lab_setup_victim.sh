@@ -89,11 +89,19 @@ say "Suricata watching $LAB_IF"
 Y=/etc/suricata/suricata.yaml
 sed -i "s|^\(\s*HOME_NET:\).*|\1 \"[$LAB_NET]\"|" "$Y"
 sed -i "0,/^\(\s*\)- interface: .*/s//\1- interface: $LAB_IF/" "$Y"
-if [ -f /etc/default/suricata ]; then sed -i "s/^IFACE=.*/IFACE=$LAB_IF/" /etc/default/suricata; fi
-suricata-update -q || suricata-update
+# Ubuntu's package also names eth0 elsewhere, and eth0 does not exist in a VMware VM
+sed -i "s/\beth0\b/$LAB_IF/g" "$Y"
+if [ -f /etc/default/suricata ]; then sed -i "s/\beth0\b/$LAB_IF/g; s/^IFACE=.*/IFACE=$LAB_IF/" /etc/default/suricata; fi
+suricata-update || true
+RULES=/var/lib/suricata/rules/suricata.rules
+[ -s "$RULES" ] || suricata-update
+[ -s "$RULES" ] || { echo "No Suricata rules were downloaded. Check the NAT adapter and run again."; exit 1; }
 suricata -T -c "$Y" -q
 systemctl enable suricata >/dev/null 2>&1 || true
+systemctl reset-failed suricata >/dev/null 2>&1 || true
 systemctl restart suricata
+sleep 5
+systemctl is-active --quiet suricata || { echo "Suricata did not start:"; tail -n 15 /var/log/suricata/suricata.log; exit 1; }
 
 say "Check"
 ip -br a show "$LAB_IF"

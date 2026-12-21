@@ -85,13 +85,25 @@ curl -s -b "$JAR" -c "$JAR" -o /dev/null \
   --data "create_db=Create+%2F+Reset+Database&user_token=$TOKEN" http://127.0.0.1:8080/setup.php || true
 rm -f "$JAR"
 
-say "Suricata watching $LAB_IF"
+say "Suricata watching $LAB_IF, victim as HOME_NET"
 Y=/etc/suricata/suricata.yaml
-sed -i "s|^\(\s*HOME_NET:\).*|\1 \"[$LAB_NET]\"|" "$Y"
+# HOME_NET is the victim only, not the whole lab subnet. The Kali attacker shares the
+# /24, so with HOME_NET set to the subnet every "EXTERNAL_NET -> HOME_NET" ET rule never
+# matches and Suricata stays silent. Victim-only HOME_NET plus EXTERNAL_NET any fixes it.
+sed -i "s|^\(\s*HOME_NET:\).*|\1 \"[$LAB_IP]\"|" "$Y"
+sed -i "s|^\(\s*EXTERNAL_NET:\).*|\1 \"any\"|" "$Y"
 sed -i "0,/^\(\s*\)- interface: .*/s//\1- interface: $LAB_IF/" "$Y"
 # Ubuntu's package also names eth0 elsewhere, and eth0 does not exist in a VMware VM
 sed -i "s/\beth0\b/$LAB_IF/g" "$Y"
 if [ -f /etc/default/suricata ]; then sed -i "s/\beth0\b/$LAB_IF/g; s/^IFACE=.*/IFACE=$LAB_IF/" /etc/default/suricata; fi
+# Stock ET has no reliable port-scan signature. This local rule detects scan behaviour
+# generically (many SYNs from one source), scoped to non-service ports so a flood to
+# port 80 is not mislabelled as a scan. Ground truth still comes from the manifest.
+mkdir -p /etc/suricata/rules
+cat > /etc/suricata/rules/local.rules <<EOF
+alert tcp any any -> \$HOME_NET ![22,80,8080] (msg:"LOCAL Port scan - many SYN to non-service ports"; flags:S; flow:to_server; detection_filter:track by_src, count 40, seconds 5; classtype:attempted-recon; sid:1000001; rev:2;)
+EOF
+grep -q 'local.rules' "$Y" || sed -i '/^rule-files:/a\  - /etc/suricata/rules/local.rules' "$Y"
 suricata-update || true
 RULES=/var/lib/suricata/rules/suricata.rules
 [ -s "$RULES" ] || suricata-update

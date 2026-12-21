@@ -54,9 +54,10 @@ Leave `tcpdump` running in that terminal for the whole session.
 > port scans. This is baked into [`scripts/lab_setup_victim.sh`](../scripts/lab_setup_victim.sh)
 > and the `lab ready` snapshot. It catches Port Scan, Brute Force and Web Attack well, HTTP
 > Flood weakly, and misses Slow DoS, so a zero-alert eve.json for a Slow DoS run is expected.
-> If you ever rebuild eve.json from a saved pcap offline, run
-> `suricata -r capture.pcap -k none -c /etc/suricata/suricata.yaml -l out/` so that checksum
-> offload artifacts do not flood the log.
+> Each session's eve.json is built by an offline Suricata pass over the capture (step 7), not
+> from this live log. Under a flood the live capture drops packets and fills with stream
+> anomalies that no setting removes, while an offline pass over the full tcpdump capture is
+> clean and deterministic.
 
 ---
 
@@ -136,10 +137,14 @@ password) in a browser, set security to Low, copy the `PHPSESSID` cookie, and ad
 SSH over the lab network. The victim runs an SSH server, Kali does not, so the log goes through the
 victim first. `labuser`'s password is `sunshine1`.
 
-On the victim, put the files where `labuser` can read them:
+On the victim, stage the capture and build this session's eve.json from it with an offline
+Suricata pass (clean and deterministic, unlike the live log):
 
 ```bash
-cp capture.pcap /var/log/suricata/eve.json /tmp/ && chmod 644 /tmp/capture.pcap /tmp/eve.json
+cp capture.pcap /tmp/ && chmod 644 /tmp/capture.pcap
+rm -rf /tmp/sout && mkdir -p /tmp/sout
+suricata -r /tmp/capture.pcap -k none -c /etc/suricata/suricata.yaml -l /tmp/sout 2>/dev/null
+cp /tmp/sout/eve.json /tmp/eve.json && chmod 644 /tmp/eve.json
 ```
 
 On Kali, send the log to the victim:

@@ -92,6 +92,12 @@ Y=/etc/suricata/suricata.yaml
 # matches and Suricata stays silent. Victim-only HOME_NET plus EXTERNAL_NET any fixes it.
 sed -i "s|^\(\s*HOME_NET:\).*|\1 \"[$LAB_IP]\"|" "$Y"
 sed -i "s|^\(\s*EXTERNAL_NET:\).*|\1 \"any\"|" "$Y"
+# The lab NIC offloads TCP checksums, which makes Suricata raise false "invalid checksum"
+# and stream anomalies. Turn checksum validation off to cut that noise. Each session's
+# eve.json is still built by an offline pass over the capture (see the runbook), which is
+# the reliable source: the live log drops packets under a flood and no setting fixes that.
+sed -i "s|^\(\s*checksum-validation:\).*|\1 no|" "$Y"
+sed -i "s|^\(\s*checksum-checks:\).*|\1 no|" "$Y"
 sed -i "0,/^\(\s*\)- interface: .*/s//\1- interface: $LAB_IF/" "$Y"
 # Ubuntu's package also names eth0 elsewhere, and eth0 does not exist in a VMware VM
 sed -i "s/\beth0\b/$LAB_IF/g" "$Y"

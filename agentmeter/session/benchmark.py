@@ -65,13 +65,13 @@ def canonical_models() -> list[str]:
         return []
 
 
-def validate_models(models: list[str]) -> list[str]:
+def validate_models(models: list[str], max_models: int = MAX_MODELS) -> list[str]:
     models = [str(m).strip() for m in models if str(m).strip()]
     if not models:
-        raise SessionError(f"choose 1 to {MAX_MODELS} models to benchmark")
-    if len(models) > MAX_MODELS:
+        raise SessionError(f"choose 1 to {max_models} models to benchmark")
+    if len(models) > max_models:
         raise SessionError(
-            f"at most {MAX_MODELS} models per benchmark session (got {len(models)}: "
+            f"at most {max_models} models per benchmark session (got {len(models)}: "
             f"{', '.join(models)}).")
     if len(set(models)) != len(models):
         raise SessionError(f"duplicate model in {models}")
@@ -87,14 +87,17 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
                     base_config: Optional[str] = None,
                     provider: Optional[str] = None,
                     ids: Any = None, precision: Optional[str] = None,
-                    agents: Optional[int] = None, sample: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+                    agents: Optional[int] = None, sample: Optional[dict[str, Any]] = None,
+                    max_models: int = MAX_MODELS) -> dict[str, Any]:
     """Write session_scenarios.csv + session_config.yaml into run_dir and return
     what the session will do. Raises SessionError / InputContractError.
 
     ids: None/False = every selected flow goes to the LLM agents; True or {"threshold": t} = the
-    IDS gate scores them first and only the flagged flows are triaged (agentmeter/ids)."""
+    IDS gate scores them first and only the flagged flows are triaged (agentmeter/ids).
+    max_models: the web service keeps the default 4; the research CLI (scripts/benchmark.py) raises
+    it so the full 5-model study set can run in one session."""
     run_dir = Path(run_dir).resolve()
-    models = validate_models(models)
+    models = validate_models(models, max_models)
     run = load_input_run(run_dir)               # contract check (input.json + selected_flows)
     meta = run.metadata
     db_path = run_dir / SESSION_DB
@@ -226,14 +229,15 @@ def run_session(run_dir: str | Path, models: list[str], *, base_config: Optional
                 environment: Optional[dict[str, Any]] = None,
                 run_id: Optional[str] = None, ids: Any = None, precision: Optional[str] = None,
                 agents: Optional[int] = None, experiment: Optional[dict[str, Any]] = None,
-                explain: bool = True, sample: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+                explain: bool = True, sample: Optional[dict[str, Any]] = None,
+                max_models: int = MAX_MODELS) -> dict[str, Any]:
     """Prepare, execute (existing sequential runner), score, and write
     <run_dir>/session_results.json. Returns the results payload."""
     from ..run.runner import run_full
     from .scoring import score_session, write_results
 
     plan = prepare_session(run_dir, models, base_config=base_config, provider=provider, ids=ids,
-                           precision=precision, agents=agents, sample=sample)
+                           precision=precision, agents=agents, sample=sample, max_models=max_models)
     if plan.get("ids"):
         from .. import telemetry
         i = plan["ids"]

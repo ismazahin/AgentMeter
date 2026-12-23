@@ -32,7 +32,12 @@ def _fmt(v, spec="{:.4f}"):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("run_dir", help="results/csv_runs/<name> or results/pcap_runs/<name>")
-    ap.add_argument("--models", nargs="+", required=True, help="1 to 4 model ids")
+    ap.add_argument("--models", nargs="+", required=True, help="1 to 5 model ids")
+    ap.add_argument("--max-models", type=int, default=5,
+                    help="per-session model cap (research CLI default 5; the web service keeps 4)")
+    ap.add_argument("--sample-n", type=int, default=None,
+                    help="triage only N alerts, taken in turn from each class so every class is "
+                         "represented (default: all selected flows). Lowers GPU cost.")
     ap.add_argument("--base-config", default=None,
                     help="config to derive the session from (default config.yaml; "
                          "configs/run_full_l4.yaml for hf + 4-bit NF4 on a GPU)")
@@ -42,8 +47,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        sample = {"n": args.sample_n} if args.sample_n else None
         p = run_session(args.run_dir, args.models, base_config=args.base_config,
-                        provider=args.provider, fresh=args.fresh)
+                        provider=args.provider, fresh=args.fresh, max_models=args.max_models,
+                        sample=sample)
     except (SessionError, InputContractError, FileNotFoundError) as e:
         print(f"Rejected: {e}", file=sys.stderr)
         return 2

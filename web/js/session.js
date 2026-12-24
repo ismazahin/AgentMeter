@@ -800,7 +800,7 @@ function renderSession(res, job) {
     '<span class="chip">' + (s.accuracy_available ? "labelled" : "no reference labels") + '</span>' +
     (job.title && vs ? '<span class="chip">' + esc(vs) + '</span>' : "") +
     (s.experiment ? '<a class="chip" id="chip-setups" href="#/session/' + enc(job.job_id) + '/variants" title="The same alerts at several model sizes and numbers of agents">' + s.experiment.total + ' setups</a>'
-      : s.variant && !s.variant.standard ? '<span class="chip" title="Model size and number of agents of this run">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>' : "") +
+      : '<span class="chip" title="Model size and number of agents of this run">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>') +
     '<button type="button" class="chip mono copy-id" data-copy="' + esc(job.job_id) + '" title="Copy the session id ' + esc(job.job_id) + '">ID ' +
       esc((/_([0-9a-f]{32})$/.exec(job.job_id) || [0, job.job_id])[1].slice(0, 8)) + '</button>' +
     (job.owner ? '<span class="chip" title="Started by">' + esc(job.owner) + '</span>' : "");

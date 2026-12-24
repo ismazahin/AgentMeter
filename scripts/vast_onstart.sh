@@ -43,11 +43,16 @@ fi
 
 BRANCH="${AGENTMETER_BRANCH:-claude/cool-ride-mitmzl}"
 cd /workspace
+# Shallow, single-branch clone: the branch history carries old multi-hundred-MB files
+# (CICIDS CSVs, a committed node_modules) that a full clone would drag down before the
+# server can start. --depth 1 fetches only the current snapshot, which is a few MB.
 if [ -d AgentMeter/.git ]; then
-  git -C AgentMeter fetch -q origin "$BRANCH" && git -C AgentMeter checkout -q "$BRANCH" \
-    && git -C AgentMeter pull -q --ff-only origin "$BRANCH" || echo "warning: could not update the code; using what is there"
+  git -C AgentMeter fetch -q --depth 1 origin "$BRANCH" \
+    && git -C AgentMeter checkout -q -B "$BRANCH" FETCH_HEAD \
+    && git -C AgentMeter reset -q --hard FETCH_HEAD || echo "warning: could not update the code; using what is there"
 else
-  git clone -q -b "$BRANCH" https://github.com/ismazahin/AgentMeter.git AgentMeter || { echo "ERROR: git clone failed"; exit 1; }
+  git clone -q --depth 1 --single-branch -b "$BRANCH" https://github.com/ismazahin/AgentMeter.git AgentMeter \
+    || { echo "ERROR: git clone failed"; exit 1; }
 fi
 cd /workspace/AgentMeter
 echo "code: $(git log --oneline -1)"

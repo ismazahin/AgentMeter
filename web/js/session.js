@@ -799,11 +799,17 @@ function renderSession(res, job) {
     '<span class="chip">' + fmtNum(s.n_flows) + ' flows</span><span class="chip">' + esc((s.source_type || "").toUpperCase()) + '</span>' +
     '<span class="chip">' + (s.accuracy_available ? "labelled" : "no reference labels") + '</span>' +
     (job.title && vs ? '<span class="chip">' + esc(vs) + '</span>' : "") +
-    (s.experiment ? '<a class="chip" id="chip-setups" href="#/session/' + enc(job.job_id) + '/variants" title="The same alerts at several model sizes and numbers of agents">' + s.experiment.total + ' setups</a>'
-      : '<span class="chip" title="Model size and number of agents of this run">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>') +
+    (s.experiment ? '<a class="chip" id="chip-setups" href="#/session/' + enc(job.job_id) + '/variants" title="The same alerts at several model sizes and numbers of agents">' + s.experiment.total + ' setups</a>' : "") +
     '<button type="button" class="chip mono copy-id" data-copy="' + esc(job.job_id) + '" title="Copy the session id ' + esc(job.job_id) + '">ID ' +
       esc((/_([0-9a-f]{32})$/.exec(job.job_id) || [0, job.job_id])[1].slice(0, 8)) + '</button>' +
     (job.owner ? '<span class="chip" title="Started by">' + esc(job.owner) + '</span>' : "");
+  // Prominent setup line for a single-setup session. A comparison (experiment) shows its setups
+  // in the run bar and the "setups" chip instead, so hide this there.
+  var setupEl = $("session-setup");
+  if (setupEl) {
+    setupEl.hidden = !!s.experiment;
+    setupEl.innerHTML = s.experiment ? "" : '<span class="k">Setup</span><span class="v">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>';
+  }
   setDl($("svc-dl-pdf"), pdfPath(job), "agentmeter_report_" + job.job_id + ".pdf");
   $("svc-dl-pdf").hidden = false;
   $("session-again").hidden = false; $("session-again-note").hidden = true;      // a fresh upload every time

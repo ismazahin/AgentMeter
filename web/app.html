@@ -1039,6 +1039,9 @@
   .stab-mark { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; background: var(--text); box-shadow: 0 0 0 2px var(--surface); border-radius: 2px; }
   .stab-axis > div span:last-child { transform: translateX(2px); }
   .stab-text { margin: 4px 0 0; }
+  .session-setup { margin-top: 10px; display: inline-flex; align-items: center; gap: 8px; }
+  .session-setup .k { font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+  .session-setup .v { font-size: 15px; font-weight: 700; padding: 5px 14px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
   .hbar { display: grid; grid-template-columns: minmax(110px, 200px) 1fr minmax(84px, auto); gap: 10px; align-items: center; font-size: 14px; }
   .hbar .lbl { overflow-wrap: anywhere; font-weight: 600; }
   .hbar .track { height: 18px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
@@ -2191,6 +2194,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
         <p class="small muted" style="margin:0">Session</p>
         <h1 id="h-session">Session</h1>
         <div class="chips" id="session-chips" style="margin-top:8px"></div>
+        <div class="session-setup" id="session-setup" hidden></div>
       </div>
       <div class="actions" style="margin-top:0">
         <a class="btn" id="session-again" href="#/new" hidden>New benchmark</a>

@@ -2106,7 +2106,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
           <button type="button" class="btn small-btn" id="wiz-preset-save">Save these choices as a preset</button>
           <button type="button" class="btn small-btn danger-lite" id="wiz-preset-del" hidden>Delete preset</button>
         </div>
-        <details class="cmp-box" id="cmp-box">
+        <details class="cmp-box" id="cmp-box" open>
           <summary><b>Compare model sizes and number of agents</b> <span class="muted small">(optional)</span></summary>
           <p class="small muted" style="margin:6px 0 10px">Tick more than one to compare. Each combination is its own run on the same flows, one after another on the GPU, and the session shows them side by side in charts. Leave as is for a standard benchmark.</p>
           <p class="cmp-label">Model size</p>

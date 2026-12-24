@@ -2214,7 +2214,7 @@
     "tags": [
      "Data preparation"
     ],
-    "summary": "A new capture upload: capture.pcap + manifest.json, optional eve.json (returns an upload URL per file)",
+    "summary": "A new capture upload: capture.pcap + manifest.json, optional eve.json (returns the upload URLs for each file's parts)",
     "security": [
      {
       "userToken": []
@@ -2285,7 +2285,7 @@
       }
      }
     },
-    "description": "A capture of staged attacks the user ran by hand (docs/LAB_MANUAL.md). The manifest is the ground truth (from scripts/make_manifest.py); flows are labelled from it on the GPU, never from a detector. Returns {job_id, status: uploading, uploads: {name: url}, max_bytes}; PUT each file, then call /start.",
+    "description": "A capture of staged attacks the user ran by hand (docs/LAB_MANUAL.md). The manifest is the ground truth (from scripts/make_manifest.py), and flows are labelled from it on the GPU, never from a detector. A large capture.pcap or eve.json is gzipped in the browser and split into parts no larger than one Storage object, so it is no longer capped at a single object. Returns {job_id, status: uploading, uploads: {name: [part_url]}, part_bytes, max_bytes}. PUT each part of each file in order, then call /start.",
     "requestBody": {
      "required": true,
      "content": {
@@ -2295,7 +2295,7 @@
         "properties": {
          "artifacts": {
           "type": "object",
-          "description": "object {capture.pcap: size_bytes, manifest.json: size_bytes, eve.json?: size_bytes}"
+          "description": "object {capture.pcap: {size, parts}, manifest.json: {size, parts}, eve.json?: {size, parts}} where size is the stored (possibly compressed) byte count and parts is how many Storage objects it is split into. A bare number is also accepted and means one part."
          },
          "max_flows": {
           "type": "integer",

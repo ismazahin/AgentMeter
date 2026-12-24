@@ -197,15 +197,19 @@ def prepare_lab(artifacts: dict[str, Path], *, source: dict[str, Any], results_r
 
     report = progress or (lambda **kw: None)
     started = _now()
+    # The browser may compress the big artifacts (capture.pcap, eve.json, nginx_access.json) with
+    # gzip before upload; open each one if it is gzipped (gunzip_if_needed is a no-op otherwise, so a
+    # plain file is untouched and the bytes are identical). manifest.json is small and sent as-is.
     pcap_path = artifacts.get("capture.pcap")
     if not pcap_path or not Path(pcap_path).is_file() or Path(pcap_path).stat().st_size == 0:
         raise PrepareError("the lab capture (capture.pcap) is missing or empty", "invalid_file", 400)
+    pcap_path = gunzip_if_needed(Path(pcap_path))
     try:
         manifest = json.loads(Path(artifacts["manifest.json"]).read_text(encoding="utf-8"))
     except (KeyError, OSError, ValueError) as e:
         raise PrepareError(f"the lab manifest.json could not be read: {e}", "invalid_file", 400) from e
-    nginx_rows = lab_ingest.read_jsonl(artifacts["nginx_access.json"]) if artifacts.get("nginx_access.json") else []
-    eve_rows = lab_ingest.read_jsonl(artifacts["eve.json"]) if artifacts.get("eve.json") else []
+    nginx_rows = lab_ingest.read_jsonl(gunzip_if_needed(Path(artifacts["nginx_access.json"]))) if artifacts.get("nginx_access.json") else []
+    eve_rows = lab_ingest.read_jsonl(gunzip_if_needed(Path(artifacts["eve.json"]))) if artifacts.get("eve.json") else []
     out_root = Path(results_root) / "pcap_runs"
     ids_path = None if ids in (None, False) else (None if ids is True else Path(ids))
     report(phase="validating", message="validating the lab capture")

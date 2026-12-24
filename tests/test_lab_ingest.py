@@ -335,3 +335,60 @@ def test_prepare_lab_produces_a_labelled_prepared_set(tmp_path, monkeypatch):
         assert (run_dir / f).is_file()
         assert f in man["prepared_set"]["files"]
     assert json.loads((run_dir / "lab_manifest.json").read_text())["hosts"]["attacker"] == ATTACKER
+
+
+def test_prepare_lab_reads_gzipped_artifacts_byte_identically(tmp_path, monkeypatch):
+    """A large capture.pcap or eve.json is gzipped in the browser before upload. prepare_lab opens
+    each gzipped artifact and produces exactly the prepared set it would from the raw files, so the
+    honest labels and the prepared-set hash are unchanged."""
+    import gzip
+
+    from agentmeter.ingest import run as ingest_run
+    from agentmeter.server import prepare as P
+
+    pool = make_flows([
+        {"flow_id": "b0", "src_ip": BENIGN_H, "dst_ip": NGINX, "src_port": 51000, "dst_port": 80, "start": BASE + 20, "dur_s": 3},
+        {"flow_id": "a0", "src_ip": ATTACKER, "dst_ip": NGINX, "src_port": 60000, "dst_port": 80, "start": BASE + 120, "dur_s": 4},
+    ])
+    monkeypatch.setattr(ingest_run, "_sample_capture", lambda src, **kw: (src, {"method": "full_capture", "windows": []}))
+    monkeypatch.setattr(ingest_run.pcap, "validate_pcap", lambda p: _FakeStats())
+    monkeypatch.setattr(ingest_run.flows, "extract_flows", lambda p, **kw: _fake_extraction(pool))
+
+    m = manifest([
+        win("Benign", BENIGN_H, [NGINX, JUICE], BASE, BASE + 300, "benign"),
+        win("Web Attack", ATTACKER, [NGINX], BASE + 100, BASE + 160, "web_attack"),
+    ])
+    pcap_bytes = b"\xd4\xc3\xb2\xa1fake-pcap-bytes"
+    eve_text = "\n".join(json.dumps(e) for e in [
+        {"event_type": "alert", "timestamp": _utc(BASE + 21), "proto": "TCP", "src_ip": BENIGN_H,
+         "src_port": 51000, "dest_ip": NGINX, "dest_port": 80,
+         "alert": {"signature_id": 1, "category": "Misc", "severity": 3, "signature": "ET a"}},
+        {"event_type": "alert", "timestamp": _utc(BASE + 122), "proto": "TCP", "src_ip": ATTACKER,
+         "src_port": 60000, "dest_ip": NGINX, "dest_port": 80,
+         "alert": {"signature_id": 2, "category": "Web Application Attack", "severity": 1, "signature": "ET sqli"}},
+    ]) + "\n"
+
+    def run_once(dirname, gz):
+        d = tmp_path / dirname
+        d.mkdir()
+        pcap_p, eve_p = d / "capture.pcap", d / "eve.json"
+        if gz:                                            # same file names, gzip content (the browser's upload)
+            pcap_p.write_bytes(gzip.compress(pcap_bytes))
+            eve_p.write_bytes(gzip.compress(eve_text.encode()))
+        else:
+            pcap_p.write_bytes(pcap_bytes)
+            eve_p.write_text(eve_text, encoding="utf-8")
+        man_p = d / "manifest.json"
+        man_p.write_text(json.dumps(m), encoding="utf-8")
+        res = d / "results"
+        P.prepare_lab({"capture.pcap": pcap_p, "manifest.json": man_p, "eve.json": eve_p},
+                      source={"kind": "lab", "lab_run_id": "lab_test_0001"}, results_root=res,
+                      name="labset", max_flows=50,
+                      limits={"max_pcap_packets": None, "max_pcap_flows": None, "pcap_windows": None}, ids=None)
+        return res / "pcap_runs" / "labset"
+
+    raw, zipped = run_once("raw", False), run_once("gz", True)
+    for f in ("features.csv", "labels.csv"):
+        assert (zipped / f).read_bytes() == (raw / f).read_bytes(), f      # byte-identical data
+    sha = lambda p: json.loads((p / "manifest.json").read_text())["prepared_set"]["content_sha256"]
+    assert sha(zipped) == sha(raw)                                          # same prepared-set hash

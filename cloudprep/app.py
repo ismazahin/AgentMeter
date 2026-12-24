@@ -303,6 +303,17 @@ def run_job(job: dict, rep: Reporter, work_root: Path) -> bool:
 REQUIRED = ("job_id", "source", "max_flows", "limits", "outputs", "report_url", "report_path")
 
 
+def _is_url(v: Any) -> bool:
+    return isinstance(v, str) and v.startswith(("https://", "http://"))
+
+
+def _is_download(v: Any) -> bool:
+    """A single-use download: one URL, or a non-empty list of URLs (a file uploaded in parts)."""
+    if isinstance(v, (list, tuple)):
+        return len(v) > 0 and all(_is_url(u) for u in v)
+    return _is_url(v)
+
+
 def validate(job: Any) -> Optional[str]:
     if not isinstance(job, dict):
         return "body must be a JSON object"
@@ -315,10 +326,11 @@ def validate(job: Any) -> Optional[str]:
     if src.get("kind") == "lab":
         arts = src.get("artifacts")
         # capture.pcap + manifest.json are required; eve.json and nginx_access.json are optional (a
-        # browser-uploaded capture may have neither). Any artifact that IS given must be a real URL.
-        if not isinstance(arts, dict) or not all(str(arts.get(n, "")).startswith(("https://", "http://")) for n in LAB_REQUIRED):
+        # browser-uploaded capture may have neither). Any artifact that IS given is a download URL,
+        # or a non-empty list of them when the file was uploaded in parts (_download joins them).
+        if not isinstance(arts, dict) or not all(_is_download(arts.get(n)) for n in LAB_REQUIRED):
             return "source.artifacts needs a download URL for " + ", ".join(LAB_REQUIRED)
-        if any(n in arts and not str(arts.get(n, "")).startswith(("https://", "http://")) for n in LAB_OPTIONAL):
+        if any(n in arts and not _is_download(arts.get(n)) for n in LAB_OPTIONAL):
             return "source.artifacts URLs must be http(s) for " + ", ".join(LAB_OPTIONAL)
     elif not str(src.get("url", "")).startswith(("https://", "http://")):
         return "source must be {kind: file|url, url}"

@@ -80,12 +80,27 @@ const inputKeys = (r: Pick<Row, "id" | "filename" | "options_json">): string[] =
 };
 const outKey = (id: string, name: string) => `prep/${id}/out/${name}`;
 
+// A labelled capture's artifact may itself be larger than one Storage object, so it is uploaded in
+// parts the same way: <base>.part0, .part1, … The base key and the part count per artifact live in
+// options_json (lab_keys, lab_parts). One part means the base key with no suffix.
+function labKeyList(base: string, parts: number): string[] {
+  const n = Math.max(1, Math.min(MAX_PARTS, parts | 0));
+  return n === 1 ? [base] : Array.from({ length: n }, (_, i) => `${base}.part${i}`);
+}
+const labParts = (opts: Record<string, any>): Record<string, number> =>
+  (opts.lab_parts && typeof opts.lab_parts === "object") ? opts.lab_parts : {};
+
 /** The stored input of a job, to delete when it fails or expires: an uploaded file's part(s), or a
- *  labelled capture's artifacts (their keys live in options_json.lab_keys). */
+ *  labelled capture's artifacts (their base keys live in options_json.lab_keys, parts in lab_parts). */
 function sourceKeys(r: Pick<Row, "id" | "filename" | "options_json" | "source_kind">): string[] {
   if (r.source_kind === "file" && r.filename) return inputKeys(r);
   if (r.source_kind === "lab") {
-    try { return Object.values(JSON.parse(r.options_json || "{}").lab_keys || {}) as string[]; } catch { return []; }
+    try {
+      const opts = JSON.parse(r.options_json || "{}");
+      const parts = labParts(opts);
+      return Object.entries((opts.lab_keys || {}) as Record<string, string>)
+        .flatMap(([n, base]) => labKeyList(base, parts[n] || 1));
+    } catch { return []; }
   }
   return [];
 }
@@ -328,13 +343,19 @@ async function jobBody(env: Env, r: Row): Promise<Record<string, unknown>> {
     }
     source = { kind: "file", url: urls[0], ...(urls.length > 1 ? { urls } : {}) };
   } else if (r.source_kind === "lab") {
-    // A labelled capture uploaded in the browser (createCaptureJob). Its artifacts live in Storage;
-    // hand the service a single-use download URL for each one present, keyed by name.
-    const artifacts: Record<string, string> = {};
-    for (const [n, k] of Object.entries((opts.lab_keys || {}) as Record<string, string>)) {
-      const u = await env.STORE.signedDownloadUrl(k, URL_GET_S);
-      if (!u) throw new Error("this storage cannot hand out download URLs");
-      artifacts[n] = u;
+    // A labelled capture uploaded in the browser (createCaptureJob). Its artifacts live in Storage,
+    // each in one or more parts; hand the service a single-use download URL for every part, keyed by
+    // name. One part is a bare URL, several are a list the service joins in order (_download).
+    const artifacts: Record<string, string | string[]> = {};
+    const parts = labParts(opts);
+    for (const [n, base] of Object.entries((opts.lab_keys || {}) as Record<string, string>)) {
+      const urls: string[] = [];
+      for (const k of labKeyList(base, parts[n] || 1)) {
+        const u = await env.STORE.signedDownloadUrl(k, URL_GET_S);
+        if (!u) throw new Error("this storage cannot hand out download URLs");
+        urls.push(u);
+      }
+      artifacts[n] = urls.length === 1 ? urls[0] : urls;
     }
     source = { kind: "lab", artifacts, lab_run_id: opts.lab_run_id ?? null, scenario_set: opts.scenario_set ?? null };
   } else source = { kind: "url", url: r.url };
@@ -619,16 +640,28 @@ export async function createCaptureJob(req: Request, env: Env): Promise<Response
   const maxFlows = Number(b.max_flows);
   if (!Number.isInteger(maxFlows) || maxFlows < 1 || maxFlows > 500) fail(400, "bad_request", "max_flows: 1 to 500");
   const art = (b.artifacts && typeof b.artifacts === "object") ? b.artifacts as Record<string, unknown> : {};
+  // Each artifact is {size, parts} (its stored, possibly compressed, byte count and how many Storage
+  // objects it is split into); a bare number means one part. A large capture or eve.json is gzipped
+  // and split in the browser the same way an uploaded file is, so the per-object limit no longer caps
+  // the whole capture.
+  const sizeOf = (v: unknown): number => Number(v && typeof v === "object" ? (v as any).size : v);
+  const partsOfArt = (v: unknown): number => {
+    const p = v && typeof v === "object" ? Number((v as any).parts) : 1;
+    return Number.isInteger(p) && p >= 1 ? p : 1;
+  };
   for (const n of CAPTURE_REQUIRED) {
-    const s = Number(art[n]);
+    const s = sizeOf(art[n]);
     if (!Number.isInteger(s) || s < 1) fail(400, "bad_request", `artifacts.${n}: its size in bytes (required)`);
   }
-  const names = CAPTURE_ARTIFACTS.filter((n) => Number.isInteger(Number(art[n])) && Number(art[n]) >= 1);
+  const names = CAPTURE_ARTIFACTS.filter((n) => Number.isInteger(sizeOf(art[n])) && sizeOf(art[n]) >= 1);
   const maxBytes = await maxUploadBytes(env);
+  const partsFor: Record<string, number> = {};
   let total = 0;
   for (const n of names) {
-    const s = Number(art[n]);
-    if (s > maxBytes) fail(413, "too_large", `${n} is larger than ${Math.round(maxBytes / 2 ** 20)} MB. Prepare a smaller capture, or sample the PCAP first.`);
+    const s = sizeOf(art[n]), parts = partsOfArt(art[n]);
+    if (parts > MAX_PARTS || s > maxBytes * parts || Math.ceil(s / maxBytes) > parts)
+      fail(413, "too_large", `${n} is too large to upload. Each file can be up to ${MAX_PARTS} parts of ${Math.round(maxBytes / 2 ** 20)} MB after compression.`);
+    partsFor[n] = parts;
     total += s;
   }
   await housekeeping(env);
@@ -644,35 +677,46 @@ export async function createCaptureJob(req: Request, env: Env): Promise<Response
   const id = randomHex(16), t = nowIso();
   const labKeys = Object.fromEntries(names.map((n) => [n, captureKey(id, n)]));
   const options = {
-    source: "capture", lab_keys: labKeys, scenario_set: [] as string[],
+    source: "capture", lab_keys: labKeys, lab_parts: partsFor, scenario_set: [] as string[],
     max_flows: Math.max(1, Math.min(500, Math.floor(maxFlows))), other_attack: false, limits: cleanLimits(b.limits),
   };
   await env.DB.prepare(
     `INSERT INTO prep_jobs (id, owner_id, status, source_kind, filename, url, size_bytes, options_json, phase, log_json, created_at, updated_at)
      VALUES (?,?,'uploading','lab',?,NULL,?,?,'uploading','[]',?,?)`,
   ).bind(id, a.user.id, label || "capture", total, JSON.stringify(options), t, t).run();
-  const uploads: Record<string, string> = {};
+  // one signed PUT URL per part of each artifact; the browser PUTs them in order, then calls /start
+  const uploads: Record<string, string[]> = {};
   for (const n of names) {
-    const u = await env.STORE.signedUploadUrl(labKeys[n]);
-    if (!u) fail(409, "cloud_prep_unavailable", "this storage cannot hand out upload URLs");
-    uploads[n] = u!;
+    const urls: string[] = [];
+    for (const k of labKeyList(labKeys[n], partsFor[n])) {
+      const u = await env.STORE.signedUploadUrl(k);
+      if (!u) fail(409, "cloud_prep_unavailable", "this storage cannot hand out upload URLs");
+      urls.push(u!);
+    }
+    uploads[n] = urls;
   }
-  return json({ job_id: id, status: "uploading", uploads, max_bytes: maxBytes }, 201);
+  return json({ job_id: id, status: "uploading", uploads, part_bytes: maxBytes, max_bytes: maxBytes }, 201);
 }
 
 /** POST /api/prep/capture/:id/start — the artifacts are in Storage: onto the waiting list. */
 export async function startCaptureJob(req: Request, env: Env, id: string): Promise<Response> {
   const r = await mine(req, env, id);
   if (r.source_kind !== "lab" || r.status !== "uploading") fail(409, "not_uploading", `this upload is ${r.status}`);
-  let labKeys: Record<string, string> = {};
-  try { labKeys = JSON.parse(r.options_json || "{}").lab_keys || {}; } catch { /* none */ }
-  for (const n of CAPTURE_REQUIRED) {
-    if (!labKeys[n]) fail(409, "not_uploaded", `${n} was not part of this upload`);
-    if ((await env.STORE.size(labKeys[n])) === null) fail(409, "not_uploaded", `${n} is not uploaded yet`);
+  let opts: Record<string, any> = {};
+  try { opts = JSON.parse(r.options_json || "{}"); } catch { /* none */ }
+  const labKeys: Record<string, string> = opts.lab_keys || {};
+  const parts = labParts(opts);
+  for (const n of CAPTURE_REQUIRED) if (!labKeys[n]) fail(409, "not_uploaded", `${n} was not part of this upload`);
+  // every part of every declared artifact must be in Storage, and together add up to what was declared
+  let total = 0;
+  for (const [n, base] of Object.entries(labKeys)) {
+    for (const [i, k] of labKeyList(base, parts[n] || 1).entries()) {
+      const s = await env.STORE.size(k);
+      if (s === null) fail(409, "not_uploaded", (parts[n] || 1) > 1 ? `${n} part ${i + 1} is not uploaded yet` : `${n} is not uploaded yet`);
+      total += s!;
+    }
   }
-  for (const [n, k] of Object.entries(labKeys)) {     // an optional artifact that was declared but never arrived
-    if ((await env.STORE.size(k)) === null) fail(409, "not_uploaded", `${n} is not uploaded yet`);
-  }
+  if (r.size_bytes != null && total !== r.size_bytes) fail(409, "size_mismatch", `storage holds ${total} bytes, expected ${r.size_bytes}`);
   await enqueue(env, id);
   return json({ job_id: id, status: "waiting" });
 }

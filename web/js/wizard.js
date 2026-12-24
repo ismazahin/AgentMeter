@@ -310,34 +310,56 @@ $("cap-form").addEventListener("submit", function (ev) {
   }
   if (CAP.spanErr) { showError(err, { error: "The capture cannot be read: " + CAP.spanErr }); return; }
   if (!CAP.manifest) { showError(err, { error: CAP.manifestErr ? "The manifest cannot be used: " + CAP.manifestErr : "The manifest is still being read. Try again in a moment." }); return; }
-  var files = capFiles(), artifacts = {};
-  files.forEach(function (f) { artifacts[f.name] = f.file.size; });
-  var body = { max_flows: Math.max(1, Math.min(500, parseInt($("cap-max-flows").value || "200", 10) || 200)),
-               artifacts: artifacts, limits: (CONFIG && CONFIG.limits) || {}, name: CAP.manifest.runId || $("cap-pcap").files[0].name };
+  var files = capFiles();
+  var maxB = ((BACKEND && BACKEND.cloud_prep_max_mb) || 50) * 1024 * 1024, maxParts = (typeof AN_MAX_PARTS === "number" ? AN_MAX_PARTS : 20);
   var fail = function (d) { btn.disabled = false; busy.hidden = true; $("cap-where").hidden = false; showError(err, d); };
-  btn.disabled = true; busy.hidden = false; $("cap-where").hidden = true; busy.textContent = "Saving your upload…";
-  cpFetch("/api/prep/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
-    if (!r.ok) { fail(r.data); return; }
-    var id = r.data.job_id, uploads = r.data.uploads || {};
-    // each file in turn; a failed PUT is retried (3 tries) before the whole upload gives up
-    var put = function (f, tries) {
-      busy.textContent = "Uploading " + f.name + "…" + (tries ? " (trying again)" : "");
-      return fetch(uploads[f.name], { method: "PUT", body: f.file, headers: { "content-type": CAP_CTYPE[f.name] || "application/octet-stream" } }).then(function (u) {
-        if (!u.ok) throw new Error("storage answered HTTP " + u.status);
-      }).catch(function (e) {
-        if (tries >= 2) throw e;
-        return new Promise(function (res) { setTimeout(res, 2000 * (tries + 1)); }).then(function () { return put(f, tries + 1); });
-      });
-    };
-    files.filter(function (f) { return uploads[f.name]; }).reduce(function (chain, f) { return chain.then(function () { return put(f, 0); }); }, Promise.resolve()).then(function () {
-      busy.textContent = "Preparing…";
-      return cpFetch("/api/prep/capture/" + enc(id) + "/start", { method: "POST" });
-    }).then(function (st) {
-      if (!st.ok) { fail(st.data); return; }
-      btn.disabled = false; busy.hidden = true; $("cap-where").hidden = false;
-      location.hash = "#/new/prep/" + enc(id);
-    }, function (e) { fail({ error: "The upload failed (" + e.message + "). Try again.", code: "upload_failed" }); });
+  btn.disabled = true; busy.hidden = false; $("cap-where").hidden = true; busy.textContent = "Compressing your files…";
+  // The big artifacts (capture.pcap, eve.json) are compressed in the browser and, like an uploaded
+  // file, split into parts no larger than one Storage object, so even a large capture fits. The
+  // ground truth (manifest.json) is tiny and sent as it is, so the honest labels are untouched.
+  var prep = files.map(function (f) {
+    var gz = f.name !== "manifest.json";
+    return (gz ? gzipFile(f.file) : Promise.resolve(f.file)).then(function (blob) {
+      return { name: f.name, blob: blob, gz: gz && blob !== f.file, orig: f.file.size, parts: Math.max(1, Math.ceil(blob.size / maxB)) };
+    });
   });
+  Promise.all(prep).then(function (arts) {
+    var over = arts.filter(function (a) { return a.parts > maxParts; })[0];
+    if (over) { fail({ error: over.name + " is too large to upload. Files can be up to " + fmtSize(maxB * maxParts) + " after compression.", code: "too_large" }); return; }
+    var artifacts = {};
+    arts.forEach(function (a) { artifacts[a.name] = { size: a.blob.size, parts: a.parts }; });
+    var body = { max_flows: Math.max(1, Math.min(500, parseInt($("cap-max-flows").value || "200", 10) || 200)),
+                 artifacts: artifacts, limits: (CONFIG && CONFIG.limits) || {}, name: CAP.manifest.runId || $("cap-pcap").files[0].name };
+    busy.textContent = "Saving your upload…";
+    cpFetch("/api/prep/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      if (!r.ok) { fail(r.data); return; }
+      var id = r.data.job_id, uploads = r.data.uploads || {};
+      // each part of each artifact in turn; a failed PUT is retried (3 tries) before giving up
+      var putPart = function (a, i, tries) {
+        var chunk = a.blob.slice(i * maxB, Math.min(a.blob.size, (i + 1) * maxB));
+        var ctype = a.gz ? "application/gzip" : (CAP_CTYPE[a.name] || "application/octet-stream");
+        busy.textContent = "Uploading " + a.name + (a.parts > 1 ? ", part " + (i + 1) + " of " + a.parts : "") +
+          (a.gz ? " (compressed from " + fmtSize(a.orig) + ")" : "") + (tries ? " (trying again)" : "") + "…";
+        return fetch((uploads[a.name] || [])[i], { method: "PUT", body: chunk, headers: { "content-type": ctype } }).then(function (u) {
+          if (!u.ok) throw new Error("storage answered HTTP " + u.status);
+        }).catch(function (e) {
+          if (tries >= 2) throw e;
+          return new Promise(function (res) { setTimeout(res, 2000 * (tries + 1)); }).then(function () { return putPart(a, i, tries + 1); });
+        });
+      };
+      // one flat chain over every part of every artifact
+      var steps = [];
+      arts.forEach(function (a) { if ((uploads[a.name] || []).length) for (var i = 0; i < a.parts; i++) steps.push([a, i]); });
+      steps.reduce(function (chain, s) { return chain.then(function () { return putPart(s[0], s[1], 0); }); }, Promise.resolve()).then(function () {
+        busy.textContent = "Preparing…";
+        return cpFetch("/api/prep/capture/" + enc(id) + "/start", { method: "POST" });
+      }).then(function (st) {
+        if (!st.ok) { fail(st.data); return; }
+        btn.disabled = false; busy.hidden = true; $("cap-where").hidden = false;
+        location.hash = "#/new/prep/" + enc(id);
+      }, function (e) { fail({ error: "The upload failed (" + e.message + "). Try again.", code: "upload_failed" }); });
+    });
+  }, function (e) { fail({ error: "Could not compress the files in this browser (" + e.message + ").", code: "compress_failed" }); });
 });
 
 $("svc-upload-form").addEventListener("submit", function (ev) {

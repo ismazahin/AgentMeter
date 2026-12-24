@@ -318,6 +318,25 @@ def test_keepalive_is_a_signed_heartbeat_without_a_log_entry():
     assert headers["X-AM-Signature"] == sign("s3cret", "POST", "/api/prep/jobs/j1/events", headers["X-AM-Timestamp"], body)
 
 
+def test_a_lab_artifact_may_arrive_as_one_url_or_a_list_of_parts():
+    """A browser-uploaded capture whose capture.pcap or eve.json was gzipped and split into parts
+    hands the service a list of download URLs per artifact; validate accepts a URL or a non-empty
+    list of URLs, and _download joins the list."""
+    def lab_job(arts):
+        return {"job_id": "j1", "source": {"kind": "lab", "artifacts": arts}, "max_flows": 20,
+                "limits": LIMITS, "report_url": "https://cp/x", "report_path": "/x",
+                "outputs": {n: "https://s/out/" + n for n in C.FILES + C.LAB_OUT}}
+    u = "https://s/in/"
+    one = {"capture.pcap": u + "pcap", "manifest.json": u + "man"}
+    parts = {"capture.pcap": [u + "p0", u + "p1", u + "p2"], "manifest.json": u + "man",
+             "eve.json": [u + "e0", u + "e1"]}
+    assert C.validate(lab_job(one)) is None
+    assert C.validate(lab_job(parts)) is None
+    assert C.validate(lab_job({"capture.pcap": [], "manifest.json": u + "man"}))      # empty list refused
+    assert C.validate(lab_job({"capture.pcap": [u + "p", "file:///etc/passwd"], "manifest.json": u + "m"}))  # non-http refused
+    assert C.validate(lab_job({"capture.pcap": u + "pcap"}))                          # manifest.json missing
+
+
 def test_a_file_uploaded_in_parts_is_joined_in_order(tmp_path):
     from cloudprep.app import _download
     parts = []

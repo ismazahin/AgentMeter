@@ -66,7 +66,7 @@ ENVF=/root/agentmeter.env
            CLOUD_PREP_TUNNEL_TOKEN CLOUD_PREP_HOSTNAME; do
     [ -n "${!v:-}" ] && printf "export %s=%q\n" "$v" "${!v}"
   done
-  printf "export AGENTMETER_ALLOWED_ORIGINS=%q\n" "${AGENTMETER_ALLOWED_ORIGINS:-https://agentmeter.win,https://www.agentmeter.win,https://agentmeter.pages.dev}"
+  printf "export AGENTMETER_ALLOWED_ORIGINS=%q\n" "${AGENTMETER_ALLOWED_ORIGINS:-https://agentmeter.win}"
   printf "export IDLE_MIN=%q\n" "${IDLE_MIN:-60}"
 } > "$ENVF"
 

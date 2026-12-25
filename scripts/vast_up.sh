@@ -75,10 +75,21 @@ if [ "${SKIP_INSTALL:-0}" != "1" ]; then
   python3 -m pip install -q --upgrade pip
   python3 -m pip install -q -r requirements.txt -r requirements-gpu.txt -r requirements-pcap.txt
   python3 -m pip install -q --no-deps cicflowmeter==0.2.0
-  # the full PDF report (WeasyPrint) needs Pango; without it the plain PDF report is used
-  python3 -c "import ctypes.util,sys; sys.exit(0 if ctypes.util.find_library('pango-1.0') and ctypes.util.find_library('pangoft2-1.0') else 1)" \
-    || { apt-get update -qq && apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 >/dev/null; apt-get install -y -qq libharfbuzz-subset0 >/dev/null 2>&1 || true; } \
-    || say "Pango not installed: PDF reports use the plain layout"
+  # The full PDF report (WeasyPrint) needs Pango's native libraries. Install them, then verify
+  # WeasyPrint can actually RENDER - a library-presence check is not enough and the report
+  # silently drops to the plain fallback when rendering fails, so make any failure loud here.
+  apt-get update -qq >/dev/null 2>&1 || true
+  apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b >/dev/null 2>&1 \
+    || apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 >/dev/null 2>&1 || true
+  if python3 -c "import weasyprint; weasyprint.HTML(string='<p>ok</p>').write_pdf()" >/dev/null 2>&1; then
+    say "2/6 WeasyPrint OK: full PDF report enabled"
+  else
+    printf '\n\033[1;31m%s\033[0m\n' "########################################################################"
+    printf '\033[1;31m%s\033[0m\n'   "## WEASYPRINT CANNOT RENDER - reports will use the PLAIN fallback     ##"
+    printf '\033[1;31m%s\033[0m\n'   "## layout. Fix the Pango / WeasyPrint install before relying on a      ##"
+    printf '\033[1;31m%s\033[0m\n'   "## report. Diagnose with:  python3 -c 'import weasyprint'              ##"
+    printf '\033[1;31m%s\033[0m\n'   "########################################################################"
+  fi
 else
   say "2/6 skipping install (SKIP_INSTALL=1)"
 fi

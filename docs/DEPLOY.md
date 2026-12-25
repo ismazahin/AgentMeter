@@ -113,12 +113,12 @@ with the one-time copy of that data to Supabase.)
 
 ## Uploads, URL import and where requests go
 
-**Browser uploads go straight to the backend through the tunnel, never through a
-Vercel function.** If the UI is also published on Vercel, that deployment is
-static files only (HTML/JS). The page calls the backend's `/api/...` routes on the
-tunnel origin directly. Vercel serverless functions cap a request body at about
-4.5 MB, so no upload, prepared-set file or API call may be proxied through one (no
-`rewrites` to the backend, no API route in front of it).
+**Browser uploads go straight to the backend through the tunnel, never through
+the static host.** The static site is files only (HTML/JS); the page calls the
+backend's `/api/...` routes on the tunnel origin directly. Do not put a serverless
+function or proxy in front of the backend: many have small request-body caps
+(often a few MB), so no upload, prepared-set file or API call may be proxied
+through one (no `rewrites` to the backend, no API route in front of it).
 
 **Upload limit: 90 MB by default** (admin → System limits → *Max upload*, pushed to the backend
 on every heartbeat; without a control plane `config.yaml` `service.max_upload_mb` or

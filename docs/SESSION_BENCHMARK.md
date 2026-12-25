@@ -224,7 +224,7 @@ way a benchmark is computed does not change.
 `python scripts/serve.py`, then open `http://<host>:8000/`. Phase 46 makes the service and
 the old analysis dashboard **one app with one header**. The header holds Home, New
 benchmark, Sessions, Compare and Leaderboard, plus a GPU status chip ("Real GPU: <name>"
-or "Demo mode (no GPU)") and Settings. The same static files run on Vercel / Pages
+or "Demo mode (no GPU)") and Settings. The same static files run on Cloudflare Pages
 (`web/`, see DEPLOY.md). `/service` is an alias, and the old step URLs redirect to the
 wizard.
 

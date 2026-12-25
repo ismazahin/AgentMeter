@@ -17,9 +17,8 @@ server functions.
 - A session's Detailed-analysis tab embeds the backend's `/analysis?session=<id>&embed=1`
   page in an iframe (it posts only its height back).
 - Every API call, upload and download goes from the browser **straight to `api_base`**. Nothing
-  passes through the static host, so its request-body limits (Vercel functions: ~4.5 MB) don't
-  apply.
+  passes through the static host, so its request-body limits don't apply.
 - The backend must list this site's origin in `AGENTMETER_ALLOWED_ORIGINS`, or the browser
   blocks the calls (CORS).
 
-Deploy: see docs/DEPLOY.md ("Front-end on Vercel / Cloudflare Pages").
+Deploy: see docs/DEPLOY.md (the static site on Cloudflare Pages).

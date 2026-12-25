@@ -114,9 +114,9 @@ def test_pdf_renders_with_page_numbers():
     assert pdf[:5] == b"%PDF-"
     pypdf = pytest.importorskip("pypdf")
     r = pypdf.PdfReader(io.BytesIO(pdf))
-    assert 10 <= len(r.pages) <= 40
+    assert 10 <= len(r.pages) <= 45
     last = r.pages[-1].extract_text()
-    assert f"Page {len(r.pages)} of {len(r.pages)}" in last
+    assert f"{len(r.pages)} / {len(r.pages)}" in last          # enterprise footer: "NN / NN"
 
 
 def test_charts_are_plain_svg():

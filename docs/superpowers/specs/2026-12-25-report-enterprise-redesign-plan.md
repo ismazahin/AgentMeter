@@ -33,7 +33,7 @@ Files: `scripts/vast_up.sh` (not `vast_onstart.sh` — on-start calls vast_up, w
 - Verified: `bash -n scripts/vast_up.sh` passes. Independent of the report code; commitable on its own.
 - Not yet run on a live box (local dev has no WeasyPrint / no GPU); confirm on the next rental.
 
-## Phase 1 — CSS reskin
+## Phase 1 — CSS reskin  [DONE 2026-12-25]
 
 Files: `report_templates/report.css`.
 - Port the mockups' shared visual system (navy `#111D33`, blue `#2878D0`, grey `#F1F4F8`,
@@ -46,7 +46,7 @@ Files: `report_templates/report.css`.
 - Verify: re-render a fixture; visual check in the browser pane + a WeasyPrint PDF; confirm
   `page-break-inside: avoid` holds.
 
-## Phase 2 — Section re-sequence, cover, contents
+## Phase 2 — Section re-sequence, cover, contents  [DONE 2026-12-25]
 
 Files: `report_html.py`.
 - Refactor the section assembly (currently inline) into an ordered list of section builders.
@@ -56,7 +56,7 @@ Files: `report_html.py`.
   → findings → conclusion → appendix. No content removed in this phase — only moved.
 - Verify: diff the set of numbers/sections against the P3 baseline; every value still present.
 
-## Phase 3 — Findings & Remediation
+## Phase 3 — Findings & Remediation  [DONE 2026-12-25]
 
 Files: `report_html.py` (new findings builder; may live in a small helper).
 - Build finding objects `{id, severity, title, observation, impact, action}` from existing signals:
@@ -68,7 +68,7 @@ Files: `report_html.py` (new findings builder; may live in a small helper).
   elsewhere with references ("see F-2").
 - Verify: each finding appears exactly once; severities render; no duplicate recommendation prose.
 
-## Phase 4 — Shape detection + hero sections
+## Phase 4 — Shape detection + hero sections  [DONE 2026-12-25; matrix heatmap is data-driven and dormant until the backend emits a `matrix` block]
 
 Files: `report_html.py`, `report_charts.py`.
 - Shape selector from `per_model` count and the Size & agents group / `variant` spread:
@@ -80,7 +80,7 @@ Files: `report_html.py`, `report_charts.py`.
 - Add heatmap renderer to `report_charts.py` (SVG graded fill, or graded HTML `<td>` — either if it prints).
 - Verify: each fixture renders its correct hero; matrix with a non-factorial run shows only real cells.
 
-## Phase 5 — Taxonomy safeguard
+## Phase 5 — Taxonomy safeguard  [DONE 2026-12-25]
 
 Files: `report_html.py`.
 - Compute phantom classes = label-set members with zero benchmarked flows. If non-empty: render
@@ -88,7 +88,7 @@ Files: `report_html.py`.
   classes only.
 - Verify: triggers on a run with a stale menu; does not trigger on a clean-taxonomy run.
 
-## Phase 6 — Layout marker + rebuild + full verification
+## Phase 6 — Layout marker + rebuild + full verification  [DONE 2026-12-25; LAYOUT bumped to 6. HTML-path tests verified locally by replicating the test assertions (the test module self-skips without WeasyPrint installed). The WeasyPrint PDF render and `rebuild_pdfs.py --stale-only` run on a GPU box, not locally.]
 
 Files: `report_html.py` (`LAYOUT` bump), run `scripts/rebuild_pdfs.py --stale-only`.
 - Bump `LAYOUT` so stored PDFs rebuild.

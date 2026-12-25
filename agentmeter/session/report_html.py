@@ -45,7 +45,7 @@ _DIR = Path(__file__).resolve().parent / "report_templates"
 # Written into every PDF's metadata (Keywords). scripts/rebuild_pdfs.py --stale-only rebuilds a stored
 # PDF only when it lacks the current marker, so each rental redoes nothing that is already current.
 # Raise the number whenever the report's layout or content rules change.
-LAYOUT = "agentmeter-report-layout-5"   # 5: per-detector lab figures and the request details the agents saw
+LAYOUT = "agentmeter-report-layout-6"   # 6: enterprise redesign, cover and contents, scope before evidence, findings and remediation
 
 
 # ---------------------------------------------------------------- number formats (as the web shows them)
@@ -1238,17 +1238,224 @@ class Report:
                          answer="", intro=intro)
         return self.part("Across the runs", "Every run of this comparison of model size and number of agents.", None, [card])
 
+    # ================================================================ COVER + CONTENTS (2026-12-25 redesign)
+    def _shape(self) -> str:
+        """Which layout shape this run is: comparison / sweep / matrix / single. Full use in a later phase."""
+        many = len(self.models) > 1
+        sweep = len(self.group) >= 2
+        if many and sweep:
+            return "matrix"
+        if many:
+            return "comparison"
+        if sweep:
+            return "sweep"
+        return "single"
+
+    def cover(self) -> str:
+        s, env = self.s, self.env
+        date = (self.job.get("finished_at") or self.job.get("created_at") or "")[:10]
+        gpu = (env.get("gpu_name") if self.real else "Mock provider (demo), no GPU") or "GPU unknown"
+        titles = {"matrix": ("Combined matrix report", "Model &amp; Configuration<br>Benchmark"),
+                  "comparison": ("Model comparison report", "Model Comparison<br>Benchmark"),
+                  "sweep": ("Configuration sweep report", "Configuration<br>Sweep"),
+                  "single": ("Session report", "Session<br>Benchmark Report")}
+        dt, title = titles[self._shape()]
+        st = ("Resource efficiency and triage quality of LLM agents triaging network flows, "
+              "measured on one capture under matched conditions.")
+        if len(self.models) > 1:
+            models_v = (f"{len(self.models)} (" + e(", ".join(self.nick(m) for m in self.models[:3]))
+                        + (", …" if len(self.models) > 3 else "") + ")")
+        else:
+            lab = ((s.get("variant") or {}).get("label")) if isinstance(s.get("variant"), dict) else None
+            models_v = e(self.nick(self.models[0]) + (f" · {lab}" if lab else "")) if self.models else "–"
+        sweep = len(self.group) >= 2
+        meta = [("Run identifier", e(self.job.get("job_id") or s.get("run_id") or "–")),
+                ("Evaluation date", e(date or "–")),
+                ("Compute", e(gpu)),
+                ("Setup", e(self.setup_text() if self.real else "no quantisation (demo)")),
+                ("Models", models_v),
+                ("Sample", f"{fint(s.get('n_flows'))} flows" + (f" · {len(self.group)} configurations" if sweep else ""))]
+        rows = "".join(f'<div class="c"><span class="l">{e(l)}</span><span class="v">{v}</span></div>' for l, v in meta)
+        chip = ('<span class="chip warn">Demo · mock provider</span>' if not self.real
+                else '<span class="chip">Internal · Benchmark deliverable</span>')
+        frame = ("This report measures the resource cost and output validity of the triage workload. Triage "
+                 "disposition is operational context, not a certified threat-detection result.")
+        return (f'<section class="cover"><div class="cbrand"><img class="mark" src="{_logo_uri()}" alt="">AgentMeter</div>'
+                f'<div class="hero"><div class="dt">{dt}</div><div class="tt">{title}</div><div class="st">{e(st)}</div></div>'
+                f'<div class="cmeta">{rows}</div>'
+                f'<div>{chip}<div class="cframe">{e(frame)}</div></div></section>')
+
+    def contents(self, has_across: bool, has_context: bool, has_findings: bool) -> str:
+        items = [("Overview", "Executive Summary", "Verdict, gate and recommendation", "sec-summary", True),
+                 ("Approach", "Scope, Data & Detection", "Setup, dataset and detectors", "sec-scope", True),
+                 ("Evidence", "Across the Runs", "Every size and agent configuration", "sec-across", has_across),
+                 ("Evidence", "Every Measure", "Per-metric charts and targets", "sec-charts", True),
+                 ("Evidence", "Agent Timing", "Where the time goes per agent", "sec-agenttime", True),
+                 ("Evidence", "Efficiency Ranking", "SAW score and criterion weights", "sec-ranking", True),
+                 ("Evidence", "Triage & Reliability", "Accuracy, disposition and validity", "sec-reliability", True),
+                 ("Evidence", "Performance Detail", "Latency, memory and throughput", "sec-performance", True),
+                 ("Evidence", "Agents", "Per-agent breakdown", "sec-agents", True),
+                 ("Evidence", "Cost & Energy", "Unit cost, power and volume", "sec-cost", True),
+                 ("Action", "Findings & Remediation", "Ranked issues with actions", "sec-findings", has_findings),
+                 ("Guidance", "Recommendations", "Deployment guidance", "sec-recommendations", True),
+                 ("Reference", "Model Context", "Hugging Face model context", "sec-context", has_context)]
+        cells = "".join(f'<a class="tocitem" href="#{a}"><span class="lead">{e(lead)}</span>'
+                        f'<span class="ti">{e(t)}</span><span class="ds">{e(d)}</span></a>'
+                        for lead, t, d, a, present in items if present)
+        return f'<section class="page"><h1>Contents</h1><div class="toc2">{cells}</div></section>'
+
+    # ================================================================ TAXONOMY SAFEGUARD (Phase 5)
+    def phantom_classes(self) -> list:
+        """Label-menu classes the capture does not contain (zero benchmarked flows)."""
+        cs = self.s.get("class_set") or []
+        classes = (self.res.get("lab_dataset") or {}).get("classes") or {}
+        if not cs or not classes:
+            return []
+        present = {k for k, v in classes.items() if (v or 0) > 0}
+        return [c for c in cs if c not in present]
+
+    def taxonomy_callout(self) -> str:
+        ph = self.phantom_classes()
+        if not ph:
+            return ""
+        names = self.andlist([e(c) for c in ph])
+        return (f'<div class="callout"><b>Taxonomy note.</b> The label menu offered to the agents included '
+                f'{names}, which this capture does not contain. The accuracy and confusion figures below were '
+                f'produced against this wider menu and understate the accuracy that is actually reachable. The '
+                f'label set should be corrected to the capture taxonomy and the run repeated.</div>')
+
+    # ================================================================ FINDINGS AND REMEDIATION (Phase 3)
+    def _findings(self) -> list:
+        """Honest, data-tied findings. Each guarded so a missing signal just omits its finding."""
+        F = []
+        al = self.andlist
+        # Gate (High)
+        tri = (self.res.get("triage") or {}).get("per_model") or []
+        gated = [(m.get("model"), (m.get("gate") or {}).get("passed"))
+                 for m in tri if isinstance(m.get("gate"), dict) and m["gate"].get("passed") is not None]
+        if gated:
+            passing = [n for n, p in gated if p]
+            failing = [n for n, p in gated if p is False]
+            if failing and not passing:
+                who = "No model" if len(gated) > 1 else "The model"
+                F.append(dict(sev="high", title="No configuration meets the triage gate",
+                              obs=f"{who} passed the triage acceptance gate on this run ({len(failing)} of {len(gated)} evaluated did not).",
+                              impact="Autonomous triage is not supported. Any deployment must keep an analyst in the loop.",
+                              action="Treat the closest configuration as a tuning baseline and re-evaluate against the gate after tuning."))
+            elif failing:
+                F.append(dict(sev="high", title="Some configurations fail the triage gate",
+                              obs=f"{al([self.nick(n) for n in failing])} did not pass the gate, while {al([self.nick(n) for n in passing])} did.",
+                              impact="Only the passing configurations are candidates for supervised triage.",
+                              action="Carry the passing configurations forward and drop or tune the ones that fail."))
+        # Measurement validity: GPU not clean (High)
+        gh = (self.res.get("gpu_health") or {}).get("per_model") or []
+        if any(m.get("other_processes") or ((m.get("clock_share") or 1) < 0.9) or ((m.get("throttled_share") or 0) > 0.0) for m in gh):
+            F.append(dict(sev="high", title="Measurement validity: the GPU was not in a clean state",
+                          obs="At least one model ran while the GPU was shared, below full clock, or throttled. Timing and energy figures are affected.",
+                          impact="Latency, cost and throughput are not comparable to an exclusive-GPU baseline.",
+                          action="Re-run on a dedicated GPU and treat the current timing figures as provisional."))
+        # Agent-count effect (Medium), sweep only
+        g = self.group
+        if len(g) >= 2:
+            hi = max(g, key=lambda r: r.get("agents") or 0)
+            lo = min(g, key=lambda r: r.get("agents") or 0)
+            if (hi.get("agents") or 0) > (lo.get("agents") or 0) and hi.get("valid") is not None and lo.get("valid") is not None and hi["valid"] < lo["valid"]:
+                F.append(dict(sev="med", title="More agents reduced valid answers without improving the gate",
+                              obs=f"At {hi.get('agents')} agents the valid-answer rate fell to {fpct(hi.get('valid'))} from {fpct(lo.get('valid'))} at {lo.get('agents')} agents.",
+                              impact="Deeper pipelines add cost and re-sent context with no accuracy pay-off.",
+                              action="Cap the production pipeline at the agent count that holds validity high."))
+        # Taxonomy (Medium)
+        ph = self.phantom_classes()
+        if ph:
+            F.append(dict(sev="med", title="The label menu carried classes absent from the capture",
+                          obs=f"The agents could choose {al([e(c) for c in ph])}, which the capture does not contain.",
+                          impact="Accuracy and confusion figures were produced against a mismatched label set and understate reachable accuracy.",
+                          action="Correct the label set to the capture taxonomy and re-run for valid class-level accuracy."))
+        # Token budget (Informational)
+        bt = self.I.call("budgetTuning", default=[]) or []
+        low = [a for m in bt for a in (m.get("agents") or []) if a.get("advice") == "lower" and a.get("suggest")]
+        if low:
+            a = low[0]
+            F.append(dict(sev="info", title="Token budgets are over-provisioned",
+                          obs=f"The {e(a.get('agent'))} step never approaches its budget of {fint(a.get('budget'))}, and the data suggests about {fint(a.get('suggest'))}.",
+                          impact="Some cost head-room is available with no effect on the verdicts.",
+                          action="Lower the step token budget toward the suggested value."))
+        order = {"high": 0, "med": 1, "info": 2}
+        F.sort(key=lambda f: order.get(f["sev"], 3))
+        return F
+
+    def findings_section(self) -> str:
+        F = self._findings()
+        if not F:
+            return ""
+        badge = {"high": ("high", "High"), "med": ("med", "Medium"), "info": ("neutral", "Informational")}
+        sev_cls = {"high": "sev-high", "med": "sev-med", "info": ""}
+        cards = []
+        for i, f in enumerate(F, 1):
+            bc, bl = badge.get(f["sev"], ("neutral", "Note"))
+            cards.append(
+                f'<div class="finding {sev_cls.get(f["sev"], "")}"><div class="hd"><span class="id">F-{i}</span>'
+                f'<span class="ttl">{e(f["title"])}</span><span class="badge {bc}">{bl}</span></div>'
+                f'<p><span class="k">Observation.</span> {e(f["obs"])}</p>'
+                f'<p><span class="k">Operational impact.</span> {e(f["impact"])}</p>'
+                f'<div class="rec"><span class="k">Recommended action.</span> {e(f["action"])}</div></div>')
+        return ('<h2>Findings and remediation</h2>'
+                '<p class="h2p">Ranked by severity. Each issue is stated once.</p>' + "".join(cards))
+
+    # ================================================================ MATRIX HERO (Phase 4)
+    def matrix_hero(self) -> str:
+        """Model-by-configuration heatmap. Renders when a cross-model matrix data block is present
+        (the backend does not emit one yet for single-session runs; the layout is ready for it)."""
+        mx = self.res.get("matrix") or {}
+        rows_in, cols = mx.get("rows") or [], mx.get("cols") or []
+        if not rows_in or not cols:
+            return ""
+        vals = [c.get("saw") for r in rows_in for c in (r.get("cells") or []) if c.get("saw") is not None]
+        lo, hi = (min(vals), max(vals)) if vals else (0, 1)
+
+        def grade(v):
+            if v is None or hi == lo:
+                return 3
+            return 1 + min(4, int((v - lo) / (hi - lo) * 5))
+        head = "".join(f"<th>{e(c)}</th>" for c in cols)
+        body = ""
+        for r in rows_in:
+            cells = ""
+            for c in r.get("cells") or []:
+                v = c.get("saw")
+                cells += f'<td class="h{grade(v)}">{fnum(v, 1) if v is not None else "–"}</td>'
+            body += f'<tr><th>{e(self.nick(r.get("model")))}</th>{cells}</tr>'
+        tbl = f'<table class="heat"><thead><tr><th>Model</th>{head}</tr></thead><tbody>{body}</tbody></table>'
+        return self.part("Model by configuration", "SAW efficiency across every model and configuration. Higher is better.", None, [tbl])
+
     def html(self) -> str:
         css = (_DIR / "report.css").read_text(encoding="utf-8").replace("{FONTS}", (_DIR / "fonts").as_uri())
-        gen = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        foot = f"AgentMeter session report · {self.job.get('job_id') or self.s.get('run_id') or ''} · generated {gen}"
-        body = (self.page1() + self.page2() + self.page3() + self.why_part()
-                + '<section class="detail">' + self.overview() + self.across() + self.ranking() + self.reliability() + self.performance()
-                + self.agents() + self.cost() + self.recommendations() + "</section>")
+        across_html, wp = self.across(), self.why_part()
+        hero, findings = self.matrix_hero(), self.findings_section()
+        has_across = bool(across_html.strip()) or bool(hero.strip())
+        has_context, has_findings = bool(wp.strip()), bool(findings.strip())
+        # Professional order: cover -> contents -> exec -> scope/data -> hero -> evidence -> findings -> conclusion -> appendix.
+        body = (self.cover()
+                + self.contents(has_across, has_context, has_findings)
+                + f'<div id="sec-summary">{self.page1()}</div>'
+                + f'<section class="detail" id="sec-scope">{self.taxonomy_callout()}{self.overview()}</section>'
+                + (f'<div id="sec-across">{hero}{across_html}</div>' if has_across else "")
+                + f'<div id="sec-charts">{self.page2()}</div>'
+                + f'<div id="sec-agenttime">{self.page3()}</div>'
+                + '<section class="detail">'
+                + f'<div id="sec-ranking">{self.ranking()}</div>'
+                + f'<div id="sec-reliability">{self.reliability()}</div>'
+                + f'<div id="sec-performance">{self.performance()}</div>'
+                + f'<div id="sec-agents">{self.agents()}</div>'
+                + f'<div id="sec-cost">{self.cost()}</div>'
+                + '</section>'
+                + (f'<section class="detail" id="sec-findings">{findings}</section>' if has_findings else "")
+                + f'<section class="detail" id="sec-recommendations">{self.recommendations()}</section>'
+                + (f'<div id="sec-context">{wp}</div>' if has_context else ""))
         title = f"AgentMeter session report {self.job.get('job_id') or ''}".strip()
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{e(title)}</title>'
                 f'<meta name="keywords" content="{LAYOUT}{"-explained" if self.ex.get("cards") else ""}">'
-                f'<style>{css}</style><style>@page {{ @bottom-left {{ content: "{e(foot)}"; }} }}</style></head><body>{body}</body></html>')
+                f'<style>{css}</style></head><body>{body}</body></html>')
 
 
 def build_report_html(res: dict[str, Any], **kw: Any) -> str:

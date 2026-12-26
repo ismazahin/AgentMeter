@@ -2,11 +2,22 @@
 // GPU time, GPUs needed, usable answers, cost and energy per day, from its latest real benchmark on a GPU
 // (INSIGHTS.projectCost). Reads the stored sessions only: no GPU needed. One of the app's scripts (web/app.html).
 "use strict";
-var PLAN = { sessions: null, alerts: null, groups: [] };
+var PLAN = { sessions: null, alerts: null, groups: [], fModel: [], fSize: [], fAgent: [] };
 var PL_TIGHT = 0.8;                         // busier than this, a busy hour or a slow alert has no room left
 var PL_PICKS = [1000, 10000, 50000];
 var PL_USABLE = 0.9;                        // fewer usable answers than this, and the model is flagged as often unusable
 function plGpuName(g) { return String(g || "GPU").replace(/^NVIDIA\s+(GeForce\s+)?/i, ""); }
+// keep only the active filter values that are still available
+function plKeep(active, opts) { return (active || []).filter(function (v) { return opts.indexOf(v) >= 0; }); }
+// a row of filter chips (toggle buttons, like the volume picks). Returns "" when there is nothing to filter.
+function plChips(kind, label, opts, active, fmt) {
+  if (!opts || opts.length < 2) return "";
+  return '<div class="pl-fgroup"><span class="pl-flabel">' + esc(label) + '</span>' +
+    '<button type="button" data-pl-f="' + kind + '" data-pl-v="" aria-pressed="' + String(!active.length) + '">All</button>' +
+    opts.map(function (v) {
+      return '<button type="button" data-pl-f="' + kind + '" data-pl-v="' + esc(String(v)) + '" aria-pressed="' + String(active.indexOf(v) >= 0) + '">' + esc(fmt ? fmt(v) : String(v)) + '</button>';
+    }).join("") + '</div>';
+}
 function plFlows() { return Math.max(0, parseInt(String($("pl-flows").value || "0").replace(/[^\d]/g, ""), 10) || 0); }
 function loadPlanner(q) {
   if (q && q.flows) $("pl-flows").value = q.flows;
@@ -60,7 +71,12 @@ function renderPlanner() {
   if (sets.some(function (g) { return g.id === was; })) ss.value = was;
   $("pl-set-field").hidden = !!grp || sets.length < 2;
   var set = ss.value || null;
-  var rows = INSIGHTS.projectCost(PLAN.sessions, { flows: n, gpu: gpu, set: set });
+  // model filter (standard runs are fixed at 4-bit, 4 agents, so size and agents are not filtered here)
+  var avail = INSIGHTS.measuredModels(PLAN.sessions, gpu, set).map(function (m) { return m.model; });
+  PLAN.fModel = plKeep(PLAN.fModel, avail);
+  var fh = plChips("model", "Models", avail, PLAN.fModel, nick);
+  $("pl-filters").innerHTML = fh; $("pl-filters").hidden = !fh;
+  var rows = INSIGHTS.projectCost(PLAN.sessions, { flows: n, gpu: gpu, set: set, models: PLAN.fModel });
   if (!rows.length) {
     $("pl-body").innerHTML = '<p class="muted" id="pl-none" style="margin:0">No model has been benchmarked on a GPU yet, so there is nothing to plan from. ' +
       'Run a benchmark on the GPU server and its measured time per alert shows here.</p>';
@@ -100,7 +116,26 @@ function planGroup(g, n) {
   var pin = $("pl-price");
   if (pin.getAttribute("data-g") !== g.id) { pin.setAttribute("data-g", g.id); pin.value = g.price_per_hour == null ? "" : fmtNum(g.price_per_hour, 2).replace(/,/g, ""); }
   var price = pin.value === "" ? null : Math.max(0, +pin.value);
-  var rows = INSIGHTS.projectSetups(g, { flows: n, price: price }), many = g.models.length > 1;
+  // filters: model, size (precision) and agents, read off the group's own setups
+  var avM = g.models.slice(), avS = [], avA = [];
+  g.cells.forEach(function (c) { if (avS.indexOf(c.precision) < 0) avS.push(c.precision); if (avA.indexOf(c.agents) < 0) avA.push(c.agents); });
+  avS.sort(function (a, b) { return ["4bit", "8bit", "16bit"].indexOf(a) - ["4bit", "8bit", "16bit"].indexOf(b); });
+  avA.sort(function (a, b) { return a - b; });
+  PLAN.fModel = plKeep(PLAN.fModel, avM); PLAN.fSize = plKeep(PLAN.fSize, avS); PLAN.fAgent = plKeep(PLAN.fAgent, avA);
+  var fh = plChips("model", "Models", avM, PLAN.fModel, nick) +
+    plChips("size", "Size", avS, PLAN.fSize, function (p) { return LB_SIZE[p] || p; }) +
+    plChips("agent", "Agents", avA, PLAN.fAgent, function (a) { return a + (a === 1 ? " agent" : " agents"); });
+  $("pl-filters").innerHTML = fh; $("pl-filters").hidden = !fh;
+  var match = function (c) {
+    return (!PLAN.fModel.length || PLAN.fModel.indexOf(c.model) >= 0) &&
+      (!PLAN.fSize.length || PLAN.fSize.indexOf(c.precision) >= 0) &&
+      (!PLAN.fAgent.length || PLAN.fAgent.indexOf(c.agents) >= 0);
+  };
+  // cheapest/fastest and the summary are computed over the filtered setups, so they match the table
+  var fg = {}; Object.keys(g).forEach(function (k) { fg[k] = g[k]; }); fg.cells = g.cells.filter(match);
+  var rows = INSIGHTS.projectSetups(fg, { flows: n, price: price });
+  var many = fg.cells.map(function (c) { return c.model; }).filter(function (m, i, a) { return a.indexOf(m) === i; }).length > 1;
+  if (!rows.length) { $("pl-body").innerHTML = '<p class="muted" style="margin:0" id="pl-none">No setup matches these filters. Clear a filter above to see more.</p>'; return; }
   var lab = function (x) { return LB_SIZE[x.precision] + ", " + x.agents + " agent" + (x.agents === 1 ? "" : "s"); };
   var keys = rows.map(function (x) { return x.precision + "/" + x.agents; }).filter(function (k, i, a) { return a.indexOf(k) === i; })
     .sort(function (a, b) { var x = a.split("/"), y = b.split("/"); return ["4bit", "8bit", "16bit"].indexOf(x[0]) - ["4bit", "8bit", "16bit"].indexOf(y[0]) || x[1] - y[1]; });
@@ -151,6 +186,15 @@ $("pl-gpu").addEventListener("change", renderPlanner);
 $("pl-from").addEventListener("change", renderPlanner);
 $("pl-set").addEventListener("change", renderPlanner);
 $("pl-price").addEventListener("input", renderPlanner);
+$("pl-filters").addEventListener("click", function (ev) {
+  var b = ev.target.closest && ev.target.closest("[data-pl-f]");
+  if (!b) return;
+  var kind = b.getAttribute("data-pl-f"), v = b.getAttribute("data-pl-v");
+  var key = kind === "model" ? "fModel" : kind === "size" ? "fSize" : "fAgent";
+  if (v === "") { PLAN[key] = []; }                         // "All" clears this filter
+  else { var val = kind === "agent" ? +v : v, i = PLAN[key].indexOf(val); if (i >= 0) PLAN[key].splice(i, 1); else PLAN[key].push(val); }
+  renderPlanner();
+});
 $("pl-form").addEventListener("submit", function (ev) { ev.preventDefault(); renderPlanner(); });
 $("pl-form").addEventListener("click", function (ev) {
   var b = ev.target.closest && ev.target.closest("[data-pl-n]");

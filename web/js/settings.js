@@ -5,8 +5,7 @@
 // ---------- SETTINGS ----------
 // Tabs (#/settings/<tab>); every control saves on change (PUT /api/settings merges a partial patch)
 // and says "Saved" next to its section. The Account tab is what the Profile page was.
-var TZS = (function () { try { return Intl.supportedValuesOf("timeZone"); } catch (e) { return ["UTC", "Asia/Kuala_Lumpur", "Europe/London", "America/New_York"]; } })();
-var ST_TABS = ["notify", "defaults", "weights", "look", "account", "backend"];
+var ST_TABS = ["notify", "weights", "account", "backend"];
 var ST = { tab: "notify", link: null };
 function stTab(t) {
   var tabs = ST_TABS.filter(function (x) { return !$("settab-" + x).hidden; });
@@ -38,49 +37,24 @@ function stSave(where, patch) {
     return r;
   });
 }
-// default models: the study models (always known), plus extra models offered here; `chosen` stays ticked
-function renderSetModels(chosen) {
-  var models = (CONFIG && CONFIG.canonical_models && CONFIG.canonical_models.length ? CONFIG.canonical_models : STUDY_MODELS).slice();
-  ((CATALOG && CATALOG.extra) || []).forEach(function (x) { if (x.available && models.indexOf(x.id) < 0) models.push(x.id); });
-  chosen.forEach(function (m) { if (models.indexOf(m) < 0) models.push(m); });
-  $("set-models").innerHTML = models.map(function (m, i) {
-    return '<label class="model"><input type="checkbox" value="' + esc(m) + '" id="set-model-' + i + '"' + (chosen.indexOf(m) >= 0 ? " checked" : "") + '><span class="mono">' + esc(m) + '</span>' + extraTag(m) + '</label>';
-  }).join("");
-  var sync = function () {
-    var on = $("set-models").querySelectorAll("input:checked").length;
-    $("set-models").querySelectorAll("input").forEach(function (x) { x.disabled = !x.checked && on >= ((CONFIG && CONFIG.max_models) || 4); });
-  };
-  $("set-models").querySelectorAll("input").forEach(function (inp) { inp.addEventListener("change", function () { sync(); stSave("defaults", { default_models: pickedDefaults() }); }); });
-  sync();
-}
-function pickedDefaults() { return Array.prototype.map.call($("set-models").querySelectorAll("input:checked"), function (i) { return i.value; }); }
 function loadSettings(tab) {
-  // the extra models arrive later: refresh ONLY the model list, keeping what is ticked
-  if (ONLINE && !CATALOG) loadCatalog().then(function (c) {
-    if (c && !$("view-settings").hidden && CP) renderSetModels(pickedDefaults());
-  });
-  var t = (SETTINGS && SETTINGS.theme) || themePref();
-  ($("set-theme-" + t) || $("set-theme-system")).checked = true;
   var h = HEALTH || {};
   $("set-backend").innerHTML = '<dt>Address</dt><dd class="mono">' + esc(API || location.origin) + '</dd><dt>Mode</dt><dd>' +
     (!ONLINE ? "offline" : h.provider === "real" ? "Real GPU: " + esc((h.gpu || {}).name || "unknown") : "Demo (mock), no GPU") + '</dd>' +
     '<dt>Access</dt><dd>' + (h.auth_required ? "run tokens from a control plane" : "open (local development)") + '</dd>';
-  // without a control plane (one GPU server, no accounts) only Appearance and Backend exist, kept in this browser
-  ["notify", "defaults", "weights", "account"].forEach(function (x) { $("settab-" + x).hidden = !CP; });
+  // without a control plane (one GPU server, no accounts) only Backend exists, kept in this browser
+  ["notify", "weights", "account"].forEach(function (x) { $("settab-" + x).hidden = !CP; });
   $("settab-backend").hidden = !!CP;
   $("set-intro").textContent = CP ? "Your preferences. Changes save as you make them." : "Saved in this browser only.";
   $("set-error").hidden = true;
-  stTab(tab || (CP ? ST.tab : "look"));
+  stTab(tab || (CP ? ST.tab : "backend"));
   if (!CP) return;
   var S = SETTINGS || {};
   $("set-tg").value = S.telegram_chat_id || "";
   var nv = document.querySelector('#set-notify input[value="' + (S.notify_on || "none") + '"]'); if (nv) nv.checked = true;
   $("set-drift").checked = S.alert_on_drift !== false;
-  $("set-flows").value = S.default_flows || 50; $("set-tz").value = S.timezone || "UTC";
-  $("set-tz-list").innerHTML = TZS.map(function (z) { return '<option value="' + esc(z) + '">'; }).join("");
-  renderSetModels(S.default_models || []);
   renderPresets(S.weight_presets || []);
-  ["sv-notify", "sv-defaults", "sv-weights"].forEach(function (id) { $(id).textContent = ""; });
+  ["sv-notify", "sv-weights"].forEach(function (id) { $(id).textContent = ""; });
   $("set-tg-status").textContent = "";
   tgSteps();
   if (!ST.link) api("/api/settings/telegram-link").then(function (r) {   // the bot's Start link, with this user's one-time code
@@ -142,12 +116,6 @@ $("set-tg-test").addEventListener("click", function () {
 });
 $("set-notify").addEventListener("change", function (ev) { if (ev.target.name === "notify_on") stSave("notify", { notify_on: ev.target.value }); });
 $("set-drift").addEventListener("change", function () { stSave("notify", { alert_on_drift: $("set-drift").checked }); });
-$("set-flows").addEventListener("change", function () {
-  var n = parseInt($("set-flows").value, 10);
-  if (!(n >= 1 && n <= 500)) { $("sv-defaults").className = "saved err"; $("sv-defaults").textContent = "Flows: a number from 1 to 500"; return; }
-  stSave("defaults", { default_flows: n });
-});
-$("set-tz").addEventListener("change", function () { stSave("defaults", { timezone: $("set-tz").value.trim() || "UTC" }); });
 // ---- Ranking weights (SAW presets) ----
 function renderPresets(list) {
   $("set-presets").innerHTML = list.map(function (p, i) {

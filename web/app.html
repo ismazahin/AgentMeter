@@ -2327,9 +2327,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <p id="set-intro">Your preferences. Changes save as you make them.</p></div></div>
     <div class="tabs" role="tablist" aria-label="Settings" id="set-tabs">
       <button type="button" role="tab" id="settab-notify" data-settab="notify" aria-controls="setp-notify" aria-selected="true">Notifications<span class="settab-n" id="settab-notify-n" hidden>Set up</span></button>
-      <button type="button" role="tab" id="settab-defaults" data-settab="defaults" aria-controls="setp-defaults" aria-selected="false" tabindex="-1">Benchmark defaults</button>
       <button type="button" role="tab" id="settab-weights" data-settab="weights" aria-controls="setp-weights" aria-selected="false" tabindex="-1">Ranking weights</button>
-      <button type="button" role="tab" id="settab-look" data-settab="look" aria-controls="setp-look" aria-selected="false" tabindex="-1">Appearance</button>
       <button type="button" role="tab" id="settab-account" data-settab="account" aria-controls="setp-account" aria-selected="false" tabindex="-1">Account</button>
       <button type="button" role="tab" id="settab-backend" data-settab="backend" aria-controls="setp-backend" aria-selected="false" tabindex="-1" hidden>Backend</button>
     </div>
@@ -2372,20 +2370,6 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       </aside>
     </div>
 
-    <!-- Benchmark defaults -->
-    <div role="tabpanel" id="setp-defaults" aria-labelledby="settab-defaults" hidden>
-      <section class="card st-sec">
-        <div class="st-head"><h2>New benchmark defaults</h2><span class="saved" id="sv-defaults" role="status" aria-live="polite"></span></div>
-        <p class="st-sub">What New benchmark starts with. You can still change it for each run.</p>
-        <div class="field"><span class="small" style="font-weight:600">Default models (up to four)</span>
-          <div class="models" id="set-models" role="group" aria-label="Default models"></div></div>
-        <div class="row">
-          <div class="field"><label for="set-flows">Default flows</label><input id="set-flows" type="number" min="1" max="500"></div>
-          <div class="field"><label for="set-tz">Time zone</label><input type="text" id="set-tz" list="set-tz-list" autocomplete="off"><datalist id="set-tz-list"></datalist></div>
-        </div>
-      </section>
-    </div>
-
     <!-- Ranking weights (was SAW weight presets) -->
     <div role="tabpanel" id="setp-weights" aria-labelledby="settab-weights" hidden>
       <section class="card st-sec">
@@ -2393,20 +2377,6 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
         <p class="st-sub">Save your own mix of speed, GPU memory and tokens, then rank any session with it. It only changes how a page sorts the models. Stored scores never change.<span class="info-i" tabindex="0" role="button" data-tip="The score is a weighted sum (SAW). Every view shows which weights it uses. The weights are latency, GPU memory (VRAM) and tokens, scaled to sum to 1. Agreement with reference labels is a validity check, not a weight.">i</span></p>
         <div id="set-presets"></div>
         <div class="actions"><button type="button" class="btn" id="set-preset-add">Add a weight mix</button></div>
-      </section>
-    </div>
-
-    <!-- Appearance -->
-    <div role="tabpanel" id="setp-look" aria-labelledby="settab-look" hidden>
-      <section class="card st-sec">
-        <fieldset style="border:0;padding:0;margin:0">
-          <legend><h2>Theme</h2></legend>
-          <div class="seg-opts" style="margin-top:10px">
-            <label><input type="radio" name="theme" value="system" id="set-theme-system"> System</label>
-            <label><input type="radio" name="theme" value="dark" id="set-theme-dark"> Dark</label>
-            <label><input type="radio" name="theme" value="light" id="set-theme-light"> Light</label>
-          </div>
-        </fieldset>
       </section>
     </div>
 

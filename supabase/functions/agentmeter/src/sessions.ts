@@ -285,10 +285,12 @@ export async function leaderboardRoute(req: Request, env: Env): Promise<Response
   const a = await requireUser(req, env);
   const q = new URL(req.url).searchParams;
   const view = q.get("view") || "per_setup";
-  // only the sessions the viewer may read (a user's own; an admin's choice of owner), newest first,
-  // the same order the backend reference iterates its jobs in; the ranking rules are unchanged
-  const ss = await withSaw(env, await summaries(env, visible(a.user, q.get("owner"))));
-  const extra = { scope: scopeOf(a.user, q.get("owner")), sessions_info: sessionsInfo(ss) };
+  // The leaderboard is always scoped to the viewer's own sessions, admins included: each user ranks
+  // only their own runs and never a cross-user pool. The ?owner= param is ignored here on purpose
+  // (admins still see everyone's sessions through /api/sessions and the Admin area). Newest first,
+  // the same order the backend reference iterates its jobs in; the ranking rules are unchanged.
+  const ss = await withSaw(env, await summaries(env, { sql: "owner_id=?", args: [a.user.id] }));
+  const extra = { scope: "mine", sessions_info: sessionsInfo(ss) };
   if (view === "overall") {
     const by = q.get("by") || "saw";
     if (!(by in OVERALL_BY)) fail(400, "bad_request", `by must be one of ${Object.keys(OVERALL_BY).sort().join(", ")}`);

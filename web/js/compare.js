@@ -165,10 +165,11 @@ function gLabChip(g) {
 }
 function ranked(g) { return (g.rows || []).filter(function (r) { return r.rank != null; }); }
 function colOf(key) { return LB_COLS.filter(function (c) { return c[0] === key; })[0] || LB_COLS[0]; }
-function showOwners() { return seesAll() && LB.scope !== "mine" && LBF.owner !== "me"; }
+// the leaderboard is scoped to the viewer's own sessions (admins included), so owners are never shown
+function showOwners() { return false; }
 // the server's ranking (per setup), with who ran each session; non-control-plane: names from the sessions list
 function lbFetch(sort) {
-  var q = "/api/leaderboard?view=per_setup&sort=" + enc(sort) + (seesAll() && LBF.owner ? "&owner=" + enc(LBF.owner) : "");
+  var q = "/api/leaderboard?view=per_setup&sort=" + enc(sort);
   return api(q).then(function (r) {
     if (!r.ok || r.data.sessions_info) return r;
     return allSessions().then(function (a) {                  // a single GPU server: no owners, names from its list
@@ -194,16 +195,16 @@ function lbHidden() {
   return all - lbGroups().length;
 }
 // the filter bar, shared by By setup and Overall
-function lbBar(owners) {
+function lbBar() {
   var demo = lbDemoShown(), gs = (LB.data.groups || []).filter(function (g) { return demo || !g.demo; });
   var uniq = function (f) { var o = []; gs.forEach(function (g) { var v = f(g); if (v && o.indexOf(v) < 0) o.push(v); }); return o.sort(); };
   var opts = function (vals) { return [["", "All"]].concat(vals.map(function (v) { return [v, v]; })); };
   var shown = lbGroups(), sids = [];
   shown.forEach(function (g) { (g.sessions || []).forEach(function (x) { if (sids.indexOf(x) < 0) sids.push(x); }); });
-  var people = gPeople(sids).length, any = LBF.owner || LBF.gpu || LBF.set || LBF.input;
-  var count = !seesAll() && CP ? "Your sessions only, " + sids.length + " session" + (sids.length === 1 ? "" : "s")
-    : shown.length + " setup" + (shown.length === 1 ? "" : "s") + ", " + sids.length + " session" + (sids.length === 1 ? "" : "s") + (showOwners() && people ? " from " + people + (people === 1 ? " person" : " people") : "");
-  $("lb-fbar").innerHTML = (LB.tab === "setup" ? lbKind() : "") + (seesAll() ? fpill("lb-owner", "Sessions", ownerOpts(owners), LBF.owner, "") : "") +
+  var any = LBF.gpu || LBF.set || LBF.input;
+  var count = CP ? "Your sessions only, " + sids.length + " session" + (sids.length === 1 ? "" : "s")
+    : shown.length + " setup" + (shown.length === 1 ? "" : "s") + ", " + sids.length + " session" + (sids.length === 1 ? "" : "s");
+  $("lb-fbar").innerHTML = (LB.tab === "setup" ? lbKind() : "") +
     (uniq(function (g) { return g.gpu; }).length > 1 || LBF.gpu ? fpill("lb-gpu", "GPU", opts(uniq(function (g) { return g.gpu; })), LBF.gpu, "") : "") +
     fpill("lb-set", "Data set", opts(uniq(gName)), LBF.set, "") +
     fpill("lb-input", "Input", opts(uniq(function (g) { return g.input_type; })), LBF.input, "") +
@@ -211,41 +212,39 @@ function lbBar(owners) {
     fpill("lb-agents", "Agents", [["", "All"]].concat([1, 2, 3, 4, 6, 8, 10].map(function (n) { return [String(n), String(n)]; })), LBF.agents, "4") +
     (any ? '<button type="button" class="fclear" id="lb-clear">Clear filters</button>' : "") +
     '<span class="fcount" id="lb-count">' + esc(count) + '</span>';
-  [["lb-owner", "owner", true], ["lb-gpu", "gpu"], ["lb-set", "set"], ["lb-input", "input"], ["lb-size", "size"], ["lb-agents", "agents"]].forEach(function (k) {
+  [["lb-gpu", "gpu"], ["lb-set", "set"], ["lb-input", "input"], ["lb-size", "size"], ["lb-agents", "agents"]].forEach(function (k) {
     var el = $(k[0]); if (!el) return;
-    el.addEventListener("change", function () { LBF[k[1]] = this.value; if (k[2]) loadLeaderboard(); else lbRender(); });
+    el.addEventListener("change", function () { LBF[k[1]] = this.value; lbRender(); });
   });
   if ($("lb-clear")) $("lb-clear").addEventListener("click", function () {
-    var reload = !!LBF.owner;
-    LBF.owner = LBF.gpu = LBF.set = LBF.input = ""; LBF.size = "4bit"; LBF.agents = "4";
-    if (reload) loadLeaderboard(); else lbRender();
+    LBF.gpu = LBF.set = LBF.input = ""; LBF.size = "4bit"; LBF.agents = "4";
+    lbRender();
   });
 }
 function loadLeaderboard() {
   if (LB.tab === "setup" && LBF.kind === "setups") { loadSetupGroups(); return; }
   var host = LB.tab === "overall" ? $("lb-overall") : $("lb-groups");
   host.innerHTML = skel(5, true);
-  $("lb-lede").textContent = CP && !seesAll() ? "Rank and compare the models you ran. Models are only ranked against others on the same flows, GPU and settings."
+  $("lb-lede").textContent = CP ? "Rank and compare the models you ran. Models are only ranked against others on the same flows, GPU and settings."
     : "Rank and compare models. Models are only ranked and compared against others on the same flows, GPU and settings.";
   var sort = LB.tab === "overall" ? "efficiency" : LBF.sort;
-  Promise.all([lbFetch(sort), loadOwners()]).then(function (rs) {
-    var r = rs[0];
+  lbFetch(sort).then(function (r) {
     if (!r.ok) { host.innerHTML = '<div class="notice error">' + esc(r.data.error) + '</div>'; return; }
-    LB.data = r.data; LB.info = r.data.sessions_info || {}; LB.scope = r.data.scope; LB.owners = rs[1];
+    LB.data = r.data; LB.info = r.data.sessions_info || {}; LB.scope = r.data.scope;
     lbRender();
   });
 }
 function lbRender() {
   if (LB.tab === "setup" && LBF.kind === "setups") { if (SG.groups) sgRender(); return; }
   if (!LB.data) return;
-  lbBar(LB.owners);
+  lbBar();
   if (LB.tab === "overall") renderOverall(); else renderBySetup();
   lbUrl();
 }
 function lbEmpty(host) {
   var all = LB.data.groups || [];
   if (!all.length) {
-    host.innerHTML = '<div class="card empty" id="lb-none"><p>' + (CP && !seesAll() ? "You have not finished a benchmark yet." : "No finished sessions yet.") +
+    host.innerHTML = '<div class="card empty" id="lb-none"><p>' + (CP ? "You have not finished a benchmark yet." : "No finished sessions yet.") +
       '</p><a class="btn primary" href="#/new">New benchmark</a></div>';
   } else {
     host.innerHTML = '<div class="card empty" id="lb-filtered"><p>No setup matches these filters.</p></div>';
@@ -312,35 +311,33 @@ document.addEventListener("click", function (ev) {
 });
 function loadSetupGroups() {
   $("lb-groups").innerHTML = skel(5, true);
-  Promise.all([allSessions(true), loadOwners()]).then(function (rs) {
-    var r = rs[0];
+  allSessions(true).then(function (r) {
     if (!r.ok) { $("lb-groups").innerHTML = '<div class="notice error">' + esc((r.data || {}).error || "Could not load the sessions.") + '</div>'; return; }
     var all = INSIGHTS.setupGroups(r.data.sessions || []), real = all.filter(function (g) { return !g.demo; });
     SG.groups = real.length ? real : all;          // demo groups only when nothing real was run (as the ranking)
-    LB.owners = rs[1];
     sgRender();
   });
 }
 function sgShown() {
+  // own sessions only (admins included): /api/sessions returns everyone's for an admin, so scope here
   return (SG.groups || []).filter(function (g) {
-    return (!LBF.owner || (LBF.owner === "me" ? isMe(g.owner) : g.owner === LBF.owner)) && (!LBF.gpu || g.gpu === LBF.gpu) &&
-      (!LBF.set || g.name === LBF.set) && (!LBF.input || g.input_type === LBF.input);
+    return (!CP || isMe(g.owner)) && (!LBF.gpu || g.gpu === LBF.gpu) && (!LBF.set || g.name === LBF.set) && (!LBF.input || g.input_type === LBF.input);
   });
 }
 function sgBar() {
   var gs = SG.groups || [], uniq = function (f) { var o = []; gs.forEach(function (g) { var v = f(g); if (v && o.indexOf(v) < 0) o.push(v); }); return o.sort(); };
   var opts = function (vals) { return [["", "All"]].concat(vals.map(function (v) { return [v, v]; })); };
-  var shown = sgShown(), n = shown.reduce(function (t, g) { return t + g.sessions.length; }, 0), any = LBF.owner || LBF.gpu || LBF.set || LBF.input;
-  $("lb-fbar").innerHTML = lbKind() + (seesAll() ? fpill("lb-owner", "Sessions", ownerOpts(LB.owners), LBF.owner, "") : "") +
+  var shown = sgShown(), n = shown.reduce(function (t, g) { return t + g.sessions.length; }, 0), any = LBF.gpu || LBF.set || LBF.input;
+  $("lb-fbar").innerHTML = lbKind() +
     (uniq(function (g) { return g.gpu; }).length > 1 || LBF.gpu ? fpill("lb-gpu", "GPU", opts(uniq(function (g) { return g.gpu; })), LBF.gpu, "") : "") +
     fpill("lb-set", "Data set", opts(uniq(function (g) { return g.name; })), LBF.set, "") +
     fpill("lb-input", "Input", opts(uniq(function (g) { return g.input_type; })), LBF.input, "") +
     (any ? '<button type="button" class="fclear" id="lb-clear">Clear filters</button>' : "") +
     '<span class="fcount" id="lb-count">' + esc(shown.length + " comparison" + (shown.length === 1 ? "" : "s") + ", " + n + " session" + (n === 1 ? "" : "s")) + '</span>';
-  [["lb-owner", "owner"], ["lb-gpu", "gpu"], ["lb-set", "set"], ["lb-input", "input"]].forEach(function (k) {
+  [["lb-gpu", "gpu"], ["lb-set", "set"], ["lb-input", "input"]].forEach(function (k) {
     var el = $(k[0]); if (el) el.addEventListener("change", function () { LBF[k[1]] = this.value; lbSave(); sgRender(); });
   });
-  if ($("lb-clear")) $("lb-clear").addEventListener("click", function () { LBF.owner = LBF.gpu = LBF.set = LBF.input = ""; lbSave(); sgRender(); });
+  if ($("lb-clear")) $("lb-clear").addEventListener("click", function () { LBF.gpu = LBF.set = LBF.input = ""; lbSave(); sgRender(); });
 }
 // the best usable setup of one model on one measure, for the list and the answer
 function sgLead(g, key, model) { return INSIGHTS.rankSetups(g, key, model).rows.filter(function (r) { return r.best; }); }

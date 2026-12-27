@@ -131,8 +131,10 @@ const texts = (p, sel) => p.$$eval(sel, els => els.map(e => e.textContent.trim()
     log((await p.$$('#rel-bars .hbar')).length === 2 && new RegExp('valid \\(\\d+ of ' + NT + ' flows\\)').test(await hoverText(p, '#rel-bars .track')), 'reliability: one valid-answer bar per model; hover shows the count');
     log((await p.$$('#rel-table tbody tr')).length === 2 && /Act agrees with decide|act agrees with decide/i.test(await p.textContent('#rel-table thead')) && /Reference-label check/.test(await p.textContent('#rel-table thead')),
         'reliability: table with failures, Decide/Act agreement and the reference-label check');
-    log((await p.$$('#rel-failures-table tbody tr')).length === 8 && !/F1|precision|recall|confusion/i.test(await p.evaluate(() => { const c = document.querySelector('#spanel-reliability').cloneNode(true); c.querySelectorAll('#rel-ids').forEach(e => e.remove()); return c.textContent; })),
-        'reliability: failures per agent (2 models x 4 agents); no detection metrics');
+    log((await p.$$('#rel-failures-table tbody tr')).length === 8 && !/F1|precision|recall|confusion/i.test(await p.evaluate(() => { const c = document.querySelector('#spanel-reliability').cloneNode(true); c.querySelectorAll('#rel-ids, #rel-macrof1').forEach(e => e.remove()); return c.textContent; })),
+        'reliability: failures per agent (2 models x 4 agents); no stray detection metrics outside the IDS and macro-F1 cards');
+    log(!!(await p.$('#rel-macrof1-table')) && /Macro-F1/.test(await p.textContent('#rel-macrof1')),
+        'reliability: macro-F1 per model shown for labelled runs');
     log((await p.$$('#rel-consistency-table tbody tr')).length === 2 && !/repeat/i.test(await p.textContent('#rel-consistency')),
         'reliability: consistency of answers (format, technique), nothing about a repeat check');
     await tab(p, pcap, 'reliability', '#rel-table');

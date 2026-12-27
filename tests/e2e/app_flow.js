@@ -212,7 +212,7 @@ async function frameOf(p) {
   await p.waitForSelector('#rel-table');
   log((await p.$$('#rel-table tbody tr')).length === 2 && /Reference-label check/.test(await p.textContent('#rel-table thead')) && !!(await p.$('#rel-failures-table')),
       'Output Reliability: valid answers per model, a reference-label check (labelled), failures per agent');
-  log(!(await p.$('#spanel-reliability iframe')) && !/precision|recall|F1/.test(await p.evaluate(() => { const c = document.querySelector('#spanel-reliability').cloneNode(true); c.querySelectorAll('#rel-ids').forEach(e => e.remove()); return c.textContent; })), 'Output Reliability: no detection metrics (precision, recall, F1)');
+  log(!(await p.$('#spanel-reliability iframe')) && !/precision|recall|F1/.test(await p.evaluate(() => { const c = document.querySelector('#spanel-reliability').cloneNode(true); c.querySelectorAll('#rel-ids, #rel-macrof1').forEach(e => e.remove()); return c.textContent; })), 'Output Reliability: no stray detection metrics outside the IDS and macro-F1 cards');
 
   await tab(p, 'performance');
   log(/\/performance\/comparison$/.test(await p.evaluate(() => location.hash)) && !!(await p.$('#svc-relative-table')), 'Performance › Comparison: head-to-head');

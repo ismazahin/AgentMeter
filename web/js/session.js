@@ -621,6 +621,30 @@ function classCard(list) {
     '<p class="rsec-a">' + esc(lede) + '</p><div class="table-wrap"><table id="rel-classes-table"><thead><tr><th>Class</th>' + cols.map(function (k) { return '<th class="num' + (k.x.me && cols.length > 1 ? " me" : "") + '">' + (k.x.p && typeof swatch === "function" ? swatch(k.x) : "") + esc(runName(k.x)) + '</th>'; }).join("") + '</tr></thead><tbody>' +
     classes.map(function (t) { return '<tr><td>' + esc(t) + '</td>' + cols.map(function (k) { return cell(k.c[t]); }).join("") + '</tr>'; }).join("") + '</tbody></table></div></div>';
 }
+// Output Reliability: macro-averaged F1 per model (labelled runs only). A plain summary of the
+// per-class table above: the unweighted mean of every class' F1, so a rare class counts as much as a
+// common one. A validity check, never a score: nothing here enters the SAW score, the rank or the verdict.
+function macroF1Card(res) {
+  var cm = INSIGHTS.classMetrics(res);
+  if (!cm.available || !cm.models.length) return "";
+  var ms = cm.models, one = ms.length === 1;
+  var scored = ms.filter(function (m) { return m.macro && m.macro.f1 != null; });
+  var best = scored.slice().sort(function (a, b) { return b.macro.f1 - a.macro.f1; })[0];
+  var lede = !best ? "Per-class F1 is in the table below."
+    : one ? "Macro-F1 " + fmtNum(best.macro.f1, 2) + " across " + best.classes.length + " classes."
+    : "Highest macro-F1 " + fmtNum(best.macro.f1, 2) + ", " + nick(best.model) + ".";
+  var rows = ms.map(function (m) {
+    var mc = m.macro || {};
+    return '<tr><td>' + esc(nick(m.model)) + '</td><td class="num"><b>' + fmtNum(mc.f1, 2) + '</b></td>' +
+      '<td class="num">' + fmtPct(mc.precision) + '</td><td class="num">' + fmtPct(mc.recall) + '</td>' +
+      '<td class="num muted">' + m.classes.length + '</td></tr>';
+  }).join("");
+  return '<div class="card" id="rel-macrof1"><h2>Macro-F1 across classes' +
+    infoI("Macro-F1 is the unweighted mean of every class' F1 (the balance of precision and recall), so a rare class counts as much as a common one. It summarises the per-class table above. It is a validity check only: it never enters the SAW score, the rank or the verdict.") + '</h2>' +
+    '<p class="rsec-a">' + esc(lede) + '</p><div class="table-wrap"><table id="rel-macrof1-table"><thead><tr><th>Model</th>' +
+    '<th class="num">Macro-F1</th><th class="num">Macro precision</th><th class="num">Macro recall</th><th class="num">Classes</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div></div>';
+}
 function andJoin(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
 // analyst work a day at your volume, from this run's answers (its own alert mix)
 var WORK = { vol: 10000, min: 2, res: null };
@@ -826,7 +850,7 @@ function renderSession(res, job) {
   $("stab-ranking").innerHTML = "Model Ranking" + (one ? ' <span class="tab-note">1 model</span>' : "");
   $("spanel-ranking").innerHTML = one ? pane("main", oneModelRankCard(res, job)) : lead("ranking") + pane("scores", '<div class="row" style="margin-top:0;justify-content:flex-end"><a class="btn primary" id="svc-evaluate" href="' + base +
       'recommendations/limits">Evaluate for my workload →</a></div>') + pane("weighting", weightsCard(res)) + pane("robustness", rankStabilityCard(res) + stabilityCard(res)) + pane("tradeoffs", frontierCard(res)) + pane("guide", "");
-  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", outcomeCard(sessionEntries(res)) + classCard(sessionEntries(res)) + '<div class="across-host" id="across-reliability"></div>' + reliabilityCard(res) + idsCard(res) +
+  $("spanel-reliability").innerHTML = lead("reliability") + pane("main", outcomeCard(sessionEntries(res)) + classCard(sessionEntries(res)) + macroF1Card(res) + '<div class="across-host" id="across-reliability"></div>' + reliabilityCard(res) + idsCard(res) +
     smallGate(res, [["analyst work a day", workloadCard(res)], ["confidence ranges", accuracyStatsCard(res)], ["a confusion matrix", confusionCard(res)], ["a SOC projection", socCard(res)]]) +
     triageCard(res) + consistencyCard(res) + agreementCard(res) + failureCard(res));
   $("spanel-performance").innerHTML = lead("performance") + pane("comparison", '<div class="across-host" id="across-performance"></div>' + (one ? "" : h2hCard(res))) + pane("latency", latencyCard(res) + trendCard(res)) + pane("capacity", gpuNeedCard(sessionEntries(res)) + capacityCard(res) + coldStartCard(res)) + pane("drivers", driversCard(res) + scalingCard(res)) + pane("gpu", memoryCard(res)) + pane("statistics", effectsCard(res) + sampleSizeCard(res) + '<div id="svc-repeat-host"></div>');

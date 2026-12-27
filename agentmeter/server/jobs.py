@@ -387,13 +387,22 @@ class JobManager:
         return str(p)
 
     def _lab_default_config(self, run_dir: str | Path) -> Optional[str]:
-        """A live-lab prepared set (input_role lab_pcap) uses configs/lab.yaml — its own class
-        scheme, MITRE map, triage policy and severity — unless the caller named a config."""
+        """A live-lab prepared set (input_role lab_pcap) uses configs/lab.yaml: its own class
+        scheme, MITRE map, triage policy and severity. None for any other set."""
         try:
             meta = json.loads((Path(run_dir) / "input.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         return "lab.yaml" if meta.get("input_role") == "lab_pcap" else None
+
+    def _config_for(self, run_dir: str | Path, base_config: Optional[str]) -> Optional[str]:
+        """The config path a benchmark of this prepared set runs with. A lab set needs a config with
+        the lab's classes: a real-GPU server passes its study config (run_full_l4.yaml) for every
+        job, and with those five classes the models could never answer Web Attack or HTTP Flood."""
+        path, lab = self._base_config(base_config), self._lab_default_config(run_dir)
+        if lab and (path is None or load_config(path).get("class_scheme") != "lab-6"):
+            return self._base_config(lab)
+        return path
 
     def validate(self, run_dir: Path, models: list[str], provider: Optional[str],
                  base_config: Optional[str]) -> dict[str, Any]:
@@ -457,7 +466,7 @@ class JobManager:
         run_dir = Path(run).resolve() if Path(str(run)).is_absolute() else self.resolve_run(run)
         if not (run_dir / "input.json").exists():
             raise JobError(f"prepared run not found: {run_dir}", "run_missing", 404)
-        cfg_path = self._base_config(base_config or self._lab_default_config(run_dir))
+        cfg_path = self._config_for(run_dir, base_config)
         v = self.validate(run_dir, models, provider, cfg_path)
         job = {
             "job_id": _new_job_id(), "status": "queued",
@@ -532,7 +541,7 @@ class JobManager:
             raise JobError(f"the data preparation {prep['status']}: "
                            f"{prep.get('error') or prep.get('message') or 'not finished'}", "prepare_failed", 409)
         run_dir = self.resolve_run(prep["prepared"])
-        base = job.get("base_config") or self._base_config(self._lab_default_config(run_dir))
+        base = self._config_for(run_dir, job.get("base_config"))
         v = self.validate(run_dir, job["models"], job.get("provider"), base)
         return self._update(job["job_id"], run_dir=str(run_dir), run_name=f"{run_dir.parent.name}/{run_dir.name}",
                             base_config=base, n_flows=v["n_flows"], evaluation_mode=v["evaluation_mode"],

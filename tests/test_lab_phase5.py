@@ -86,6 +86,32 @@ def test_lab_default_config_selects_lab_yaml(tmp_path):
     assert jm._lab_default_config(plain) is None
 
 
+def test_lab_set_keeps_its_classes_when_the_server_names_the_study_config(tmp_path):
+    """A real-GPU server passes run_full_l4.yaml for every job: a lab set still runs with lab.yaml."""
+    from agentmeter.server.jobs import JobManager
+    from agentmeter.server.runtime import REAL_BASE_CONFIG
+    jm = JobManager(jobs_dir=tmp_path / "jobs", results_root=tmp_path / "results", autostart=False)
+    model = ["mistralai/Mistral-7B-Instruct-v0.3"]
+    lab_dir = _make_lab_set(tmp_path / "results" / "pcap_runs" / "labset", ["Benign", "Port Scan", "Web Attack"])
+    for named in ("run_full_l4.yaml", str(REAL_BASE_CONFIG), None, "lab.yaml"):
+        job = jm.create_job("pcap_runs/labset", model, provider="mock", base_config=named)
+        assert Path(job["base_config"]).name == "lab.yaml", named
+        assert list(load_config(job["base_config"]).get("classes")) == LAB_CLASSES
+
+    # a benchmark queued behind its data preparation picks the config when the set is ready
+    prep = jm.create_prepare_job({"kind": "url", "url": "https://example.com/x.csv"}, name="x", max_flows=5,
+                                 other_attack=False, limits={})
+    job = jm.create_job(None, model, provider="mock", base_config="run_full_l4.yaml", after_prepare=prep["job_id"])
+    jm._update(prep["job_id"], status="done", prepared="pcap_runs/labset")
+    assert Path(jm._resolve_chained(jm._load(job["job_id"]))["base_config"]).name == "lab.yaml"
+
+    # a set that is not a lab capture keeps the config the server named
+    meta = json.loads((lab_dir / "input.json").read_text(encoding="utf-8"))
+    (lab_dir / "input.json").write_text(json.dumps({**meta, "input_role": "raw_pcap"}), encoding="utf-8")
+    assert Path(jm._config_for(lab_dir, "run_full_l4.yaml")).name == "run_full_l4.yaml"
+    assert jm._config_for(lab_dir, None) is None
+
+
 def test_lab_session_uses_the_six_lab_classes(tmp_path):
     from agentmeter.session.benchmark import prepare_session
     lab_dir = _make_lab_set(tmp_path / "labset", ["Benign", "Port Scan", "Web Attack", "Brute Force"])

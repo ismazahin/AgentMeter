@@ -317,7 +317,7 @@ def register_jobs(app, get_manager: Callable[[], JobManager], provider: Optional
     @app.route("/api/jobs/<job_id>/explanation", methods=["GET"])
     def job_explanation(job_id):
         """The session's explanations written by the explainer (explanation.json), once done.
-        404 {"status": "none"} for a session without one (older, or still running)."""
+        200 {"status": "none"} for a session without one (older, or still running)."""
         from pathlib import Path as _Path
         from ..session.explain import read as read_explanation
         mgr = get_manager()
@@ -328,7 +328,10 @@ def register_jobs(app, get_manager: Callable[[], JobManager], provider: Optional
         except JobError as e:
             return fail(e)
         if data is None:
-            return jsonify({"status": "none", "error": "this session has no written explanation"}), 404
+            # 200, not 404: a session without a written explanation is a normal, expected state
+            # (older sessions, or the explainer was skipped). The app reads "status": "none" and
+            # shows the standard text; a 404 only added a red error to the browser console.
+            return jsonify({"status": "none", "error": "this session has no written explanation"})
         return jsonify(data)
 
     @app.route("/api/jobs/<job_id>/report.pdf", methods=["GET"])

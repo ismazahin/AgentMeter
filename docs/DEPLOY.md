@@ -421,8 +421,10 @@ needs no change.
 The server **refuses to start in real mode** (exit code 2, with a list of every
 problem) without a CUDA GPU, bitsandbytes, or the three
 control-plane settings (`AGENTMETER_CONTROL_PLANE_URL` https, both secrets ≥ 16 characters). It
-never falls back to mock. A real server also refuses mock jobs (`provider_mismatch`)
-and always uses `configs/run_full_l4.yaml` (uniform 4-bit NF4). Logs:
+never falls back to mock. A real server also refuses mock jobs (`provider_mismatch`).
+It runs prepared study sets under `configs/run_full_l4.yaml` (uniform 4-bit NF4), but a
+live-lab capture (`input_role: lab_pcap`) runs under `configs/lab.yaml`, which carries the
+lab's own classes, triage policy and SAW targets (see `JobStore._lab_default_config`). Logs:
 `/workspace/agentmeter-logs/server.log` and `tunnel.log`. To stop the server and
 tunnel: `bash scripts/vast_down.sh`.
 

@@ -52,7 +52,7 @@ export const EXPIRE_DAYS = 7;         // an upload nobody benchmarked is deleted
 const UNFINISHED = "('uploading','waiting','running')";
 /** config.yaml service: max_csv_rows, max_pcap_packets, max_pcap_flows, pcap_windows, url_timeout_s. */
 export const DEFAULT_PREP_LIMITS: Record<string, number> = {
-  max_csv_rows: 500_000, max_pcap_packets: 100_000, max_pcap_flows: 20_000, pcap_windows: 10, url_timeout_s: 3600,
+  max_csv_rows: 500_000, max_pcap_packets: 1_000_000, max_pcap_flows: 20_000, pcap_windows: 10, url_timeout_s: 3600,
 };
 const LIMIT_KEYS: Record<string, [number, number]> = {
   max_csv_rows: [1, 50_000_000], max_pcap_packets: [1, 100_000_000], max_pcap_flows: [1, 10_000_000],

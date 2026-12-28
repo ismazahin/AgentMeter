@@ -268,10 +268,15 @@ def process_lab(pcap_path: str | Path, *, manifest: dict, nginx_rows: Optional[l
 
     if progress:
         progress(phase="selecting", message="applying the flow-selection rules")
-    sel = rules.select_flows(candidates, rb, max_flows=max_flows)   # label-blind, like the PCAP path
+    # Lab flows carry a trustworthy label (manifest ground truth), so pass the labels:
+    # an enabled class_balance rule then gives each class an equal share of the budget
+    # (water-filling). Without it a high-volume class (a flood or a port scan) crowds out
+    # a low-volume one (a web attack), which is label-blind selection on a labelled input.
+    lab_map = lr.labels.set_index("flow_id")["label"].astype(str)
+    cand_labels = candidates["flow_id"].astype(str).map(lab_map)
+    sel = rules.select_flows(candidates, rb, max_flows=max_flows, labels=cand_labels)
     audit = sel.audit()
     selected = _selected_frame(sel)
-    lab_map = lr.labels.set_index("flow_id")["label"].astype(str)
     sel_label = selected["flow_id"].astype(str).map(lab_map)
     labels = pd.DataFrame({"flow_id": selected["flow_id"].astype(str),
                            "label_raw": sel_label, "label": sel_label})

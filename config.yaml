@@ -217,7 +217,10 @@ service:
   # PCAP parsing is the slow part (~0.6 ms/packet on CPU: validation + CICFlowMeter).
   # A capture with more packets than this is sampled as pcap_windows evenly spaced
   # time windows, max_pcap_packets in total, instead of being parsed in full.
-  max_pcap_packets: 100000
+  # Set high enough that a lab capture (a staged attack is minutes, a few hundred
+  # thousand packets) parses in full: even window sampling misses the short attack
+  # bursts (a port scan or an HTTP flood lasts seconds), dropping those classes.
+  max_pcap_packets: 1000000
   pcap_windows: 10
   max_pcap_flows: 20000       # PCAP candidate pool: seeded random subsample above this
   max_csv_rows: 500000        # CSV candidate pool: stratified sample across the whole file

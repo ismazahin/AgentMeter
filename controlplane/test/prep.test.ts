@@ -162,7 +162,7 @@ describe("data preparation on the GPU machine", () => {
     expect(r.data.status).toBe("waiting");
     const job = await claim();
     expect(job.source).toEqual({ kind: "url", url: "https://example.org/flows.csv" });
-    expect(job.limits).toMatchObject({ max_csv_rows: 500000, max_pcap_packets: 100000, max_pcap_flows: 20000, pcap_windows: 10 });
+    expect(job.limits).toMatchObject({ max_csv_rows: 500000, max_pcap_packets: 1000000, max_pcap_flows: 20000, pcap_windows: 10 });
   });
 
   it("says why a job waits: a benchmark holds the machine, the GPU server is off, or others are ahead", async () => {

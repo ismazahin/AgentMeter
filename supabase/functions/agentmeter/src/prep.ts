@@ -622,11 +622,11 @@ async function tellOwner(env: Env, ownerId: string, text: string): Promise<void>
 // The user runs staged attacks by hand against a monitored victim (docs/LAB_MANUAL.md) and uploads
 // the capture here. capture.pcap + manifest.json are required (the manifest carries the ground-truth
 // windows, made from the user's attack log by scripts/make_manifest.py, never from a detector);
-// eve.json (Suricata: the gate and a baseline) is optional. They are stored under this job's own
-// input prefix and labelled on the GPU by the lab-prepare path (ingest/lab.py), so every step after
-// preparation is the one users know.
+// eve.json (Suricata: the gate and a baseline) and nginx_access.json (web request details the agents
+// see) are optional. They are stored under this job's own input prefix and labelled on the GPU by the
+// lab-prepare path (ingest/lab.py), so every step after preparation is the one users know.
 export const CAPTURE_REQUIRED = ["capture.pcap", "manifest.json"] as const;
-export const CAPTURE_OPTIONAL = ["eve.json"] as const;
+export const CAPTURE_OPTIONAL = ["eve.json", "nginx_access.json"] as const;
 const CAPTURE_ARTIFACTS: readonly string[] = [...CAPTURE_REQUIRED, ...CAPTURE_OPTIONAL];
 const captureKey = (id: string, name: string) => `prep/${id}/input/${name}`;
 

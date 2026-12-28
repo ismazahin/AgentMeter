@@ -82,8 +82,8 @@ function wizData(src) {
 // (source_kind 'lab'): labelled from the manifest on the GPU, then "Your data" and the models.
 var CAP_CLASSES = ["Benign", "Port Scan", "Brute Force", "HTTP Flood", "Slow DoS", "Web Attack"];
 var CAP_LEAD_S = 1, CAP_GRACE_S = 5;                    // agentmeter/ingest/lab.py WINDOW_LEAD_S / WINDOW_GRACE_S
-var CAP_FIELDS = [["capture.pcap", "cap-pcap", "pcap"], ["manifest.json", "cap-manifest", "manifest"], ["eve.json", "cap-eve", "eve"]];
-var CAP_CTYPE = { "capture.pcap": "application/octet-stream", "manifest.json": "application/json", "eve.json": "application/x-ndjson" };
+var CAP_FIELDS = [["capture.pcap", "cap-pcap", "pcap"], ["manifest.json", "cap-manifest", "manifest"], ["eve.json", "cap-eve", "eve"], ["nginx_access.json", "cap-nginx", "nginx"]];
+var CAP_CTYPE = { "capture.pcap": "application/octet-stream", "manifest.json": "application/json", "eve.json": "application/x-ndjson", "nginx_access.json": "application/x-ndjson" };
 var CAP = { span: null, spanErr: null, manifest: null, manifestErr: null, read: 0 };
 
 function capFiles() {
@@ -290,9 +290,17 @@ function capOnEve() {
   };
   step(0);
 }
+// nginx_access.json: the web server's access log. Optional, passed through to the agents' prompt as
+// the web request details. We only show it was chosen and how big it is, nothing is parsed here.
+function capOnNginx() {
+  var file = $("cap-nginx").files[0];
+  if (!file) { capSlot("nginx", "", ""); return; }
+  capSlot("nginx", "ok", "✓ " + file.name + ", " + fmtSize(file.size));
+}
 $("cap-pcap").addEventListener("change", function () { $("cap-error").hidden = true; capOnPcap(); });
 $("cap-manifest").addEventListener("change", function () { $("cap-error").hidden = true; capOnManifest(); });
 $("cap-eve").addEventListener("change", function () { $("cap-error").hidden = true; capOnEve(); });
+$("cap-nginx").addEventListener("change", function () { $("cap-error").hidden = true; capOnNginx(); });
 
 function captureData() {
   $("cap-error").hidden = true;

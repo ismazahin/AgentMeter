@@ -395,11 +395,13 @@ describe("data preparation on the GPU machine", () => {
     "capture.pcap": new Uint8Array([0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0]),
     "manifest.json": new TextEncoder().encode('{"hosts":{"attacker":"10.0.0.1"},"windows":[]}'),
     "eve.json": new TextEncoder().encode('{"event_type":"alert"}\n'),
+    "nginx_access.json": new TextEncoder().encode('{"remote_addr":"10.0.0.1","request":"GET / HTTP/1.1"}\n'),
   };
   const sizes = (names: string[]) => Object.fromEntries(names.map((n) => [n, CAP_BYTES[n].length]));
-  const putAll = async (uploads: Record<string, string>) => {
-    for (const [n, url] of Object.entries(uploads))
-      expect(await store().acceptUpload(url.split("/upload/")[1], CAP_BYTES[n], "application/octet-stream")).toBe(true);
+  const putAll = async (uploads: Record<string, string | string[]>) => {
+    for (const [n, u] of Object.entries(uploads))
+      for (const url of (Array.isArray(u) ? u : [u]))   // each artifact is a list of part URLs (one part for these small fixtures)
+        expect(await store().acceptUpload(url.split("/upload/")[1], CAP_BYTES[n], "application/octet-stream")).toBe(true);
   };
 
   it("a capture upload needs the service, both required files, and sizes within the cap", async () => {
@@ -418,24 +420,24 @@ describe("data preparation on the GPU machine", () => {
     expect(r.data.error).toMatch(/capture\.pcap/);
   });
 
-  it("a capture upload takes eve.json as optional, ignores a web-server log, and waits for every file", async () => {
+  it("a capture upload takes eve.json and nginx_access.json as optional, and waits for every file", async () => {
     const u = await user();
     await online();
     const r = await api("/api/prep/capture", { token: u.token, body: {
-      artifacts: { ...sizes(["capture.pcap", "manifest.json", "eve.json"]), "nginx_access.json": 50 }, max_flows: 20, limits: LIMITS } });
+      artifacts: sizes(["capture.pcap", "manifest.json", "eve.json", "nginx_access.json"]), max_flows: 20, limits: LIMITS } });
     expect(r.status, JSON.stringify(r.data)).toBe(201);
-    expect(Object.keys(r.data.uploads).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json"]);
+    expect(Object.keys(r.data.uploads).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json", "nginx_access.json"]);
     const id = r.data.job_id as string;
     const start = () => api(`/api/prep/capture/${id}/start`, { method: "POST", token: u.token });
     let s = await start();
     expect(s.status).toBe(409);
     expect(s.data.code).toBe("not_uploaded");
-    const { "eve.json": eve, ...required } = r.data.uploads;
+    const { "eve.json": eve, "nginx_access.json": nginx, ...required } = r.data.uploads;
     await putAll(required);
     s = await start();
-    expect(s.status).toBe(409);                                         // eve.json was declared and never arrived
-    expect(s.data.error).toMatch(/eve\.json/);
-    await putAll({ "eve.json": eve });
+    expect(s.status).toBe(409);                                         // eve.json and the nginx log were declared and never arrived
+    expect(s.data.error).toMatch(/eve\.json|nginx_access\.json/);
+    await putAll({ "eve.json": eve, "nginx_access.json": nginx });
     const other = await user();
     expect((await api(`/api/prep/capture/${id}/start`, { method: "POST", token: other.token })).status).toBe(404);
     s = await start();
@@ -447,7 +449,7 @@ describe("data preparation on the GPU machine", () => {
     const job = await claim();
     expect(job.job_id).toBe(id);
     expect(job.source.kind).toBe("lab");
-    expect(Object.keys(job.source.artifacts).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json"]);
+    expect(Object.keys(job.source.artifacts).sort()).toEqual(["capture.pcap", "eve.json", "manifest.json", "nginx_access.json"]);
     expect(Object.keys(job.outputs).sort()).toEqual(
       ["features.csv", "http_details.csv", "lab_manifest.json", "labels.csv", "manifest.json", "suricata_alerts.csv"]);
     const files = ["manifest.json", "features.csv", "labels.csv", "http_details.csv", "suricata_alerts.csv", "lab_manifest.json"];

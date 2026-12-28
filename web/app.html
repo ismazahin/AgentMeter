@@ -2036,6 +2036,14 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
                 <label class="btn small-btn" for="cap-eve" id="cap-pick-eve">Choose</label>
                 <input type="file" id="cap-eve" class="vh-input" accept=".json,application/json" autocomplete="off" aria-label="Suricata alerts, eve.json, optional"></div>
             </div>
+            <div class="cap-file" id="cap-slot-nginx">
+              <div class="ico" aria-hidden="true">WEB</div>
+              <div><b>nginx_access.json</b><span class="what">The web server's access log. It gives the models the request details for web attacks, such as the method, path and status</span>
+                <div class="meta" id="cap-meta-nginx" role="status"></div></div>
+              <div class="side"><span class="cap-tag">Optional</span>
+                <label class="btn small-btn" for="cap-nginx" id="cap-pick-nginx">Choose</label>
+                <input type="file" id="cap-nginx" class="vh-input" accept=".json,application/json" autocomplete="off" aria-label="Web server access log, nginx_access.json, optional"></div>
+            </div>
           </div>
         </div>
         <div class="card" id="cap-preview" hidden>

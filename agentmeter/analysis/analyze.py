@@ -305,13 +305,17 @@ def per_agent(am: pd.DataFrame) -> dict[str, Any]:
     dom = []
     for m in sorted(am["model"].unique()):
         g = agg[agg["model"] == m]
-        lat = g.loc[g["mean_wall_s"].idxmax()]
-        vr = g.loc[g["mean_vram_delta_mb"].idxmax()]
+        # idxmax raises on an all-NA column; VRAM deltas are all-NA on CPU/mock runs
+        # and on any GPU where the VRAM reading is unavailable, so guard each measure
+        # and leave the dominant agent blank rather than crashing the whole report.
+        lcol, vcol = g["mean_wall_s"], g["mean_vram_delta_mb"]
+        lat = g.loc[lcol.idxmax()] if lcol.notna().any() else None
+        vr = g.loc[vcol.idxmax()] if vcol.notna().any() else None
         dom.append({"model": m,
-                    "latency_dominant_agent": lat["agent_name"],
-                    "latency_dominant_mean_wall_s": float(lat["mean_wall_s"]),
-                    "vram_dominant_agent": vr["agent_name"],
-                    "vram_dominant_mean_vram_delta_mb": float(vr["mean_vram_delta_mb"])})
+                    "latency_dominant_agent": lat["agent_name"] if lat is not None else None,
+                    "latency_dominant_mean_wall_s": float(lat["mean_wall_s"]) if lat is not None else float("nan"),
+                    "vram_dominant_agent": vr["agent_name"] if vr is not None else None,
+                    "vram_dominant_mean_vram_delta_mb": float(vr["mean_vram_delta_mb"]) if vr is not None else float("nan")})
     return {"table": agg, "dominant": pd.DataFrame(dom)}
 
 
@@ -687,8 +691,11 @@ def _format_summary(run_ids, sr, p7, raw, p8, sens, diag, stats, out_dir,
     L.append("PER-AGENT DIAGNOSTICS — dominant agent per model:")
     L.append(f"  {'model':<40}{'latency-dominant':>18}{'vram-dominant':>16}")
     for r in diag["dominant"].itertuples():
-        L.append(f"  {r.model:<40}{r.latency_dominant_agent+' ('+format(r.latency_dominant_mean_wall_s,'.2f')+'s)':>18}"
-                 f"{r.vram_dominant_agent+' ('+format(r.vram_dominant_mean_vram_delta_mb,'.0f')+'MB)':>16}")
+        lat_cell = (r.latency_dominant_agent + ' (' + format(r.latency_dominant_mean_wall_s, '.2f') + 's)'
+                    if r.latency_dominant_agent else "n/a")
+        vram_cell = (r.vram_dominant_agent + ' (' + format(r.vram_dominant_mean_vram_delta_mb, '.0f') + 'MB)'
+                     if r.vram_dominant_agent else "n/a")
+        L.append(f"  {r.model:<40}{lat_cell:>18}{vram_cell:>16}")
     L.append(f"  ({VRAM_NOTE})")
     L.append("")
     L.append("STATISTICS — Kruskal-Wallis across models (per-scenario):")

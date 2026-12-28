@@ -82,6 +82,22 @@ def build() -> dict:
                "models": [p["model"] for p in res["per_model"]], "run_name": "csv_runs/parity_1",
                "user": {"sub": "u1", "uname": "alice"}}
         summaries.append(cp_summary(job, res))
+    # own captures: one scored on the lab's attack names, one on the older study's (never ranked)
+    for n, classes in (("7", ["Benign", "Port Scan", "Brute Force", "HTTP Flood", "Slow DoS", "Web Attack"]),
+                       ("8", ["Brute Force", "Volumetric DDoS", "Port Scanning", "DoS Hulk", "Benign"])):
+        s = copy.deepcopy(summaries[0])
+        s["session_id"] = s["job_id"] = "job_20261001_170000_" + n * 32
+        s["class_scheme"], s["input_format"] = "lab-6", "lab-v1"
+        s["identity"]["settings"]["classes"] = classes
+        s["identity"]["settings_fingerprint"] = s["settings_fingerprint"] = "fplab" + n
+        summaries.append(s)
+    # the right-name capture's setup on a second capture: the two are also ranked together (pooled)
+    s = copy.deepcopy(summaries[-2])
+    s["session_id"] = s["job_id"] = "job_20261001_180000_" + "9" * 32
+    s["identity"]["prepared_set_sha256"] = B
+    for i, row in enumerate(s["metrics"].values()):
+        row["saw_eff_composite_100"] = row["saw_eff_composite_100"] - 9 * i
+    summaries.append(s)
     newest_first = list(reversed(summaries))
     pairs = [(0, 1), (0, 2), (0, 3), (1, 4), (4, 5), (2, 3)]
     rules = load_rules()

@@ -432,7 +432,7 @@ def rule_problem(t: str, digest: dict) -> Optional[str]:
     why = _budget_contradiction(t, digest)
     if why:
         return why
-    why = _rank_or_tier_problem(t, digest)
+    why = _rank_or_tier_problem(t, digest) or claim_problem(t, digest)
     if why:
         return why
     if (digest.get("session") or {}).get("n_models") == 1 and re.search(
@@ -468,6 +468,110 @@ def _rank_or_tier_problem(t: str, digest: dict) -> Optional[str]:
         if p and p.get("tier") and str(p["tier"]).lower() != m.group(1).lower():
             return f"puts {p['name']} in the {m.group(1)} tier, but it is {p['tier']}"
     return None
+
+
+# ---- "fastest", "cheapest" and "X% faster than Y" against the measured values ----
+# The same rule as web/insights.js claimProblem (which checks explanations saved before this rule);
+# tests/test_claims.py runs both on one list of sentences.
+_SUPER = re.compile(r"\b(fastest|quickest|slowest|cheapest|most expensive|least expensive)\b"
+                    r"(?!\s+(?:step|agent|part|stage|phase|flow|alert|answer|request|setup|run|\d))", re.I)
+_LOW_IS = {"fastest": "latency", "quickest": "latency", "cheapest": "cost", "least expensive": "cost"}
+_HIGH_IS = {"slowest": "latency", "most expensive": "cost"}
+_THAN = re.compile(r"(?:(\d+(?:\.\d+)?)\s?(?:%|percent)\s+)?\b(faster|quicker|slower|cheaper|less expensive|more expensive|"
+                   r"(?:fewer|more)\s+(?:\w+\s+)?tokens|(?:less|more)\s+(?:(?:working|total|peak|GPU)\s+)*(?:memory|VRAM)|"
+                   r"(?:less|more)\s+energy)\b", re.I)
+_CLAIM_KEYS = {"latency": ["mean_latency_s"], "p95": ["p95_latency_s"], "cost": ["cost_per_1k_flows_usd"], "tokens": ["tokens_per_flow"],
+               "memory": ["working_vram_mean_mb", "total_peak_vram_gb"], "energy": ["wh_per_1k_flows"]}
+
+
+def claim_problem(text: str, digest: dict) -> Optional[str]:
+    """Why a sentence's speed, cost or percentage claim does not match the measured values, else None."""
+    rows = {str(p.get("name")): p for p in digest.get("per_model") or [] if p.get("name")}
+    if len(rows) < 2:
+        return None
+    steps = {str(st.get("step")) for p in rows.values() for st in p.get("steps") or [] if st.get("step")} | {"Perceive", "Reason", "Decide", "Act"}
+    for sent in re.split(r"(?<=[.!?])\s+", str(text or "")):
+        why = _sentence_claims(sent, rows, steps)
+        if why:
+            return why
+    return None
+
+
+def _sentence_claims(t: str, rows: dict[str, dict], steps: set[str]) -> Optional[str]:
+    if re.search(r"\b(p99|median|tail)\b", t, re.I):              # another statistic: not in these values
+        return None
+    p95 = bool(re.search(r"\bp95\b", t, re.I))
+    hits = sorted((m.start(), m.end(), n) for n in set(rows) | steps
+                  for m in re.finditer(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", t))
+
+    def listed(i: int, d: int) -> list[str]:
+        """The models joined to hit i by commas and "and", walking backwards (d=-1) or forwards."""
+        out = [hits[i][2]]
+        while 0 <= i + d < len(hits) and hits[i + d][2] in rows:
+            a, b = (hits[i + d], hits[i]) if d < 0 else (hits[i], hits[i + d])
+            if not re.fullmatch(r"\s*(?:,|and|,\s*and|&)\s*", t[a[1]:b[0]]):
+                break
+            i += d
+            out.append(hits[i][2])
+        return out[::d]
+
+    def subjects(at: int, end: int) -> list[str]:
+        m = re.match(r"(?:\s+(?:models?|ones?|option|choice))?(?:\s+(?:here|overall|of all))?\s+(?:is|are|was|were)\s+", t[end:])
+        if m:
+            i = next((i for i, h in enumerate(hits) if h[0] == end + m.end()), None)
+            if i is not None and hits[i][2] in rows:
+                return listed(i, 1)
+        before = [i for i, h in enumerate(hits) if h[0] < at]
+        if before:
+            i = before[-1]
+            if hits[i][2] not in rows:                              # the claim is about a step
+                return []
+            return listed(i, -1) if re.match(r",?\s*(?:are|were|both)\b", t[hits[i][1]:]) else [hits[i][2]]
+        return listed(0, 1) if hits and hits[0][2] in rows else []
+
+    sups = [m for m in _SUPER.finditer(t) if not re.search(r"\b(not|never|no longer|second|third|next|among|one of)\b[^.,]{0,14}$", t[:m.start()], re.I)]
+    subs = [subjects(m.start(), m.end()) for m in sups]
+    if len(sups) > 1 and "respectively" in t.lower() and len(subs[0]) == len(sups):     # "A and B are the fastest and slowest"
+        subs = [[n] for n in subs[0]]
+    for m, names in zip(sups, subs):
+        w = m.group(1).lower()
+        kind = _LOW_IS.get(w) or _HIGH_IS[w]
+        key = _CLAIM_KEYS["p95" if p95 and kind == "latency" else kind][0]
+        vals = {n: _num(r.get(key)) for n, r in rows.items()}
+        if not names or any(v is None for v in vals.values()):
+            continue
+        d = 2 if kind == "latency" else 4
+        order = sorted((round(v, d) for v in vals.values()), reverse=w in _HIGH_IS)
+        edge = order[len(names) - 1]
+        for n in names:
+            v = round(vals[n], d)
+            if (v < edge) if w in _HIGH_IS else (v > edge):
+                return f"calls {n} the {w}, but the measured values say otherwise"
+    for m in _THAN.finditer(t):
+        w = m.group(2).lower()
+        kind = ("latency" if w in ("faster", "quicker", "slower") else "tokens" if "token" in w else "energy" if "energy" in w
+                else "memory" if re.search("memory|vram", w) else "cost")
+        low = w in ("faster", "quicker", "cheaper", "less expensive") or w.startswith(("fewer", "less"))
+        before = [h for h in hits if h[0] < m.start()]
+        if not before or before[-1][2] not in rows:
+            continue
+        x = before[-1][2]
+        y = next((h[2] for h in hits if h[2] in rows and re.fullmatch(r"(?:.*?\s)?than\s+(?:the\s+)?", t[m.end():h[0]], re.S)), None) if m.end() < len(t) else None
+        if y == x or (y is None and m.group(1) is None):
+            continue
+        keys = _CLAIM_KEYS["p95" if p95 and kind == "latency" else kind]
+        pairs = [(_num(rows[x].get(k)), _num(rows[o].get(k))) for k in keys for o in ([y] if y else rows) if o != x]
+        pairs = [(a, b) for a, b in pairs if a and b]
+        if pairs and not any(_pair_holds(a, b, low, _num(m.group(1))) for a, b in pairs):
+            return f"says {x} is {m.group(0).strip()}" + (f" than {y}" if y else "") + ", but the measured values say otherwise"
+    return None
+
+
+def _pair_holds(a: float, b: float, low: bool, pct: Optional[float]) -> bool:
+    """a is better (low) or worse than b, by pct of either value when a percentage is given."""
+    if (a >= b) if low else (a <= b):
+        return False
+    return pct is None or any(abs(100 * abs(a - b) / base - pct) <= 0.6 for base in (a, b))
 
 
 def _budget_contradiction(text: str, digest: dict) -> Optional[str]:

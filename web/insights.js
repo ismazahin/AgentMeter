@@ -9,8 +9,8 @@
  */
 (function (global) {
   var CRIT = ["accuracy", "latency", "vram", "tokens"];
-  // A benchmark session is scored on resource efficiency only: agreement with the reference
-  // labels is a validity check of the output (output_reliability), never a scored criterion.
+  // The SAW score is resource efficiency only. Agreement with the reference labels enters through the
+  // Balanced score (balancedScore), the main result of a labelled session.
   var ECRIT = ["latency", "vram", "tokens"];
 
   function bare(m) { return String(m || "").replace(/^mock:/, ""); }
@@ -944,7 +944,10 @@
       }
     }
     var ids = res.ids;
-    if (ids && num(ids.n_flows_in)) out["How did the IDS and the LLM split the work?"] = ids.sampled
+    var gt = ids && !ids.sampled ? gateTotals(res) : null;
+    if (gt) out["How did the IDS and the LLM split the work?"] = "The gate checked " + int(gt.total) + " flows, cleared " + gt.cleared_text + " of them and flagged " + int(gt.flagged) + "." +
+      (gt.sent != null ? " This run sent " + int(gt.sent) + " of the flagged flows to the LLMs." : "");
+    else if (ids && num(ids.n_flows_in)) out["How did the IDS and the LLM split the work?"] = ids.sampled
       ? "The IDS flagged " + int(ids.n_alerts || 0) + " of the upload's " + int(ids.n_flows_in) + " flows and cleared the rest, saving " + pct(ids.llm_calls_saved_share, 0) +
         " of LLM calls. This run triaged " + int(ids.n_triaged || 0) + " of the alerts."
       : "The IDS cleared " + int(ids.n_flows_in - (ids.n_alerts || 0)) + " of " + int(ids.n_flows_in) +
@@ -1518,7 +1521,7 @@
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.latency_s - b.latency_s; });
   }
   // the prepared sets that have standard runs: models are only compared on the same alerts.
-  // The set measured with the most models comes first, then the latest.
+  // The latest set comes first, so the planner opens on the newest benchmark.
   function plannerSets(summaries, gpu) {
     var by = {}, names = {};
     (summaries || []).forEach(function (s) {
@@ -1532,7 +1535,7 @@
       if (c.at > g.at) g.at = c.at;
     });
     return Object.keys(by).map(function (k) { var g = by[k]; g.name = names[k] || "set " + k.slice(0, 8); return g; })
-      .sort(function (a, b) { return b.models.length - a.models.length || (b.at > a.at ? 1 : b.at < a.at ? -1 : 0); });
+      .sort(function (a, b) { return (b.at > a.at ? 1 : b.at < a.at ? -1 : 0) || b.models.length - a.models.length; });
   }
   // flows triaged per day (or the alerts of one analysis) -> GPU time, cost and energy per model, from
   // what was measured. A projection: the same GPU, settings and flow mix as the source session.
@@ -1619,7 +1622,7 @@
         at: keep.map(function (s) { return s.finished_at || s.created_at || ""; }).sort().pop(),
         models: cells.reduce(function (a, c) { if (a.indexOf(c.model) < 0) a.push(c.model); return a; }, []),
         n_setups: Object.keys(setups).length, sessions: keep.map(function (s) { return s.session_id; }),
-        left_out: left.map(function (s) { return s.session_id; }), price_per_hour: price,
+        left_out: left.map(function (s) { return s.session_id; }), price_per_hour: price, not_ranked: keep.some(wrongClasses),
         cells: setPrice(cells, price) });
     });
     return out.sort(function (a, b) { return b.n_setups - a.n_setups || (b.at > a.at ? 1 : b.at < a.at ? -1 : 0); });
@@ -1645,6 +1648,7 @@
     cells.filter(function (c) { return c[key] == null; }).forEach(function (c) { rows.push(Object.assign({ place: null, low_usable: low(c), tied: false }, c)); });
     var usable = rows.filter(function (r) { return r.place != null && !r.low_usable; }), top = usable.length ? usable[0].place : null;
     rows.forEach(function (r) { r.best = top != null && r.place === top && !r.low_usable; });
+    if (group.not_ranked) rows.forEach(function (r) { r.place = null; r.tied = r.best = false; });      // wrong attack names: values only, no places
     return { key: key, model: model || null, rows: rows, small: (group.n_flows || 0) < SMALL_N };
   }
   // the Cost planner from a group: one row per model and setup at one price per hour
@@ -1759,6 +1763,87 @@
     return { head: "No model meets the triage gate. Closest: " + nick(c.key) + ", " + gateAwayText(c.away) + ".", g: g, row: c,
       sub: gateDetail(c) };
   }
+  // ---- The Balanced score: efficiency and correct answers together ----
+  // 2 x efficiency x correctness / (efficiency + correctness), both out of 100. Efficiency is the stored SAW
+  // efficiency score, correctness is macro-F1 (every attack type counts the same). A low value on either side
+  // pulls it down. The formula is fixed (chosen 2026-12-28, after the first lab benchmarks). The same rule as
+  // agentmeter/server/sessions.py balanced_score and the control plane's analytics.ts.
+  function balancedScore(eff, f1) {
+    eff = num(eff); f1 = num(f1);
+    if (eff == null || f1 == null) return null;
+    var c = 100 * f1;
+    return eff + c > 0 ? 2 * eff * c / (eff + c) : 0;
+  }
+  function balanceRows(res) {
+    var f = {}, g = sessionGate(res), gr = {};
+    classMetrics(res).models.forEach(function (m) { f[bare(m.model)] = (m.macro || {}).f1; });
+    if (g) g.rows.forEach(function (r) { gr[r.key] = r; });
+    return ((res || {}).per_model || []).map(function (m) {
+      var e = (m.efficiency || {}).end_to_end || {}, lab = !!((res.session || {}).accuracy_available);
+      var eff = num((m.saw_efficiency_only || (lab ? {} : m.saw) || {}).composite_100), f1 = lab ? num(f[bare(m.model)]) : null;
+      return { key: m.model, name: nick(m.model), efficiency: eff, f1: f1, balanced: balancedScore(eff, f1),
+        accuracy: lab ? num((m.accuracy || {}).accuracy) : null, latency: num(e.mean_latency_s), gate: gr[m.model] || null };
+    });
+  }
+  // what a row did wrong on the safety check (the triage gate), in percentages with each limit
+  function safetyText(r, limits) {
+    if (!r || r.pass) return "";
+    var p = function (v, lim) { var t = pct(v, 0); return t === pct(lim, 0) ? pct(v, 1) : t; }, k = r.checks, out = [];
+    if (!k.missed.ok) out.push("misses " + p(k.missed.value, limits.missed) + " of attacks (limit " + pct(limits.missed, 0) + ")");
+    if (!k.fe.ok) out.push("raises false alarms on " + p(k.fe.value, limits.fe) + " of normal traffic (limit " + pct(limits.fe, 0) + ")");
+    if (!k.valid.ok) out.push("gives usable answers for only " + p(k.valid.value, limits.valid) + " of alerts (needs " + pct(limits.valid, 0) + ")");
+    return andList(out);
+  }
+  // The headline of any set of rows measured on the same alerts: the models of a session, or the setups of a group.
+  // {kind, eyebrow, head, sub, score, label, warn, warn_ok, rows (best first), tiles: [[label, value, note]]}
+  function balanceView(rows, opts) {
+    opts = opts || {};
+    var noun = opts.noun || "model", limits = opts.limits, n = rows.length, one = n === 1;
+    var by = function (k) { return function (a, b) { return (b[k] == null ? -1 : b[k]) - (a[k] == null ? -1 : a[k]); }; };
+    var show = function (v) { return v == null ? "not measured" : v.toFixed(1); };
+    var small = opts.n_flows != null && opts.n_flows < SMALL_N ? " Only " + int(opts.n_flows) + " alerts were tested, so this can change with more." : "";
+    var key = rows.some(function (r) { return r.balanced != null; }) ? "balanced" : "efficiency";
+    rows = rows.slice().sort(by(key));
+    var top = rows[0], level = rows.filter(function (r) { return top && r[key] != null && show(r[key]) === show(top[key]); });
+    var fast = minBy(rows, function (r) { return r.latency; }), eff = maxBy(rows, function (r) { return r.efficiency; }), cor = maxBy(rows, function (r) { return r.f1; });
+    var bestIs = function (b, v) { return one || !b ? "" : b === top ? "the best of the " + n + " " + noun + "s" : "best is " + b.name + ", " + v; };
+    var speed = fast ? [one ? "Time per alert" : "Fastest " + noun, ftime(fast.latency), one ? "" : fast.name + ", per alert"] : null;
+    if (opts.not_ranked) return { kind: "not_ranked", eyebrow: "Not ranked", score: null, label: "Balanced score", rows: rows, tiles: speed ? [speed] : [], warn: "",
+      head: "No Balanced score, because the attack names were wrong.",
+      sub: "The models chose from an older list of attack names, so their answers cannot be scored fairly. The speed, memory and cost readings are still measured." };
+    if (!top || top[key] == null) return { kind: "none", eyebrow: "Main result", score: null, label: "Balanced score", rows: rows, tiles: speed ? [speed] : [], warn: "",
+      head: fast ? (one ? top.name + " takes " + ftime(fast.latency) + " per alert." : fast.name + " is the fastest of the " + n + " " + noun + "s.") : "No score was measured.",
+      sub: "An efficiency score was not measured in this session, so there is no Balanced score." };
+    if (key === "efficiency") return { kind: "efficiency", eyebrow: "Efficiency only", score: top.efficiency, label: "Efficiency score", rows: rows, tiles: speed ? [speed] : [], warn: "",
+      head: one ? top.name + " scores " + show(top.efficiency) + " of 100 on efficiency." : level.length > 1 ? andList(level.map(function (r) { return r.name; })) + " tie on efficiency." : top.name + " is the most efficient " + noun + ".",
+      sub: "Correct answers could not be checked, because this capture has no labels. The Balanced score needs labels." + small };
+    var g = top.gate, clause = !g || level.length > 1 ? "" : g.pass ? ", and it passes the safety check" : ", but it fails the safety check";
+    var head = top.balanced <= 0 ? (one ? top.name + " has a Balanced score of 0" : "No " + noun + " has a Balanced score above 0") + ", because no answer was correct"
+      : one ? top.name + " has a Balanced score of " + show(top.balanced) + " of 100" + clause
+      : level.length > 1 ? andList(level.map(function (r) { return r.name; })) + " tie for the best balance" : top.name + " has the best balance" + clause;
+    var topE = eff === top || top.efficiency === eff.efficiency, topC = cor === top || top.f1 === cor.f1;
+    var slow = maxBy(rows, function (r) { return r.latency; }) === top && fast !== top;
+    var sub = one || top.balanced <= 0 || level.length > 1 ? "It combines efficiency and correct answers in one score."
+      : topE && topC ? "It is first on both efficiency and correctness."
+      : topC ? "It has the best correctness across the attack types, and that outweighs " + (slow ? "being the slowest " + noun + "." : "its lower efficiency.")
+      : topE ? "It is the most efficient, and that outweighs its lower correctness."
+      : "It is not first on efficiency or correctness, but it does well enough on both.";
+    var gated = rows.filter(function (r) { return r.gate; }), pass = gated.filter(function (r) { return r.gate.pass; }), warn = "";
+    if (gated.length && !(g && g.pass)) {
+      warn = (one ? "" : pass.length ? andList(pass.map(function (r) { return r.name; })) + (pass.length === 1 ? " passes" : " pass") + " the safety check. " : "No " + noun + " passes the safety check yet. ") +
+        (g ? top.name + " " + safetyText(g, limits) + "." : "");
+    }
+    return { kind: "balanced", eyebrow: "Best balance of efficiency and correct answers", head: head + ".", sub: sub + small, score: top.balanced, label: "Balanced score",
+      warn: warn.trim(), rows: rows, tiles: [
+        ["Efficiency", show(top.efficiency), bestIs(eff, show(eff.efficiency))],
+        ["Correctness (macro-F1)", show(100 * top.f1), bestIs(cor, show(100 * cor.f1))],
+        ["Accuracy", top.accuracy == null ? "—" : pct(top.accuracy, 0), "shown beside it, not in the score"]].concat(speed ? [speed] : []) };
+  }
+  function balance(res) {
+    var g = sessionGate(res);
+    return balanceView(balanceRows(res), { limits: g && g.limits, not_ranked: wrongClasses(res), n_flows: ((res || {}).session || {}).n_flows });
+  }
+
   // A Size & agents group's gate, said about one of its runs (me: the cell key of this run).
   // cells: {key, label, missed, n_attacks, fe, n_benign, valid_rate, n_flows, saw}.
   function groupGateLine(cells, limits, me) {
@@ -1780,7 +1865,149 @@
     return { line: line, g: g, me: mine || null };
   }
 
-  var api = { SMALL_N: SMALL_N, setupGroups: setupGroups, triageGate: triageGate, sessionGate: sessionGate, gateVerdict: gateVerdict, gateDetail: gateDetail, groupGateLine: groupGateLine,rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, plannerSets: plannerSets, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
+  // ---- Written text against the measured values ----
+  // "Fastest", "cheapest" and "X% faster than Y" in a saved explanation, checked against this session's
+  // numbers. The same rule as agentmeter/session/explain.py claim_problem, which checks new explanations
+  // while they are written (tests/test_claims.py runs both on one list of sentences).
+  var SUPER_RX = /\b(fastest|quickest|slowest|cheapest|most expensive|least expensive)\b(?!\s+(?:step|agent|part|stage|phase|flow|alert|answer|request|setup|run|\d))/gi;
+  var THAN_RX = /(?:(\d+(?:\.\d+)?)\s?(?:%|percent)\s+)?\b(faster|quicker|slower|cheaper|less expensive|more expensive|(?:fewer|more)\s+(?:\w+\s+)?tokens|(?:less|more)\s+(?:(?:working|total|peak|GPU)\s+)*(?:memory|VRAM)|(?:less|more)\s+energy)\b/gi;
+  var CLAIM_LOW = { fastest: "latency", quickest: "latency", cheapest: "cost", "least expensive": "cost" }, CLAIM_HIGH = { slowest: "latency", "most expensive": "cost" };
+  function claimRows(res) {
+    var by = function (block) { var o = {}; (((res[block] || {}).per_model) || []).forEach(function (r) { o[bare(r.model)] = r; }); return o; };
+    var ce = by("cost_energy"), mem = by("memory"), rows = {};
+    (res.per_model || []).forEach(function (m) {
+      var e = ((m.efficiency || {}).end_to_end) || {}, c = ce[bare(m.model)] || {}, g = mem[bare(m.model)] || {};
+      rows[nick(m.model)] = { latency: [num(e.mean_latency_s)], p95: [num(e.p95_latency_s)], cost: [num(c.cost_per_1k_flows_usd)], tokens: [num(e.mean_tokens_per_flow)],
+        memory: [num(g.working_mean_mb), num(g.total_peak_mb)], energy: [num(c.wh_per_1k_flows)] };
+    });
+    return rows;
+  }
+  function capFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function sentencesOf(text) { return String(text || "").replace(/([.!?])\s+/g, "$1\u0001").split("\u0001").filter(Boolean); }
+  /** Why the text's speed, cost or percentage claims do not match this session's measurements, or null. */
+  function claimProblem(res, text) {
+    var rows = claimRows(res || {}), list = sentencesOf(text);
+    if (Object.keys(rows).length < 2) return null;
+    var steps = { Perceive: 1, Reason: 1, Decide: 1, Act: 1 };
+    (((res.agents || {}).agent_order) || []).forEach(function (a) { steps[capFirst(String(a))] = 1; });
+    for (var i = 0; i < list.length; i++) { var why = sentenceClaims(list[i], rows, Object.keys(steps)); if (why) return why; }
+    return null;
+  }
+  function sentenceClaims(t, rows, steps) {
+    if (/\b(p99|median|tail)\b/i.test(t)) return null;                   // another statistic: not in these values
+    var p95 = /\bp95\b/i.test(t), hits = [], isM = function (n) { return Object.prototype.hasOwnProperty.call(rows, n); };
+    Object.keys(rows).concat(steps).forEach(function (n) {
+      for (var at = t.indexOf(n); at >= 0; at = t.indexOf(n, at + 1)) {
+        if (!/[\w-]/.test(t.charAt(at - 1)) && !/[\w-]/.test(t.charAt(at + n.length))) hits.push({ a: at, b: at + n.length, n: n });
+      }
+    });
+    hits.sort(function (x, y) { return x.a - y.a; });
+    var listed = function (i, d) {                                       // the models joined to hit i by commas and "and"
+      var out = [hits[i].n];
+      while (hits[i + d] && isM(hits[i + d].n)) {
+        var l = d < 0 ? hits[i + d] : hits[i], r = d < 0 ? hits[i] : hits[i + d];
+        if (!/^\s*(?:,|and|,\s*and|&)\s*$/.test(t.slice(l.b, r.a))) break;
+        i += d; out.push(hits[i].n);
+      }
+      return d < 0 ? out.reverse() : out;
+    };
+    var subjects = function (at, end) {
+      var m = /^(?:\s+(?:models?|ones?|option|choice))?(?:\s+(?:here|overall|of all))?\s+(?:is|are|was|were)\s+/.exec(t.slice(end)), i;
+      if (m) for (i = 0; i < hits.length; i++) if (hits[i].a === end + m[0].length && isM(hits[i].n)) return listed(i, 1);
+      var last = -1;
+      hits.forEach(function (h, k) { if (h.a < at) last = k; });
+      if (last >= 0) {
+        if (!isM(hits[last].n)) return [];                               // the claim is about a step
+        return /^,?\s*(?:are|were|both)\b/.test(t.slice(hits[last].b)) ? listed(last, -1) : [hits[last].n];
+      }
+      return hits.length && isM(hits[0].n) ? listed(0, 1) : [];
+    };
+    var all = function (rx) { var out = [], m; rx.lastIndex = 0; while ((m = rx.exec(t))) out.push(m); return out; };
+    var sups = all(SUPER_RX).filter(function (m) { return !/\b(not|never|no longer|second|third|next|among|one of)\b[^.,]{0,14}$/i.test(t.slice(0, m.index)); });
+    var subs = sups.map(function (m) { return subjects(m.index, m.index + m[0].length); });
+    if (sups.length > 1 && /respectively/i.test(t) && subs[0].length === sups.length) subs = subs[0].map(function (n) { return [n]; });
+    for (var i = 0; i < sups.length; i++) {
+      var w = sups[i][1].toLowerCase(), high = !!CLAIM_HIGH[w], kind = CLAIM_LOW[w] || CLAIM_HIGH[w], names = subs[i];
+      var f = kind === "latency" ? 100 : 10000, val = function (n) { var v = rows[n][p95 && kind === "latency" ? "p95" : kind][0]; return v == null ? null : Math.round(v * f); };
+      var vals = Object.keys(rows).map(val);
+      if (!names.length || vals.some(function (v) { return v == null; })) continue;
+      vals.sort(function (a, b) { return high ? b - a : a - b; });
+      var edge = vals[names.length - 1];
+      for (var k = 0; k < names.length; k++) {
+        var v = val(names[k]);
+        if (high ? v < edge : v > edge) return "calls " + names[k] + " the " + w + ", but the measured values say otherwise";
+      }
+    }
+    var cmp = all(THAN_RX);
+    for (i = 0; i < cmp.length; i++) {
+      var c = cmp[i], cw = c[2].toLowerCase(), end = c.index + c[0].length, x = null, y = null;
+      var ck = /^(faster|quicker|slower)$/.test(cw) ? "latency" : /token/.test(cw) ? "tokens" : /energy/.test(cw) ? "energy" : /memory|vram/.test(cw) ? "memory" : "cost";
+      var low = /^(faster|quicker|cheaper|less|fewer)/.test(cw);
+      hits.forEach(function (h) { if (h.a < c.index) x = h.n; });
+      if (!x || !isM(x)) continue;
+      hits.forEach(function (h) { if (!y && isM(h.n) && h.a >= end && /^(?:[\s\S]*?\s)?than\s+(?:the\s+)?$/.test(t.slice(end, h.a))) y = h.n; });
+      if (y === x || (!y && c[1] == null)) continue;
+      var key = p95 && ck === "latency" ? "p95" : ck, pairs = [];
+      (y ? [y] : Object.keys(rows)).forEach(function (o) {
+        if (o !== x) rows[x][key].forEach(function (a, j) { var b = rows[o][key][j]; if (a && b) pairs.push([a, b]); });
+      });
+      var holds = pairs.some(function (p) {
+        if (low ? p[0] >= p[1] : p[0] <= p[1]) return false;
+        return c[1] == null || p.some(function (base) { return Math.abs(100 * Math.abs(p[0] - p[1]) / base - c[1]) <= 0.6; });
+      });
+      if (pairs.length && !holds) return "says " + x + " is " + c[0].trim() + (y ? " than " + y : "") + ", but the measured values say otherwise";
+    }
+    return null;
+  }
+  // the standard sentence that takes the place of a wrong one
+  function speedLine(res) {
+    var rows = claimRows(res || {}), n = Object.keys(rows).filter(function (k) { return rows[k].latency[0] != null; })
+      .sort(function (a, b) { return rows[a].latency[0] - rows[b].latency[0]; });
+    if (n.length < 2) return "";
+    var a = n[0], z = n[n.length - 1], ta = time(rows[a].latency[0]), tz = time(rows[z].latency[0]);
+    return ta === tz ? "Every model takes about " + ta + " per flow." : a + " is the fastest model at " + ta + " per flow, and " + z + " is the slowest at " + tz + ".";
+  }
+  /** A saved explanation with its wrong claims taken out. A tab's headline that is wrong is removed, so the
+   *  page keeps its standard one. In the summary a wrong sentence gives way to the measured speeds. */
+  function checkExplanation(res, expl) {
+    var out = Object.assign({}, expl, { sections: {} }), src = (expl || {}).sections || {}, fixed = 0;
+    Object.keys(src).forEach(function (k) {
+      if (k !== "summary") { if (claimProblem(res, src[k])) fixed++; else out.sections[k] = src[k]; return; }
+      var said = false, keep = [];
+      sentencesOf(src[k]).forEach(function (s) {
+        if (!claimProblem(res, s)) { keep.push(s); return; }
+        fixed++;
+        if (!said) { said = true; var l = speedLine(res); if (l) keep.push(l); }
+      });
+      if (keep.length) keep[0] = capFirst(keep[0].replace(/^(However|Also|Additionally|In addition|Moreover|In contrast|But),?\s+/, ""));
+      out.sections[k] = keep.join(" ");
+    });
+    out.fixed = fixed;
+    return out;
+  }
+
+  // ---- Sessions that cannot be ranked ----
+  // An own capture (lab-6) scored with another list of attack names: no answer could match its labels.
+  // The same rule as agentmeter/server/sessions.py wrong_classes.
+  var LAB6 = ["Benign", "Brute Force", "HTTP Flood", "Port Scan", "Slow DoS", "Web Attack"];
+  function wrongClasses(s) {
+    var id = (s || {}).identity || (s || {}).session_identity || {}, scheme = (s || {}).class_scheme || ((s || {}).session || {}).class_scheme;
+    var c = (id.settings || {}).classes;
+    return scheme === "lab-6" && Array.isArray(c) && c.slice().sort().join("|") !== LAB6.join("|");
+  }
+
+  // ---- The IDS gate over the whole capture ----
+  // An own capture is gated before it is prepared, so the benchmarked set holds alerts only and res.ids
+  // counts none saved. The capture's own totals are kept with the data set.
+  function gateTotals(res) {
+    var g = ((res || {}).lab_dataset || {}).gate || {}, total = num(g.total_flows), flagged = num(g.flagged), sent = num(((res || {}).session || {}).n_flows);
+    if (!total || flagged == null || flagged > total) return null;
+    var kept = 1 - flagged / total;
+    return { total: total, flagged: flagged, sent: sent, rf: num(g.flagged_rf), suricata: num(g.flagged_suricata), both: num(g.flagged_both), cleared_share: kept,
+      cleared_text: kept < 1 && kept > 0.99 ? "over 99%" : pct(kept, 0), line: int(total) + " flows checked, " + int(flagged) + " flagged" + (sent != null ? ", " + int(sent) + " sent to the LLMs" : "") };
+  }
+
+  var api = { claimProblem: claimProblem, checkExplanation: checkExplanation, speedLine: speedLine, wrongClasses: wrongClasses, gateTotals: gateTotals, SMALL_N: SMALL_N, setupGroups: setupGroups, triageGate: triageGate, sessionGate: sessionGate, gateVerdict: gateVerdict, balancedScore: balancedScore, balanceRows: balanceRows, balanceView: balanceView, balance: balance, safetyText: safetyText, gateDetail: gateDetail, groupGateLine: groupGateLine,rankSetups: rankSetups, projectSetups: projectSetups, CRIT: CRIT, socProjection: socProjection, trafficAnalysis: trafficAnalysis, measuredModels: measuredModels, plannerSets: plannerSets, projectCost: projectCost, bare: bare, short: short, criteriaProfile: criteriaProfile, keyFindings: keyFindings,
               weightStability: weightStability, stabilitySentence: stabilitySentence, classMetrics: classMetrics,
               latencyHistogram: latencyHistogram, effectSizes: effectSizes, handoffGraph: handoffGraph, classAgentTime: classAgentTime,
               workloadProjection: workloadProjection, costPerValid: costPerValid, queueSim: queueSim, energyEfficiency: energyEfficiency, priceCompare: priceCompare, idleCost: idleCost, recommend: recommend, removeAgent: removeAgent, budgetTuning: budgetTuning, scorecard: scorecard, whatChanged: whatChanged, efficiencyFrontier: efficiencyFrontier, deploymentFit: deploymentFit,

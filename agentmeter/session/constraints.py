@@ -55,7 +55,7 @@ def load_rules(path: Optional[str | Path] = None) -> dict[str, Any]:
         if r.get("limit") not in inputs:
             raise ConstraintError(f"{p.name}: rule {rid}: limit {r.get('limit')!r} is not declared under inputs")
     try:
-        src = str(p.resolve().relative_to(PROJECT_ROOT))
+        src = p.resolve().relative_to(PROJECT_ROOT).as_posix()
     except ValueError:
         src = str(p)
     return {"source": src, "version": data.get("version"), "inputs": inputs, "rules": rules}

@@ -149,12 +149,27 @@ class Report:
         self.env = res.get("environment") or {}
         self.real = self.env.get("provider") == "real"
         self.I = Insights(res)
+        self.ex = self._checked(self.ex)
         self.color = ch.model_colors(self.models)
         self.answers = self.I.call("sectionAnswers", default={}) or {}
         self.summ = self.I.call("tabSummaries", default={}) or {}
         self._by = {}
         for key in ("cost_energy", "memory", "output_reliability", "latency_distribution", "triage", "cold_start"):
             self._by[key] = {self._bare(r.get("model")): r for r in ((res.get(key) or {}).get("per_model") or [])}
+
+    def _checked(self, ex: dict) -> dict:
+        """The written paragraphs without the sentences that contradict the measured values (an
+        explanation saved before the explainer checked its own speed and cost claims)."""
+        out = dict(ex)
+        for part in ("cards", "why"):
+            kept = {}
+            for k, c in (ex.get(part) or {}).items():
+                sents = [x for x in c.get("sentences") or [] if not self.I.call("claimProblem", x.get("text") or "")]
+                if sents:
+                    kept[k] = {**c, "sentences": sents}
+            if part in ex:
+                out[part] = kept
+        return out
 
     # ---- helpers
     @staticmethod
@@ -325,6 +340,34 @@ class Report:
                                   f"Usable answers<small>at least {pct(L['valid'])}</small>", "Gate", "SAW efficiency"], rows, num=(1, 2, 3, 5), cls="gtable")
                     + "</div>")
         return out
+
+    def balance(self) -> Optional[dict]:
+        """The main result (web/insights.js balance): the same headline, score and safety note as the website."""
+        if not hasattr(self, "_bal"):
+            b = self.I.call("balance", default=None)
+            self._bal = b if b and b.get("kind") in ("balanced", "not_ranked") else None
+        return self._bal
+
+    def balance_top(self) -> str:
+        b = self.balance()
+        if not b:
+            return ""
+        score = b.get("score")
+        side = (f'<div class="bscore"><b>{score:.1f}</b> of 100<small>{e(b["label"])}</small></div>' if score is not None else "")
+        rows = []
+        if b["kind"] == "balanced" and len(b["rows"]) > 1:
+            for r in b["rows"]:
+                g = r.get("gate")
+                rows.append([self.mname(r["key"]), f'<b>{fnum(r.get("balanced"))}</b>', fnum(r.get("efficiency")),
+                             fnum(None if r.get("f1") is None else 100 * r["f1"]), fpct(r.get("accuracy"), 0),
+                             "not checked" if not g else "passes" if g.get("pass") else '<span class="gx">fails</span>'])
+        note = ("Balanced = 2 × efficiency × correctness ÷ (efficiency + correctness), both out of 100. Correctness is macro-F1, which counts every "
+                "attack type the same. Accuracy is not in the score. The formula was chosen on 28 December 2026, after the first lab benchmarks "
+                "were seen, and stays fixed for the next ones.")
+        return (f'<div class="btop"><div><h1>{e(b["head"])}</h1><p class="gsub">{e(b["sub"])}</p></div>{side}</div>'
+                + (f'<p class="bwarn">{e(b["warn"])}</p>' if b.get("warn") else "")
+                + self.table(["Model", "Balanced score", "Efficiency", "Correctness", "Accuracy", "Safety check"], rows, num=(1, 2, 3, 4), cls="gtable")
+                + (f'<p class="bnote">{e(note)}</p>' if b["kind"] == "balanced" else ""))
 
     def headline(self) -> str:
         v = self.gate_verdict()
@@ -619,7 +662,10 @@ class Report:
         else:
             top = (f'<h1>{e(self.headline())}</h1>'
                    + (f'<p class="vnote">{e(self.plain(self.I.call("verdictVsScore")))}</p>' if self.I.call("verdictVsScore") else ""))
-        return (f'<section class="page front">{self.head(True)}{demo}<p class="kicker">Verdict</p>'
+        bal = self.balance_top()
+        if bal:                                    # the Balanced score leads, the safety check and efficiency follow
+            top = bal + top.replace("<h1>", '<h2 class="h1b">', 1).replace("</h1>", "</h2>", 1)
+        return (f'<section class="page front">{self.head(True)}{demo}<p class="kicker">{"Main result" if bal else "Verdict"}</p>'
                 + top
                 + f'<p class="sub">{e(sub)}</p>'
                 f'<p class="kicker">In plain words</p>{self.takeaways()}{self.picks()}{key}{self.setup()}{self.caveats()}</section>')
@@ -954,14 +1000,15 @@ class Report:
         ids = self.res.get("ids")
         if ids:
             i, lab = ids.get("ids") or {}, bool(ids.get("labelled"))
+            gt = None if ids.get("sampled") else self.I.call("gateTotals")
             rows = [[self.mname(r["model"]), fint(r.get("alerts"))] + ([f'{fint(r.get("false_alarms_dismissed"))} of {fint(r.get("false_alarms"))}',
                     f'{fint(r.get("attacks_dismissed_by_llm"))} ({fpct(r.get("attacks_dismissed_by_llm_rate"))})',
                     (fpct(r.get("missed_total_rate")) if r.get("missed_total") is None else f'{fint(r.get("missed_total"))} ({fpct(r.get("missed_total_rate"))})')] if lab else []) +
                     [ftime((r.get("per_1k_incoming") or {}).get("time_s")), fusd((r.get("per_1k_incoming") or {}).get("cost_usd"))] for r in ids.get("per_model") or []]
             cards.append(self.card("What did the IDS pass on to the agents?", self.table(["Model", "Alerts"] + (["False alarms dismissed", "Attacks it dismissed", "Missed end to end"] if lab else []) + ["Time / 1,000 incoming", "Cost / 1,000 incoming"], rows, num=tuple(range(1, 8))),
-                                   answer="", intro=(f"The IDS flagged {fint(ids.get('n_alerts'))} of the upload's {fint(ids.get('n_flows_in'))} flows, so {fpct(ids.get('llm_calls_saved_share'))} of LLM calls were saved. This run triaged {fint(ids.get('n_triaged'))} of the alerts."
+                                   answer="", intro=(f"{gt['line']}. The gate cleared {gt['cleared_text']} of the flows without an LLM call." if gt else f"The IDS flagged {fint(ids.get('n_alerts'))} of the upload's {fint(ids.get('n_flows_in'))} flows, so {fpct(ids.get('llm_calls_saved_share'))} of LLM calls were saved. This run triaged {fint(ids.get('n_triaged'))} of the alerts."
                                           if ids.get("sampled") else f"The IDS flagged {fint(ids.get('n_alerts'))} of {fint(ids.get('n_flows_in'))} flows, so {fpct(ids.get('llm_calls_saved_share'))} of LLM calls were saved.")
-                                   + (f" IDS recall {fpct(i.get('recall'))}, precision {fpct(i.get('precision'))}." if lab else "")))
+                                   + (f" IDS recall {fpct(i.get('recall'))}, precision {fpct(i.get('precision'))}." if lab and not gt else "")))
         if orl.get("per_model"):
             rows = [[self.mname(r["model"]), fpct(r.get("valid_rate")), fint(r.get("unparseable")), fint(r.get("empty")), fint(r.get("truncated")),
                      fpct((r.get("verdict_consistency") or {}).get("rate"))] + ([fpct((r.get("reference_agreement") or {}).get("rate"))] if orl.get("labelled") else [])

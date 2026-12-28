@@ -746,3 +746,111 @@ def test_group_gate_line_places_this_run_in_its_group():
                   "and this one has the better SAW efficiency (100 against 75).")
     assert call("groupGateLine", cells, lim, "8-bit, 2 agents")["line"].endswith("This one is also one alert away, with a lower SAW efficiency.")
     assert call("groupGateLine", cells, lim, "4-bit, 4 agents")["line"].endswith("This one is 5 alerts away.")
+
+
+STUDY5 = ["Brute Force", "Volumetric DDoS", "Port Scanning", "DoS Hulk", "Benign"]
+LAB6 = ["Benign", "Port Scan", "Brute Force", "HTTP Flood", "Slow DoS", "Web Attack"]
+
+
+def test_only_an_own_capture_with_the_wrong_attack_names_is_not_ranked():
+    s = lambda scheme, classes: {"class_scheme": scheme, "identity": {"settings": {"classes": classes}}}  # noqa: E731
+    assert call("wrongClasses", s("lab-6", STUDY5)) is True
+    assert call("wrongClasses", s("lab-6", LAB6)) is False
+    assert call("wrongClasses", s(None, STUDY5)) is False and call("wrongClasses", {"class_scheme": "lab-6"}) is False
+    res = {"session": {"class_scheme": "lab-6"}, "session_identity": {"settings": {"classes": STUDY5}}}
+    assert call("wrongClasses", res) is True
+
+
+def test_the_gate_reads_the_whole_capture():
+    res = {"session": {"n_flows": 200}, "ids": {"n_flows_in": 200, "n_alerts": 200, "llm_calls_saved_share": 0.0, "sampled": False},
+           "per_model": [], "lab_dataset": {"gate": {"total_flows": 9426, "flagged": 716, "flagged_rf": 700, "flagged_suricata": 100}}}
+    g = call("gateTotals", res)
+    assert g["line"] == "9,426 flows checked, 716 flagged, 200 sent to the LLMs" and g["cleared_text"] == "92%"
+    line = call("sectionAnswers", res)["How did the IDS and the LLM split the work?"]
+    assert line == "The gate checked 9,426 flows, cleared 92% of them and flagged 716. This run sent 200 of the flagged flows to the LLMs."
+    res["lab_dataset"]["gate"] = {"total_flows": 9133, "flagged": 80}
+    assert call("gateTotals", res)["cleared_text"] == "over 99%"
+    assert call("gateTotals", {"session": {"n_flows": 5}}) is None
+
+
+def test_the_planner_opens_on_the_newest_benchmark():
+    G = "NVIDIA GeForce RTX 3090"
+    old = dict(_s("Done", G, False, {A: {"mean_latency_s": 4.0}, B: {"mean_latency_s": 5.0}}), finished_at="2026-11-01T00:00:00Z", prepared_set_sha256="old")
+    new = dict(_s("Done", G, False, {A: {"mean_latency_s": 4.0}}), finished_at="2026-12-27T00:00:00Z", prepared_set_sha256="new")
+    assert [g["id"] for g in call("plannerSets", [old, new])] == ["new", "old"]
+
+
+def _labelled(models, n_flows=80):
+    """models: (name, efficiency, confusion, latency, missed, attacks, fe, benign, valid)"""
+    return {"session": {"n_flows": n_flows, "accuracy_available": True},
+            "triage": {"gate": {"max_missed_attack_rate": 0.15, "max_false_escalation_rate": 0.3, "min_valid_rate": 0.95},
+                       "per_model": [{"model": m, "missed_attacks": a, "n_attacks": na, "false_escalations": f, "n_benign": nb}
+                                     for m, _, _, _, a, na, f, nb, _ in models]},
+            "output_reliability": {"per_model": [{"model": x[0], "valid_rate": x[8]} for x in models]},
+            "per_model": [{"model": m, "saw_efficiency_only": {"composite_100": s}, "accuracy": {"accuracy": 0.5, "confusion": cm},
+                           "efficiency": {"end_to_end": {"mean_latency_s": lat}}} for m, s, cm, lat, *_ in models]}
+
+
+# bench-05 (80 alerts, 2026-12-27) as stored, zeros left out
+BENCH05 = [
+    ("mistralai/Mistral-7B-Instruct-v0.3", 56.62, {"Benign": {"Benign": 2, "Slow DoS": 7, "HTTP Flood": 3, "Web Attack": 8, "Brute Force": 1, "Unparseable": 1},
+     "Web Attack": {"Benign": 1, "Slow DoS": 3}, "Brute Force": {"Benign": 7, "Slow DoS": 18, "HTTP Flood": 1, "Web Attack": 8, "Brute Force": 20}}, 14.46, 8, 58, 19, 22, 0.9875),
+    ("meta-llama/Meta-Llama-3-8B-Instruct", 64.25, {"Benign": {"Port Scan": 12, "HTTP Flood": 3, "Web Attack": 7}, "Web Attack": {"Port Scan": 3, "Web Attack": 1},
+     "Brute Force": {"Benign": 35, "Port Scan": 11, "Web Attack": 5, "Brute Force": 3}}, 10.61, 35, 58, 10, 22, 1.0),
+    ("Qwen/Qwen2.5-7B-Instruct", 70.98, {"Benign": {"Benign": 13, "Slow DoS": 3, "Port Scan": 5, "HTTP Flood": 1}, "Web Attack": {"Benign": 2, "Port Scan": 2},
+     "Brute Force": {"Benign": 39, "Slow DoS": 3, "Port Scan": 12}}, 7.79, 41, 58, 4, 22, 1.0),
+    ("microsoft/Phi-3-mini-4k-instruct", 59.02, {"Benign": {"Benign": 9, "Brute Force": 8, "Unparseable": 5}, "Web Attack": {"Brute Force": 1, "Unparseable": 3},
+     "Brute Force": {"Benign": 16, "Slow DoS": 3, "Brute Force": 33, "Unparseable": 2}}, 12.20, 16, 58, 8, 22, 0.875)]
+
+
+def test_the_headline_is_the_best_balance_not_the_fastest():
+    from agentmeter.server.sessions import balanced_score, macro_f1
+    b = call("balance", _labelled(BENCH05))
+    assert b["kind"] == "balanced" and b["head"] == "Phi-3 mini has the best balance, but it fails the safety check."
+    assert b["warn"].startswith("No model passes the safety check yet. Phi-3 mini misses 28% of attacks (limit 15%)")
+    assert b["tiles"][3][:2] == ["Fastest model", "7.79 s"] and b["tiles"][3][2].startswith("Qwen2.5 7B")
+    for r in b["rows"]:                                   # the server's Python gives the same numbers as the page
+        m = next(x for x in BENCH05 if x[0] == r["key"])
+        assert abs(r["f1"] - macro_f1(m[2])) < 1e-12 and abs(r["balanced"] - balanced_score(m[1], macro_f1(m[2]))) < 1e-9
+
+
+def test_every_kind_of_session_gets_a_headline():
+    ok = {"A": {"A": 8}, "Benign": {"Benign": 2}}
+    one = call("balance", _labelled([("a/Solo", 80.0, ok, 2.0, 0, 8, 0, 2, 1.0)]))
+    assert one["head"] == "Solo has a Balanced score of 88.9 of 100, and it passes the safety check." and not one["warn"]
+    un = _labelled([("a/Slow", 40.0, {}, 4.0, 0, 8, 0, 2, 1.0), ("b/Quick", 90.0, {}, 1.0, 0, 8, 0, 2, 1.0)])
+    un["session"]["accuracy_available"] = False
+    del un["triage"]
+    b = call("balance", un)
+    assert b["kind"] == "efficiency" and b["head"] == "Quick is the most efficient model." and "no labels" in b["sub"]
+    wrong = _labelled(BENCH05[:2])
+    wrong["session"]["class_scheme"] = "lab-6"
+    wrong["session_identity"] = {"settings": {"classes": STUDY5}}
+    b = call("balance", wrong)
+    assert b["kind"] == "not_ranked" and b["score"] is None
+    zero = call("balance", _labelled([("a/A", 80.0, {"A": {"B": 5}}, 1.0, 5, 5, 0, 0, 1.0), ("b/B", 70.0, {"A": {"B": 5}}, 1.0, 5, 5, 0, 0, 1.0)]))
+    assert zero["head"] == "No model has a Balanced score above 0, because no answer was correct."
+    none = call("balance", {"session": {}, "per_model": [{"model": "a/A", "efficiency": {"end_to_end": {"mean_latency_s": 2.0}}}]})
+    assert none["kind"] == "none" and none["head"].startswith("A takes 2.00 s")
+
+
+def test_all_captures_together_adds_up_the_answers_first():
+    from agentmeter.server.sessions import balanced_score, leaderboard_s, macro_f1
+    lim = {"max_missed_attack_rate": 0.15, "max_false_escalation_rate": 0.3, "min_valid_rate": 0.95}
+    c1, c2 = {"Benign": {"Benign": 4}, "Port Scan": {"Port Scan": 1, "Benign": 5}}, {"Brute Force": {"Brute Force": 18, "Benign": 2}}
+    def s(sid, sha, cm, n, **kw):  # noqa: E306
+        row = {"n_flows": n, "saw_eff_composite_100": 60.0, "accuracy": 0.5, "macro_f1": macro_f1(cm), "balanced": balanced_score(60.0, macro_f1(cm)),
+               "answers": {"confusion": cm, "missed": 2, "n_attacks": 10, "fe": 0, "n_benign": 4, "valid_rate": 1.0, "limits": lim}}
+        return {"session_id": sid, "class_scheme": "lab-6", "labelled": True, "n_flows": n, "metrics": {"a/A": row},
+                "identity": {"prepared_set_sha256": sha, "gpu_label": "G", "settings_fingerprint": "f", "provider": "hf", "settings": {"classes": LAB6}}, **kw}
+    ss = [s("new", "x", c1, 10), s("old-repeat", "x", c2, 10), s("other", "y", c2, 20)]
+    out = leaderboard_s(ss, "balanced")
+    pool, = out["pooled"]
+    assert pool["sessions"] == ["new", "other"] and pool["n_flows_per_session"] == 30      # the newest run of each capture
+    want = macro_f1({**c1, **c2})
+    assert abs(pool["rows"][0]["balanced"] - balanced_score(60.0, want)) < 1e-9 and pool["rows"][0]["safety"]["pass"] is False
+    ss[0]["demo"] = ss[1]["demo"] = True
+    assert leaderboard_s(ss, "balanced")["pooled"] == []
+    for x in ss:
+        x["metrics"]["a/A"].update(answers=None, balanced=None)
+    assert {g["ranked_by"] for g in leaderboard_s(ss, "balanced")["groups"]} == {"saw_eff_composite_100"}   # no labels: efficiency

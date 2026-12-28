@@ -310,7 +310,8 @@ wizard.
 - **Leaderboard**, two tabs. No GPU filter: the GPU is part of the setup.
   - **By setup:** sessions on the same setup (same prepared-set hash, GPU and settings, the
     rule Compare uses) are combined; each model's values are flow-weighted means over them.
-    Rank by the stored SAW score (default), the efficiency-only SAW score, latency, VRAM,
+    Rank by the Balanced score (default; efficiency and macro-F1 together, efficiency only
+    without labels), the efficiency-only SAW score, latency, VRAM,
     tokens, cost per 1,000 flows or energy per flow. A setup with 2+ sessions links to Compare.
   - **Overall:** which model is #1 most often. Inside every setup with at least two scored
     models, a model's place is 1 + the number of models strictly better (a tie for 1st is a

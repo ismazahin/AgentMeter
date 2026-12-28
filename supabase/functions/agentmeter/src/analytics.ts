@@ -27,11 +27,11 @@ export const METRICS: [string, string, string, boolean][] = [
   ["wh_per_flow_net_idle", "Energy per flow, net of idle", "Wh", true],
 ];
 export const LEADERBOARD_SORTS: Record<string, string> = {
-  saw: "saw_composite_100", efficiency: "saw_eff_composite_100", latency: "mean_latency_s", vram: "mean_peak_vram_mb", total_vram: "total_peak_mb",
+  balanced: "balanced", saw: "saw_composite_100", efficiency: "saw_eff_composite_100", latency: "mean_latency_s", vram: "mean_peak_vram_mb", total_vram: "total_peak_mb",
   tokens: "mean_tokens_per_flow", cost: "cost_per_1k_flows_usd", energy: "wh_per_flow",
 };
 
-export const HIGHER_IS_BETTER = new Set(["saw_composite_100", "saw_eff_composite_100", "accuracy"]);
+export const HIGHER_IS_BETTER = new Set(["balanced", "saw_composite_100", "saw_eff_composite_100", "accuracy"]);
 export const OVERALL_BY: Record<string, string> = { saw: "saw_composite_100", efficiency: "saw_eff_composite_100", accuracy: "accuracy" };
 
 const nn = (v: unknown) => v !== null && v !== undefined;
@@ -89,13 +89,115 @@ function wmean(pairs: [number | null | undefined, number][]): number | null {
   return tot ? acc / tot : null;
 }
 
+// --- the Balanced score: efficiency and correctness (macro-F1) together (port of sessions.py) ---
+const UNPARSEABLE = "Unparseable";
+type Confusion = Record<string, Record<string, number>>;
+/** One model's answers per true class and its triage counts, from stored results (sessions.py answers_of). */
+export function answersOf(res: any, pm: any): any {
+  const cm = pm?.accuracy?.confusion;
+  if (!res?.session?.accuracy_available || !cm || !Object.keys(cm).length) return null;
+  const t = (res.triage?.per_model || []).find((x: any) => x.model === pm.model) || {};
+  const o = (res.output_reliability?.per_model || []).find((x: any) => x.model === pm.model) || {};
+  const lim = res.triage?.gate || {};
+  const confusion: Confusion = {};
+  for (const [c, row] of Object.entries(cm as Confusion))
+    confusion[c] = Object.fromEntries(Object.entries(row).filter(([, n]) => n).map(([p, n]) => [p, Math.trunc(n)]));
+  return { confusion, missed: t.missed_attacks ?? null, n_attacks: t.n_attacks ?? null, fe: t.false_escalations ?? null, n_benign: t.n_benign ?? null,
+           valid_rate: o.valid_rate ?? null,
+           limits: { max_missed_attack_rate: lim.max_missed_attack_rate ?? null, max_false_escalation_rate: lim.max_false_escalation_rate ?? null,
+                     min_valid_rate: lim.min_valid_rate ?? null } };
+}
+export function macroF1(cm: Confusion | null | undefined): number | null {
+  if (!cm) return null;
+  const classes = Object.keys(cm).filter((c) => c !== UNPARSEABLE).sort();
+  let acc = 0, k = 0;
+  for (const c of classes) {
+    const support = Object.values(cm[c]).reduce((a, n) => a + n, 0);
+    if (!support) continue;
+    const predicted = classes.reduce((a, t) => a + (cm[t][c] || 0), 0);
+    k++;
+    acc += 2 * (cm[c][c] || 0) / (support + predicted);
+  }
+  return k ? acc / k : null;
+}
+export function balancedScore(eff: number | null | undefined, f1: number | null | undefined): number | null {
+  if (!nn(eff) || !nn(f1)) return null;
+  const e = eff as number, c = 100 * (f1 as number);
+  return e + c > 0 ? 2 * e * c / (e + c) : 0;
+}
+function poolAnswers(items: any[]) {
+  const got = items.map((r) => r.answers);
+  if (!got.length || got.some((a) => !a)) return { macro_f1: null, balanced: null, accuracy: null, safety: null };
+  const cm: Confusion = {};
+  for (const a of got)
+    for (const [c, row] of Object.entries(a.confusion as Confusion)) {
+      const t = (cm[c] ||= {});
+      for (const [p, n] of Object.entries(row)) t[p] = (t[p] || 0) + n;
+    }
+  const f1 = macroF1(cm);
+  const eff = wmean(items.map((r) => [r.saw_eff_composite_100, r.n_flows || 0]));
+  const out: any = { macro_f1: f1, balanced: balancedScore(eff, f1), accuracy: wmean(items.map((r) => [r.accuracy, r.n_flows || 0])), safety: null };
+  const lim = got[0].limits;
+  if (got.some((a) => ["missed", "n_attacks", "fe", "n_benign"].some((k) => !nn(a[k]))) || Object.values(lim).some((v) => !nn(v))) return out;
+  const sum = (k: string) => got.reduce((a, x) => a + x[k], 0);
+  const na = sum("n_attacks"), nb = sum("n_benign");
+  const miss = na ? sum("missed") / na : null, fe = nb ? sum("fe") / nb : null;
+  const valid = wmean(got.map((a, i) => [a.valid_rate, items[i].n_flows || 0]));
+  out.safety = { missed: miss, false_alarms: fe, valid_rate: valid, limits: lim,
+                 pass: (miss === null || miss <= lim.max_missed_attack_rate + 1e-9) && (fe === null || fe <= lim.max_false_escalation_rate + 1e-9)
+                   && (valid === null || valid >= lim.min_valid_rate - 1e-9) };
+  return out;
+}
+function rankedRows(models: Map<string, [string, any][]>, key: string): [any[], string] {
+  const rows: any[] = [];
+  for (const [m, items] of models) {
+    const agg: Record<string, number | null> = {};
+    for (const k2 of Object.values(LEADERBOARD_SORTS)) agg[k2] = wmean(items.map(([, r]) => [r[k2], r.n_flows || 0]));
+    rows.push({ model: m, n_sessions: items.length, n_flows: items.reduce((s, [, r]) => s + (r.n_flows || 0), 0),
+                sessions: items.map(([sid]) => sid), ...agg, ...poolAnswers(items.map(([, r]) => r)) });
+  }
+  if (key === "balanced" && rows.every((r) => r.balanced === null)) key = "saw_eff_composite_100";
+  const higher = HIGHER_IS_BETTER.has(key);
+  const ranked = rows.filter((r) => nn(r[key])).sort((x, y) => (higher ? y[key] - x[key] : x[key] - y[key]));
+  ranked.forEach((r, i) => (r.rank = i + 1));
+  return [[...ranked, ...rows.filter((r) => !nn(r[key])).map((r) => ({ ...r, rank: null }))], key];
+}
+/** All own captures together: the newest labelled lab run of each capture on the same GPU and settings. */
+function pooled(summaries: Summary[], key: string): any[] {
+  const pools = new Map<string, { setup: any; captures: Map<string, Summary> }>();
+  for (const s of summaries) {
+    if (setupKey(s) === null || wrongClasses(s) || isDemo(s) || !s.labelled || s.class_scheme !== "lab-6") continue;
+    const i = s.identity, k = JSON.stringify([i.gpu_label, i.settings_fingerprint]);
+    if (!pools.has(k)) pools.set(k, { setup: setupOf(s), captures: new Map() });
+    const c = pools.get(k)!.captures;
+    if (!c.has(i.prepared_set_sha256)) c.set(i.prepared_set_sha256, s);
+  }
+  const out: any[] = [];
+  for (const p of pools.values()) {
+    const sets = [...p.captures.values()].map((s) => ({ s, ms: Object.entries((s.metrics || {}) as Record<string, any>).filter(([, r]) => r.answers).map(([m]) => m) }));
+    let best: Summary[] = [], want: string[] = [];
+    for (const { ms } of sets) {
+      const have = sets.filter((x) => ms.every((m) => x.ms.includes(m))).map((x) => x.s);
+      if (ms.length && (ms.length > want.length || (ms.length === want.length && have.length > best.length))) { want = ms; best = have; }
+    }
+    if (best.length < 2) continue;
+    const models = new Map<string, [string, any][]>();
+    for (const m of Object.keys(best[0].metrics || {})) if (want.includes(m)) models.set(m, best.map((s) => [s.session_id, s.metrics[m]]));
+    const [rows, by] = rankedRows(models, key), g = p.setup;
+    out.push({ gpu: g.gpu, settings_fingerprint: g.settings_fingerprint, input_type: g.input_type, input_format: g.input_format, class_scheme: g.class_scheme,
+               labelled: g.labelled, demo: g.demo, pooled: true, prepared_set_sha256: null, n_flows_per_session: best.reduce((a, s) => a + (s.n_flows || 0), 0),
+               n_captures: best.length, n_sessions: best.length, sessions: best.map((s) => s.session_id), ranked_by: by, rows });
+  }
+  return out;
+}
+
 export function leaderboard(summaries: Summary[], sort = "latency") {
   const key = LEADERBOARD_SORTS[sort] || LEADERBOARD_SORTS.latency;
   const higher = HIGHER_IS_BETTER.has(key);
   const groups = new Map<string, any>();
   for (const s of summaries) {
     const k = setupKey(s);
-    if (k === null) continue;
+    if (k === null || wrongClasses(s)) continue;
     if (!groups.has(k)) groups.set(k, { ...setupOf(s), sessions: [], models: new Map<string, [string, any][]>() });
     const g = groups.get(k);
     g.sessions.push(s.session_id);
@@ -106,23 +208,14 @@ export function leaderboard(summaries: Summary[], sort = "latency") {
   }
   const out: any[] = [];
   for (const g of groups.values()) {
-    let rows: any[] = [];
-    for (const [m, items] of g.models as Map<string, [string, any][]>) {
-      const agg: Record<string, number | null> = {};
-      for (const k2 of Object.values(LEADERBOARD_SORTS)) agg[k2] = wmean(items.map(([, r]) => [r[k2], r.n_flows || 0]));
-      rows.push({ model: m, n_sessions: items.length, n_flows: items.reduce((s, [, r]) => s + (r.n_flows || 0), 0),
-                  sessions: items.map(([sid]) => sid), ...agg });
-    }
-    const ranked = rows.filter((r) => nn(r[key])).sort((x, y) => (higher ? y[key] - x[key] : x[key] - y[key]));
-    ranked.forEach((r, i) => (r.rank = i + 1));
-    rows = [...ranked, ...rows.filter((r) => !nn(r[key])).map((r) => ({ ...r, rank: null }))];
+    const [rows, by] = rankedRows(g.models, key);
     out.push({ prepared_set_sha256: g.prepared_set_sha256, gpu: g.gpu, settings_fingerprint: g.settings_fingerprint,
                input_type: g.input_type, input_format: g.input_format, class_scheme: g.class_scheme,
                labelled: g.labelled, demo: g.demo, n_flows_per_session: g.n_flows,
-               n_sessions: g.sessions.length, sessions: g.sessions, rows });
+               n_sessions: g.sessions.length, sessions: g.sessions, ranked_by: by, rows });
   }
   out.sort((x, y) => (Number(x.demo) - Number(y.demo)) || (y.n_sessions - x.n_sessions));
-  return { sort, sort_metric: key, higher_is_better: higher, sorts: LEADERBOARD_SORTS, groups: out,
+  return { sort, sort_metric: key, higher_is_better: higher, sorts: LEADERBOARD_SORTS, groups: out, not_ranked: notRanked(summaries), pooled: pooled(summaries, key),
            rule: "Models are ranked only against others on the same flows, GPU and settings. Values are flow-weighted means over that setup's sessions." };
 }
 
@@ -133,7 +226,7 @@ export function leaderboardOverall(summaries: Summary[], by = "saw", includeDemo
   const groups = new Map<string, Map<string, { sessions: string[]; pairs: [number | null, number][] }>>();
   for (const s of summaries) {
     const k = setupKey(s);
-    if (k === null || (isDemo(s) && !includeDemo) || (key === "accuracy" && !s.labelled)) continue;
+    if (k === null || wrongClasses(s) || (isDemo(s) && !includeDemo) || (key === "accuracy" && !s.labelled)) continue;
     if (!groups.has(k)) groups.set(k, new Map());
     const g = groups.get(k)!;
     for (const [m, row] of Object.entries((s.metrics || {}) as Record<string, any>)) {
@@ -275,6 +368,14 @@ export function setupKey(s: Summary): string | null {
   const k = [i.prepared_set_sha256, i.gpu_label, i.settings_fingerprint];
   return k.every((x) => x) ? JSON.stringify(k) : null;
 }
+const LAB6_CLASSES = ["Benign", "Brute Force", "HTTP Flood", "Port Scan", "Slow DoS", "Web Attack"];
+/** An own capture (lab-6) whose models were given another list of attack names is never ranked. */
+export function wrongClasses(s: Summary): boolean {
+  const c = ((s.identity || {}).settings || {}).classes;
+  return s.class_scheme === "lab-6" && Array.isArray(c) && c.map(String).sort().join("|") !== LAB6_CLASSES.join("|");
+}
+const notRanked = (summaries: Summary[]) => summaries.filter(wrongClasses).map((s) => ({
+  session_id: s.session_id, models: s.models ?? null, n_flows: s.n_flows ?? null, finished_at: s.finished_at ?? null, reason: "wrong attack names" }));
 function setupOf(s: Summary) {
   const i = s.identity || {};
   return { prepared_set_sha256: i.prepared_set_sha256 ?? null, gpu: i.gpu_label ?? null, settings_fingerprint: i.settings_fingerprint ?? null,

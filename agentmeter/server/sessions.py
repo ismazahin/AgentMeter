@@ -43,10 +43,10 @@ METRICS = [
     ("wh_per_1k_flows", "Energy per 1,000 flows", "Wh", True),
     ("wh_per_flow_net_idle", "Energy per flow, net of idle", "Wh", True),
 ]
-LEADERBOARD_SORTS = {"saw": "saw_composite_100", "efficiency": "saw_eff_composite_100",
+LEADERBOARD_SORTS = {"balanced": "balanced", "saw": "saw_composite_100", "efficiency": "saw_eff_composite_100",
                      "latency": "mean_latency_s", "vram": "mean_peak_vram_mb", "total_vram": "total_peak_mb",
                      "tokens": "mean_tokens_per_flow", "cost": "cost_per_1k_flows_usd", "energy": "wh_per_flow"}
-HIGHER_IS_BETTER = {"saw_composite_100", "saw_eff_composite_100", "accuracy"}
+HIGHER_IS_BETTER = {"balanced", "saw_composite_100", "saw_eff_composite_100", "accuracy"}
 # Overall view: what a "win" is counted on (accuracy only where the flows are labelled)
 OVERALL_BY = {"saw": "saw_composite_100", "efficiency": "saw_eff_composite_100", "accuracy": "accuracy"}
 
@@ -109,8 +109,55 @@ def model_metrics(res: dict[str, Any]) -> dict[str, dict[str, Any]]:
                "saw_eff_composite_100": (pm.get("saw_efficiency_only") or {}).get("composite_100"),
                "valid_rate": (valid.get(m) or {}).get("valid_rate")}
         row.update(_saw_points(res, m, row["saw_eff_composite_100"]))
+        row["answers"] = answers_of(res, pm)
+        row["macro_f1"] = macro_f1((row["answers"] or {}).get("confusion"))
+        row["balanced"] = balanced_score(row["saw_eff_composite_100"], row["macro_f1"])
         out[m] = row
     return out
+
+
+UNPARSEABLE = "Unparseable"
+
+
+def answers_of(res: dict[str, Any], pm: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """What the Balanced score and the safety check are counted from, for one model: its answers per
+    true class (zeros left out) and its triage counts. None without reference labels."""
+    cm = (pm.get("accuracy") or {}).get("confusion")
+    if not (res.get("session") or {}).get("accuracy_available") or not cm:
+        return None
+    t = next((x for x in (res.get("triage") or {}).get("per_model") or [] if x.get("model") == pm["model"]), {})
+    o = next((x for x in (res.get("output_reliability") or {}).get("per_model") or [] if x.get("model") == pm["model"]), {})
+    lim = (res.get("triage") or {}).get("gate") or {}
+    return {"confusion": {c: {p: int(n) for p, n in row.items() if n} for c, row in cm.items()},
+            "missed": t.get("missed_attacks"), "n_attacks": t.get("n_attacks"),
+            "fe": t.get("false_escalations"), "n_benign": t.get("n_benign"), "valid_rate": o.get("valid_rate"),
+            "limits": {k: lim.get(k) for k in ("max_missed_attack_rate", "max_false_escalation_rate", "min_valid_rate")}}
+
+
+def macro_f1(confusion: Optional[dict[str, dict[str, int]]]) -> Optional[float]:
+    """The plain mean of every present class' F1 (insights.js classMetrics), so each attack type counts the same."""
+    if not confusion:
+        return None
+    classes = sorted(c for c in confusion if c != UNPARSEABLE)
+    acc, k = 0.0, 0
+    for c in classes:
+        support = sum(confusion[c].values())
+        if not support:
+            continue
+        tp = confusion[c].get(c) or 0
+        predicted = sum(confusion[t].get(c) or 0 for t in classes)
+        k += 1
+        acc += 2 * tp / (support + predicted)
+    return acc / k if k else None
+
+
+def balanced_score(efficiency: Optional[float], f1: Optional[float]) -> Optional[float]:
+    """Efficiency and correctness (macro-F1) together, out of 100: a low value on either side pulls it
+    down. The formula is fixed (2026-12-28). The same rule as web/insights.js balancedScore."""
+    if efficiency is None or f1 is None:
+        return None
+    c = 100 * f1
+    return 2 * efficiency * c / (efficiency + c) if efficiency + c > 0 else 0.0
 
 
 _SAW_PARTS = ("latency", "vram", "tokens")
@@ -346,6 +393,21 @@ def setup_key(s: dict) -> Optional[tuple]:
     return k if all(k) else None
 
 
+LAB6_CLASSES = ("Benign", "Brute Force", "HTTP Flood", "Port Scan", "Slow DoS", "Web Attack")
+
+
+def wrong_classes(s: dict) -> bool:
+    """An own capture (lab-6) whose models were given another list of attack names: no answer could
+    match its labels, and its scores used other targets, so it is never ranked. Its results stay."""
+    c = ((s.get("identity") or {}).get("settings") or {}).get("classes")
+    return s.get("class_scheme") == "lab-6" and isinstance(c, list) and sorted(map(str, c)) != sorted(LAB6_CLASSES)
+
+
+def not_ranked_s(summaries: list[dict]) -> list[dict]:
+    return [{"session_id": s["session_id"], "models": s.get("models"), "n_flows": s.get("n_flows"),
+             "finished_at": s.get("finished_at"), "reason": "wrong attack names"} for s in summaries if wrong_classes(s)]
+
+
 def comparable_s(target: dict, summaries: list[dict]) -> dict[str, Any]:
     """The finished sessions that share target's setup (newest first, as given), target excluded."""
     key = setup_key(target)
@@ -434,6 +496,85 @@ def _demo(s: dict) -> bool:
     return bool(s.get("demo")) or (s.get("identity") or {}).get("provider") == "mock"
 
 
+def _pool_answers(items: list[dict]) -> dict[str, Any]:
+    """Correctness, Balanced score and safety check of one model over several sessions: the answers are
+    added up first, then scored once. Nothing when one of the sessions has no labelled answers."""
+    got = [r.get("answers") for r in items]
+    none = {"macro_f1": None, "balanced": None, "accuracy": None, "safety": None}
+    if not got or any(not a for a in got):
+        return none
+    cm: dict[str, dict[str, int]] = {}
+    for a in got:
+        for c, row in a["confusion"].items():
+            t = cm.setdefault(c, {})
+            for p, n in row.items():
+                t[p] = (t.get(p) or 0) + n
+    f1 = macro_f1(cm)
+    eff = _wmean([(r.get("saw_eff_composite_100"), r.get("n_flows") or 0) for r in items])
+    out = {"macro_f1": f1, "balanced": balanced_score(eff, f1),
+           "accuracy": _wmean([(r.get("accuracy"), r.get("n_flows") or 0) for r in items]), "safety": None}
+    lim = got[0]["limits"]
+    if any(a[k] is None for a in got for k in ("missed", "n_attacks", "fe", "n_benign")) or any(v is None for v in lim.values()):
+        return out
+    na, nb = sum(a["n_attacks"] for a in got), sum(a["n_benign"] for a in got)
+    miss = sum(a["missed"] for a in got) / na if na else None
+    fe = sum(a["fe"] for a in got) / nb if nb else None
+    valid = _wmean([(a["valid_rate"], r.get("n_flows") or 0) for a, r in zip(got, items)])
+    out["safety"] = {"missed": miss, "false_alarms": fe, "valid_rate": valid, "limits": lim,
+                     "pass": (miss is None or miss <= lim["max_missed_attack_rate"] + 1e-9)
+                             and (fe is None or fe <= lim["max_false_escalation_rate"] + 1e-9)
+                             and (valid is None or valid >= lim["min_valid_rate"] - 1e-9)}
+    return out
+
+
+def _ranked_rows(models: dict[str, list[tuple[str, dict]]], key: str) -> tuple[list[dict], str]:
+    """The models of one setup, best first, and the measure they were ranked on. Without labels there is
+    no Balanced score, so a Balanced ranking falls back to efficiency there."""
+    rows = []
+    for m, items in models.items():
+        agg = {k: _wmean([(r.get(k), r.get("n_flows") or 0) for _, r in items]) for k in LEADERBOARD_SORTS.values()}
+        rows.append({"model": m, "n_sessions": len(items), "n_flows": sum(r.get("n_flows") or 0 for _, r in items),
+                     "sessions": [sid for sid, _ in items], **agg, **_pool_answers([r for _, r in items])})
+    if key == "balanced" and all(r["balanced"] is None for r in rows):
+        key = "saw_eff_composite_100"
+    ranked = [r for r in rows if r.get(key) is not None]
+    ranked.sort(key=lambda r: -r[key] if key in HIGHER_IS_BETTER else r[key])
+    for i, r in enumerate(ranked, 1):
+        r["rank"] = i
+    return ranked + [dict(r, rank=None) for r in rows if r.get(key) is None], key
+
+
+def _pooled(summaries: list[dict], key: str) -> list[dict]:
+    """All own captures together: labelled lab sessions on the same GPU and settings but different
+    captures, the newest run of each capture. Only models that answered every capture are ranked."""
+    pools: dict[tuple, dict] = {}
+    for s in summaries:                                    # newest first
+        gk = setup_key(s)
+        if gk is None or wrong_classes(s) or _demo(s) or not s.get("labelled") or s.get("class_scheme") != "lab-6":
+            continue
+        p = pools.setdefault(gk[1:], {"setup": _setup(s), "captures": {}})
+        p["captures"].setdefault(gk[0], s)
+    out = []
+    for p in pools.values():
+        sets = [(s, {m for m, r in (s.get("metrics") or {}).items() if r.get("answers")}) for s in p["captures"].values()]
+        best: list[dict] = []
+        want: set = set()
+        for _, ms in sets:                                 # the largest set of models, then the most captures
+            have = [s for s, x in sets if ms <= x]
+            if ms and (len(ms), len(have)) > (len(want), len(best)):
+                want, best = ms, have
+        if len(best) < 2:
+            continue
+        models = {m: [(s["session_id"], s["metrics"][m]) for s in best] for m in (best[0].get("metrics") or {}) if m in want}
+        rows, by = _ranked_rows(models, key)
+        out.append({k: p["setup"][k] for k in ("gpu", "settings_fingerprint", "input_type", "input_format", "class_scheme",
+                                               "labelled", "demo")}
+                   | {"pooled": True, "prepared_set_sha256": None, "n_flows_per_session": sum(s.get("n_flows") or 0 for s in best),
+                      "n_captures": len(best), "n_sessions": len(best), "sessions": [s["session_id"] for s in best],
+                      "ranked_by": by, "rows": rows})
+    return out
+
+
 def leaderboard_s(summaries: list[dict], sort: str = "latency") -> dict[str, Any]:
     """Rows are ranked only inside their setup (same prepared-set hash, GPU and settings — the
     rule Compare uses); values are flow-weighted means over that setup's sessions."""
@@ -442,7 +583,7 @@ def leaderboard_s(summaries: list[dict], sort: str = "latency") -> dict[str, Any
     groups: dict[tuple, dict] = {}
     for s in summaries:
         gk = setup_key(s)
-        if gk is None:
+        if gk is None or wrong_classes(s):
             continue
         g = groups.setdefault(gk, {**_setup(s), "sessions": [], "models": {}})
         g["sessions"].append(s["session_id"])
@@ -450,23 +591,14 @@ def leaderboard_s(summaries: list[dict], sort: str = "latency") -> dict[str, Any
             g["models"].setdefault(m, []).append((s["session_id"], row))
     out = []
     for g in groups.values():
-        rows = []
-        for m, items in g["models"].items():
-            n = [r.get("n_flows") or 0 for _, r in items]
-            agg = {k: _wmean([(r.get(k), r.get("n_flows") or 0) for _, r in items]) for k in LEADERBOARD_SORTS.values()}
-            rows.append({"model": m, "n_sessions": len(items), "n_flows": sum(n),
-                         "sessions": [sid for sid, _ in items], **agg})
-        ranked = [r for r in rows if r.get(key) is not None]
-        ranked.sort(key=lambda r: -r[key] if higher else r[key])
-        for i, r in enumerate(ranked, 1):
-            r["rank"] = i
-        rows = ranked + [dict(r, rank=None) for r in rows if r.get(key) is None]
+        rows, by = _ranked_rows(g["models"], key)
         out.append({k: g[k] for k in ("prepared_set_sha256", "gpu", "settings_fingerprint", "input_type",
                                       "input_format", "class_scheme", "labelled", "demo")}
                    | {"n_flows_per_session": g["n_flows"], "n_sessions": len(g["sessions"]),
-                      "sessions": g["sessions"], "rows": rows})
+                      "sessions": g["sessions"], "ranked_by": by, "rows": rows})
     out.sort(key=lambda g: (g["demo"], -g["n_sessions"]))
     return {"sort": sort, "sort_metric": key, "higher_is_better": higher, "sorts": LEADERBOARD_SORTS, "groups": out,
+            "not_ranked": not_ranked_s(summaries), "pooled": _pooled(summaries, key),
             "rule": "Models are ranked only against others on the same flows, GPU and settings. Values are "
                     "flow-weighted means over that setup's sessions."}
 
@@ -480,7 +612,7 @@ def leaderboard_overall_s(summaries: list[dict], by: str = "saw", include_demo: 
     groups: dict[tuple, dict] = {}
     for s in summaries:
         gk = setup_key(s)
-        if gk is None or (_demo(s) and not include_demo) or (key == "accuracy" and not s.get("labelled")):
+        if gk is None or wrong_classes(s) or (_demo(s) and not include_demo) or (key == "accuracy" and not s.get("labelled")):
             continue
         g = groups.setdefault(gk, {})
         for m, row in (s.get("metrics") or {}).items():

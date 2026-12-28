@@ -481,6 +481,7 @@
   .slist-h { padding: 10px 14px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; }
   .sitem { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; padding: 12px 14px; cursor: pointer; }
   .sitem:last-child { border-bottom: 0; }
+  .slist .lb-not-ranked { padding: 12px 14px; margin: 0; }
   .sitem:hover { background: var(--surface-2); }
   .sitem[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
   .sitem:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1543,6 +1544,29 @@ body { background: var(--bg); }
 h1 { font-family: var(--font-head); font-weight: 700; letter-spacing: -.035em; }
 h2, .lpanel h2, .cs-q h2, .ov-band-h h2 { font-family: var(--font-head); font-weight: 600; font-size: 20px; letter-spacing: -.015em; }
 .headline { font-family: var(--font-head); font-weight: 600; font-size: clamp(26px, 2.6vw, 34px); letter-spacing: -.03em; }
+/* the main result above the tabs of every session: a card on Overview, one line on the other tabs */
+.headline.headline-2 { font-size: clamp(19px, 1.8vw, 23px); }
+.bal { margin: 0 0 18px; }
+.bal-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 26px; align-items: center; }
+.bal-k { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted-2); }
+.bal h2 { margin: 0; font-family: var(--font-head); font-weight: 600; font-size: clamp(24px, 2.6vw, 34px); line-height: 1.18; letter-spacing: -.03em; max-width: 24em; }
+.bal-sub { margin: 8px 0 0; color: var(--muted-2); max-width: 68ch; }
+.bal-score { border-left: 1px solid var(--border); padding-left: 26px; white-space: nowrap; }
+.bal-score b { font-family: var(--font-head); font-weight: 600; font-size: 54px; line-height: 1; letter-spacing: -.04em; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.bal-score span { color: var(--muted-2); } .bal-score small { display: block; margin-top: 6px; font-size: 13px; color: var(--muted-2); }
+.bal-warn { margin: 16px 0 0; padding: 10px 14px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); }
+.bal .bal-tiles { margin: 16px 0 0; }
+.bal.is-line { padding: 12px 18px; }
+.bal.is-line .bal-k, .bal.is-line .bal-sub, .bal.is-line .bal-warn, .bal.is-line .bal-tiles, .bal.is-line .info-i { display: none; }
+.bal.is-line h2 { font-size: 17px; letter-spacing: -.01em; line-height: 1.35; max-width: none; }
+.bal.is-line .bal-score b { font-size: 22px; letter-spacing: -.02em; } .bal.is-line .bal-score small { display: inline; margin: 0 0 0 8px; }
+@media (max-width: 720px) {
+  .bal-top { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .bal-score { border-left: 0; padding-left: 0; }
+  .bal.is-line .bal-top { gap: 4px; }
+}
+td .lb-safe { display: block; font-size: 12px; font-weight: 400; color: var(--muted-2); margin: 6px 0 0 17px; min-width: 150px; white-space: normal; }
+#lb-balance-how { padding: 16px 18px; } #lb-panel table.rk:has(.lb-safe) :is(th, td) { padding-left: 6px; padding-right: 6px; } #lb-panel table.rk:has(.lb-safe) th { letter-spacing: 0; text-transform: none; font-size: 12.5px; }
 .verdict, .takeaway .tk-h { font-family: var(--font-head); font-weight: 600; letter-spacing: -.02em; }
 .pcard .big, .ped, .kpi b, .tile .v, .adm-tiles .v, .pl-form input.pl-num { font-family: var(--font-head); font-weight: 600; letter-spacing: -.03em; }
 
@@ -1903,7 +1927,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
         <li><a href="#/gpu">GPU &amp; Queue</a> (click the GPU status chip in the sidebar) shows the GPU server right now, with live utilisation, memory, power and temperature, the run on it with its progress, the runs waiting in order, what just finished, and when a new file would be prepared.</li>
         <li><a href="#/sessions">Sessions</a> lists every run. Search by text, filter by tag, open a session, add a note, or delete finished sessions (with an account), several at once by ticking them.</li>
         <li><a href="#/planner">Cost planner</a> projects each model's GPU time, cost and energy for a daily number of alerts, from its latest real benchmark on that GPU, or each setup of one size and agents comparison at one GPU price per hour. No GPU needed.</li>
-        <li><a href="#/leaderboard">Leaderboard</a> ranks models, in three tabs. <b>By setup</b> lists the setups (the same flows, GPU and settings) and ranks the models of the one you pick. Its <b>Size &amp; agents</b> view compares one model's sizes and numbers of agents on the same alerts, at one GPU price, without the SAW score. Under the ranking, <b>Why this order</b> shows where each model earned its score: points for speed, GPU memory and tokens. <b>Overall</b> counts how often each model ranks first across setups. <b>Consistency</b> shows whether the same model on the same setup gives the same result each run.</li>
+        <li><a href="#/leaderboard">Leaderboard</a> ranks models, in three tabs. <b>By setup</b> lists the setups (the same flows, GPU and settings) and ranks the models of the one you pick. Its <b>Size &amp; agents</b> view compares one model's sizes and numbers of agents on the same alerts, at one GPU price, without the SAW score. Models are ranked by the Balanced score first. Under the SAW score, <b>Why this order</b> shows where each model earned its points for speed, GPU memory and tokens. <b>Overall</b> counts how often each model ranks first across setups. <b>Consistency</b> shows whether the same model on the same setup gives the same result each run.</li>
         <li><a href="#/trends">Consistency</a> (a tab of Leaderboard) answers "do you get the same result twice?". Each model that ran two or more times on the same setup gets a card: its runs as dots against a green band, the band being the same result (within 10% for speed, 5% for tokens and GPU memory). <b>Steady</b>: every run inside the band. <b>Varies</b>: runs fall outside it. <b>Changed recently</b>: the latest run left the usual spread of three or more earlier runs. Models run once are listed below the cards, to run again.</li>
       </ul>
     </details>
@@ -1919,10 +1943,14 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
         <li><b>Tokens per flow</b>: input + output tokens of all agents for one flow, from the model's own tokenizer. Hand-offs re-send earlier answers inside later prompts, so they count too.</li>
         <li><b>Energy per flow</b>: GPU board power sampled during the run (NVML/nvidia-smi), integrated over each model's time window and divided by its flows. The idle board power, measured for a few seconds before each model starts, is shown separately and subtracted in "net of idle".</li>
         <li><b>Cost per 1,000 flows</b>: mean latency per flow × the GPU's hourly price ÷ 3,600 × 1,000. Not shown when no price is set.</li>
-        <li><b>Usable answers</b> is the share of flows whose final answer had the required format. It is a validity check of the output and never part of the score.</li>
+        <li><b>Usable answers</b> is the share of flows whose final answer had the required format. It is part of the safety check and never part of a score.</li>
       </ul>
       <h3>The SAW score (efficiency)</h3>
-      <p class="small">Simple Additive Weighting over three criteria. Each value is normalised against a fixed target as a cost criterion, with <code>norm = min(1, target ÷ value)</code>. The targets are 5 s latency per flow, 16,000 MB VRAM and 1,200 tokens per flow. The score is <code>100 × Σ weight × norm</code> with the weights latency 0.25, VRAM 0.20, tokens 0.15 renormalised to sum to 1 (≈ 0.42, 0.33, 0.25). Accuracy against reference labels is never weighted in and is reported as context only. Ranking by setup uses this stored score, and the Ranking tab shows how much the order changes under other weights.</p>
+      <p class="small">Simple Additive Weighting over three criteria. Each value is normalised against a fixed target as a cost criterion, with <code>norm = min(1, target ÷ value)</code>. The targets are 5 s latency per flow, 16,000 MB VRAM and 1,200 tokens per flow. The score is <code>100 × Σ weight × norm</code> with the weights latency 0.25, VRAM 0.20, tokens 0.15 renormalised to sum to 1 (≈ 0.42, 0.33, 0.25). Correct answers are not in this score. They enter through the Balanced score below. The Ranking tab shows how much the order changes under other weights.</p>
+      <h3>The Balanced score (the main result)</h3>
+      <p class="small">It combines efficiency and correct answers, both out of 100, with <code>2 × efficiency × correctness ÷ (efficiency + correctness)</code>. Efficiency is the SAW score above. Correctness is macro-F1 × 100, the plain mean of every attack type's F1, so a model cannot score well by always giving the same answer. A low value on either side pulls the score down. Accuracy is shown beside it and is not in the score. It is the headline of every session and the first ranking on the Leaderboard. A session without labels shows its efficiency score only. This formula was chosen on 28 December 2026, after the first lab benchmarks were seen, and stays fixed for the next ones.</p>
+      <p class="small"><b>Safety check.</b> A model passes when it misses at most 15% of attacks, raises false alarms on at most 30% of normal traffic and gives usable answers for at least 95% of alerts. The check never changes a score. The headline says when the best model fails it.</p>
+      <p class="small"><b>All captures together.</b> The Leaderboard also adds up the answers of every lab capture measured on the same GPU and settings, using the newest run of each capture, then scores them once.</p>
       <h3>Statistics</h3>
       <ul class="small">
         <li><b>Is one model better?</b> A model wins a measure only if it is more than 2% better <i>and</i>, for the per-flow measures (latency, VRAM), the Kruskal-Wallis test across the models gives p &lt; 0.05. Otherwise it is a tie, shown with its p-value. Effect sizes are Cliff's delta with a bootstrap 95% confidence interval of the difference.</li>
@@ -1940,6 +1968,8 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <dl class="help-dl">
         <dt>Flow</dt><dd>One network connection summarised as features (duration, packets, bytes, flags…). Each flow goes through the pipeline once.</dd>
         <dt>Prepared set</dt><dd>The sampled, cleaned flows from one upload. Reusing it keeps two runs on exactly the same data.</dd>
+        <dt>Balanced score</dt><dd>Efficiency and correct answers in one score out of 100. A model must do well on both.</dd>
+        <dt>Safety check</dt><dd>The limits on missed attacks, false alarms and unusable answers. Also called the triage gate.</dd>
         <dt>SAW score</dt><dd>Simple Additive Weighting. Each efficiency criterion (latency, VRAM, tokens) is scaled from 0 to 1 against a target and combined with weights into one score out of 100.</dd>
         <dt>p95 latency</dt><dd>95% of flows finished faster than this. It shows the slow tail that an analyst queue actually feels.</dd>
         <dt>VRAM</dt><dd>GPU memory. <i>Total peak</i> includes the model weights; <i>working</i> is what the agent calls add on top.</dd>
@@ -2225,6 +2255,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
           <div><dt>Data &amp; Exports</dt><dd>The report, the raw results and the flows. Tables and charts download as CSV or PNG.</dd></div>
         </dl>
       </details>
+      <section class="card bal" id="session-balance" aria-labelledby="session-balance-h" hidden></section>
       <div class="tabs stabs" role="tablist" aria-label="Session sections" id="session-tabs">
         <a role="tab" href="#" data-tab="overview" id="stab-overview" aria-controls="spanel-overview">Overview</a>
         <a role="tab" href="#" data-tab="ranking" id="stab-ranking" aria-controls="spanel-ranking">Model Ranking</a>

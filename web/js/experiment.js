@@ -697,7 +697,19 @@ function groupRunsCard(rows) {
     }).join("") + '</tbody></table></div>' +
     '<div class="actions"><a class="btn" href="#/session/' + enc(SESSION.id) + '/variants">Size &amp; agents</a></div></div>';
 }
+// the main result of a group: its runs (setups) on the Balanced score, the same rule as one session's
+function groupBalance(rows) {
+  var g = gateResult(rows), done = rows.filter(function (r) { return r.res; });
+  if (!done.length) return null;
+  var list = done.map(function (r) {
+    var b = INSIGHTS.balanceRows(r.res).filter(function (x) { return INSIGHTS.bare(x.key) === INSIGHTS.bare(r.model); })[0] || {};
+    return Object.assign({}, b, { key: r, name: runName(r), gate: g ? g.rows.filter(function (x) { return x.key === r; })[0] || null : null });
+  });
+  return INSIGHTS.balanceView(list, { noun: "setup", limits: g && g.limits, n_flows: (done[0].res.session || {}).n_flows,
+    not_ranked: done.some(function (r) { return INSIGHTS.wrongClasses(r.res); }) });
+}
 function groupPage(rows) {
+  if (typeof drawBalance === "function") drawBalance(groupBalance(rows));
   var heads = groupHeads(rows);
   ["ranking", "reliability", "performance", "agents", "cost", "recommendations"].forEach(function (t) {
     var box = document.querySelector('#spanel-' + t + ' .takeaway[data-summary="' + t + '"]');

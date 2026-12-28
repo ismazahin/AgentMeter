@@ -6,7 +6,7 @@
 // function's CPU budget is 2 s): in the row up to RESULTS_INLINE_MAX bytes, otherwise in Storage.
 import { requireUser } from "./auth.ts";
 import { mapJobStatus as STATUS_FROM_JOB, parseBody, verifyBackend } from "./backend.ts";
-import { ConstraintError, type Summary, compare, compareMany, comparable, evaluateFacts, leaderboard, leaderboardOverall, LEADERBOARD_SORTS, OVERALL_BY } from "./analytics.ts";
+import { ConstraintError, type Summary, compare, compareMany, comparable, evaluateFacts, leaderboard, leaderboardOverall, answersOf, balancedScore, macroF1, LEADERBOARD_SORTS, OVERALL_BY } from "./analytics.ts";
 import { notifyFinal } from "./notify.ts";
 import { type Env, fail, intVar, json, nowIso, readJson } from "./util.ts";
 import { audit } from "./audit.ts";
@@ -259,26 +259,43 @@ export async function compareMergedRoute(req: Request, env: Env): Promise<Respon
   return json({ ...out, sessions_info: sessionsInfo(got) });
 }
 
-/** Sessions stored before the summary carried the SAW score: copy it from their stored results (never recomputed). */
+/** Sessions stored before the summary carried the SAW score or the answer counts behind the Balanced
+ *  score: copy them from the stored results (no stored measurement or score changes). The completed summary
+ *  is saved, so the large results file is read once per session and not on every visit. */
 async function withSaw(env: Env, ss: Summary[]): Promise<Summary[]> {
-  for (const s of ss) {
+  const old = ss.filter((s) => {
     const rows = Object.values((s.metrics || {}) as Record<string, any>);
-    if (!rows.length || rows.every((r) => "saw_eff_composite_100" in r)) continue;
-    const r = await getRow(env, s.session_id, true).catch(() => null);
-    let res: any = null;
-    try {
-      if (r?.results_json) res = JSON.parse(r.results_json);
-      else if (r?.results_key) { const o = await env.STORE.get(r.results_key); if (o) res = await o.json(); }
-    } catch { res = null; }
-    const saw = new Map(((res?.per_model || []) as any[]).map((p) => [p.model, p.saw || {}]));
-    const eff = new Map(((res?.per_model || []) as any[]).map((p) => [p.model, p.saw_efficiency_only || {}]));
-    for (const [m, row] of Object.entries(s.metrics as Record<string, any>)) {
-      row.saw_composite_100 = saw.get(m)?.composite_100 ?? null;
-      row.saw_tier = saw.get(m)?.tier ?? null;
-      row.saw_eff_composite_100 = eff.get(m)?.composite_100 ?? null;
-    }
-  }
+    return rows.length > 0 && !rows.every((r) => "saw_eff_composite_100" in r && "answers" in r);
+  });
+  for (let i = 0; i < old.length; i += 4) await Promise.all(old.slice(i, i + 4).map((s) => fillSummary(env, s)));
   return ss;
+}
+async function fillSummary(env: Env, s: Summary): Promise<void> {
+  const r = await getRow(env, s.session_id, true).catch(() => null);
+  let res: any = null;
+  try {
+    if (r?.results_json) res = JSON.parse(r.results_json);
+    else if (r?.results_key) { const o = await env.STORE.get(r.results_key); if (o) res = await o.json(); }
+  } catch { res = null; }
+  const pms = new Map<string, any>(((res?.per_model || []) as any[]).map((p) => [p.model, p]));
+  const fill = (metrics: Record<string, any>) => { for (const [m, row] of Object.entries(metrics)) {
+    const p = pms.get(m);
+    if (!("saw_eff_composite_100" in row)) {
+      row.saw_composite_100 = p?.saw?.composite_100 ?? null;
+      row.saw_tier = p?.saw?.tier ?? null;
+      row.saw_eff_composite_100 = p?.saw_efficiency_only?.composite_100 ?? null;
+    }
+    if (!("answers" in row)) {
+      row.answers = p ? answersOf(res, p) : null;
+      row.macro_f1 = macroF1(row.answers?.confusion);
+      row.balanced = balancedScore(row.saw_eff_composite_100, row.macro_f1);
+    }
+  } };
+  fill(s.metrics as Record<string, any>);
+  if (!res || !r?.summary_json) return;                  // nothing read: nothing saved, tried again next time
+  const now = JSON.parse(r.summary_json);                 // the row as it is now, and saved only if it is still that
+  fill(now.metrics || {});
+  await env.DB.prepare("UPDATE sessions SET summary_json=? WHERE id=? AND summary_json=?").bind(JSON.stringify(now), s.session_id, r.summary_json).run().catch(() => null);
 }
 
 export async function leaderboardRoute(req: Request, env: Env): Promise<Response> {

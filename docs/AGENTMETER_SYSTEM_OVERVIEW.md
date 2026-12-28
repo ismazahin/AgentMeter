@@ -183,7 +183,8 @@ Lab runs are never pooled or ranked with earlier public-data runs. The separatio
 - **Sensitivity analysis** of the ranking to the weights.
 - **Statistics:** Kruskal-Wallis with Dunn post-hoc tests. Head-to-head A vs B comparison with tie thresholds and significance.
 - **Verdict:** "more efficient" model per session (measured), with a plain-language explanation.
-- **Triage gate:** a model is recommended for triage only if missed attacks ≤ 15%, false escalations ≤ 30% and valid answers ≥ 95% (from SIR-Bench, plus this study's own valid-answer floor). The gate never changes the efficiency score or the ranking.
+- **Balanced score (the main result):** 2 × efficiency × correctness ÷ (efficiency + correctness), both out of 100. Efficiency is the SAW efficiency score, correctness is macro-F1. Chosen on 28 December 2026 after the first lab benchmarks were seen, and fixed for the next ones. Sessions without labels show efficiency only.
+- **Triage gate (safety check):** a model is recommended for triage only if missed attacks ≤ 15%, false escalations ≤ 30% and valid answers ≥ 95% (from SIR-Bench, plus this study's own valid-answer floor). The gate never changes the efficiency score or the ranking.
 - **Setup identity (fairness):** each session records:
   - a hash of the prepared data set (the same flows);
   - the GPU label;

@@ -370,6 +370,7 @@ function showSessionTab(tab) {
   try { localStorage.setItem("agentmeter.sessionTab", key); } catch (e) { /* not remembered */ }
   sessionTabs.forEach(function (x) { x.setAttribute("href", base + x.getAttribute("data-tab")); });
   selectTab(sessionTabs, $("stab-" + t.tab));
+  if ($("session-balance")) $("session-balance").classList.toggle("is-line", t.tab !== "overview");
   var bar = $("session-subtabs"), subs = subsFor(t.tab);
   bar.hidden = !subs;
   bar.innerHTML = subs ? subs.map(function (x) {
@@ -623,7 +624,7 @@ function classCard(list) {
 }
 // Output Reliability: macro-averaged F1 per model (labelled runs only). A plain summary of the
 // per-class table above: the unweighted mean of every class' F1, so a rare class counts as much as a
-// common one. A validity check, never a score: nothing here enters the SAW score, the rank or the verdict.
+// common one. It is the correctness part of the Balanced score. The SAW efficiency score never uses it.
 function macroF1Card(res) {
   var cm = INSIGHTS.classMetrics(res);
   if (!cm.available || !cm.models.length) return "";
@@ -640,7 +641,7 @@ function macroF1Card(res) {
       '<td class="num muted">' + m.classes.length + '</td></tr>';
   }).join("");
   return '<div class="card" id="rel-macrof1"><h2>Macro-F1 across classes' +
-    infoI("Macro-F1 is the unweighted mean of every class' F1 (the balance of precision and recall), so a rare class counts as much as a common one. It summarises the per-class table above. It is a validity check only: it never enters the SAW score, the rank or the verdict.") + '</h2>' +
+    infoI("Macro-F1 is the unweighted mean of every class' F1 (the balance of precision and recall), so a rare class counts as much as a common one. It summarises the per-class table above. It is the correctness part of the Balanced score. The SAW efficiency score does not use it.") + '</h2>' +
     '<p class="rsec-a">' + esc(lede) + '</p><div class="table-wrap"><table id="rel-macrof1-table"><thead><tr><th>Model</th>' +
     '<th class="num">Macro-F1</th><th class="num">Macro precision</th><th class="num">Macro recall</th><th class="num">Classes</th></tr></thead><tbody>' +
     rows + '</tbody></table></div></div>';
@@ -810,6 +811,42 @@ function takeaway(t, key) {
         (c.best ? '<span class="sr-only"> (best)</span>' : "") + '</span></li>';
     }).join("") + '</ol>' : "") + '</div>';
 }
+// The main result, above the tabs of every session: the full card on Overview, one line on the other tabs.
+// v comes from INSIGHTS.balance (a session) or INSIGHTS.balanceView (the runs of a group).
+function drawBalance(v) {
+  var box = $("session-balance");
+  if (!box) return;
+  box.hidden = !v;
+  if (!v) return;
+  box.setAttribute("data-kind", v.kind);
+  box.innerHTML = '<div class="bal-top"><div class="bal-text"><p class="bal-k">' + esc(v.eyebrow) + '</p><h2 id="session-balance-h">' + esc(v.head) + '</h2><p class="bal-sub">' + esc(v.sub) + '</p></div>' +
+    (v.score == null ? "" : '<div class="bal-score"><b>' + esc(v.score.toFixed(1)) + '</b> <span>of 100</span><small>' + esc(v.label) +
+      infoI(v.kind === "balanced" ? "Efficiency and correctness (macro-F1) together, both out of 100. A low value on either side pulls the score down. Balanced = 2 × efficiency × correctness ÷ (efficiency + correctness)."
+        : "Speed, GPU memory and tokens against fixed targets, out of 100.") + '</small></div>') + '</div>' +
+    (v.warn ? '<p class="bal-warn">' + esc(v.warn) + '</p>' : "") +
+    (v.tiles.length ? '<div class="tiles bal-tiles">' + v.tiles.map(function (t) {
+      return '<div class="tile"><div class="k">' + esc(t[0]) + '</div><div class="v">' + esc(t[1]) + '</div><div class="w">' + esc(t[2]) + '</div></div>'; }).join("") + '</div>' : "");
+}
+// Model Ranking's takeaway: the models on the Balanced score (null when there is none: efficiency leads then)
+function balanceLead(res) {
+  var v = window.INSIGHTS ? INSIGHTS.balance(res) : {};
+  if (v.kind !== "balanced" || v.rows.length < 2) return null;
+  var r = v.rows, n = function (x) { return x == null ? "not measured" : fmtNum(x, 1); }, tie = n(r[0].balanced) === n(r[1].balanced);
+  return { h: tie ? r[0].name + " and " + r[1].name + " tie on the Balanced score, " + n(r[0].balanced) + "." : r[0].name + " ranks first on the Balanced score, " + n(r[0].balanced) + " against " + n(r[1].balanced) + ".",
+    chips: r.map(function (x) { return { label: x.name, value: n(x.balanced), n: x.balanced || 0, best: n(x.balanced) === n(r[0].balanced) }; }) };
+}
+// Model Ranking: the Balanced score of every model, with the two parts it is made of
+function balanceCard(res) {
+  var v = INSIGHTS.balance(res);
+  if (v.kind !== "balanced" || v.rows.length < 2) return "";
+  return '<div class="card" id="rank-balance"><h2>Which model has the best balance?' + infoI("Balanced = 2 × efficiency × correctness ÷ (efficiency + correctness), both out of 100. Correctness is macro-F1, which counts every attack type the same. Accuracy is shown beside it and is not in the score.") + '</h2>' +
+    '<div class="table-wrap"><table id="rank-balance-table"><thead><tr><th>Model</th><th class="num">Balanced score</th><th class="num">Efficiency</th><th class="num">Correctness</th><th class="num">Accuracy</th><th>Safety</th></tr></thead><tbody>' +
+    v.rows.map(function (r) {
+      var n = function (x) { return x == null ? "—" : fmtNum(x, 1); };
+      return '<tr><td>' + esc(r.name) + '</td><td class="num"><b>' + n(r.balanced) + '</b></td><td class="num">' + n(r.efficiency) + '</td><td class="num">' + n(r.f1 == null ? null : 100 * r.f1) + '</td><td class="num muted">' +
+        (r.accuracy == null ? "—" : fmtPct(r.accuracy)) + '</td><td>' + (!r.gate ? '<span class="muted">not checked</span>' : r.gate.pass ? '<span class="chip ok">Passes</span>' : '<span class="chip bad">Fails</span>') + '</td></tr>';
+    }).join("") + '</tbody></table></div></div>';
+}
 function renderSession(res, job) {
   var s = res.session, env = res.environment || {}, real = env.provider === "real";
   var vs = (res.per_model || []).map(function (m) { return nick(m.model); }).join(" vs ");
@@ -834,6 +871,7 @@ function renderSession(res, job) {
     setupEl.hidden = !!s.experiment;
     setupEl.innerHTML = s.experiment ? "" : '<span class="k">Setup</span><span class="v">' + esc(INSIGHTS.sizeAgents(s.variant)) + '</span>';
   }
+  drawBalance(s.experiment || !window.INSIGHTS ? null : INSIGHTS.balance(res));      // a group's is drawn from its runs (groupPage)
   setDl($("svc-dl-pdf"), pdfPath(job), "agentmeter_report_" + job.job_id + ".pdf");
   $("svc-dl-pdf").hidden = false;
   $("session-again").hidden = false; $("session-again-note").hidden = true;      // a fresh upload every time
@@ -843,12 +881,13 @@ function renderSession(res, job) {
   setAgentSlots(res);
   $("session-guide").hidden = true;                // findings only: the tabs explain themselves through their (i) buttons
   var SUM = window.INSIGHTS ? INSIGHTS.tabSummaries(res) : {};
+  if (balanceLead(res)) SUM = Object.assign({}, SUM, { ranking: balanceLead(res) });      // the ranking leads with the Balanced score, not efficiency alone
   var lead = function (k) { return takeaway(SUM[k], k); };
   LC = {};                                         // line charts of this session (wired after render)
   $("spanel-overview").innerHTML = pane("main", overviewTab(res) + '<div class="card" id="svc-rep-line" hidden></div>' + notesCard(job));
   var one = oneModel(res);
   $("stab-ranking").innerHTML = "Model Ranking" + (one ? ' <span class="tab-note">1 model</span>' : "");
-  $("spanel-ranking").innerHTML = one ? pane("main", oneModelRankCard(res, job)) : lead("ranking") + pane("scores", '<div class="row" style="margin-top:0;justify-content:flex-end"><a class="btn primary" id="svc-evaluate" href="' + base +
+  $("spanel-ranking").innerHTML = one ? pane("main", oneModelRankCard(res, job)) : lead("ranking") + pane("scores", balanceCard(res) + '<div class="row" style="margin-top:0;justify-content:flex-end"><a class="btn primary" id="svc-evaluate" href="' + base +
       'recommendations/limits">Evaluate for my workload →</a></div>') + pane("weighting", weightsCard(res)) + pane("robustness", rankStabilityCard(res) + stabilityCard(res)) + pane("tradeoffs", frontierCard(res)) + pane("guide", "");
   $("spanel-reliability").innerHTML = lead("reliability") + pane("main", outcomeCard(sessionEntries(res)) + classCard(sessionEntries(res)) + macroF1Card(res) + '<div class="across-host" id="across-reliability"></div>' + reliabilityCard(res) + idsCard(res) +
     smallGate(res, [["analyst work a day", workloadCard(res)], ["confidence ranges", accuracyStatsCard(res)], ["a confusion matrix", confusionCard(res)], ["a SOC projection", socCard(res)]]) +
@@ -883,7 +922,7 @@ function loadExplanation(job) {
   var got = function (r) {
     if (SESSION.id !== id) return;
     if (r && r.ok && r.data && r.data.sections && Object.keys(r.data.sections).length) {
-      SESSION.expl = r.data; $("svc-expl-wait") && $("svc-expl-wait").remove(); applyExplanation(); return;
+      SESSION.expl = window.INSIGHTS && SESSION.res ? INSIGHTS.checkExplanation(SESSION.res, r.data) : r.data; $("svc-expl-wait") && $("svc-expl-wait").remove(); applyExplanation(); return;
     }
     explWaiting(job);
   };
@@ -911,14 +950,15 @@ function explMarker(section, extra) {
   var n = Object.keys(e.dropped || {}).length;
   var tip = "Written by " + short(e.model) + " from this session's results" + (e.seconds != null ? ", in " + fmtNum(e.seconds, 0) + " s" : "") + ". " +
     (extra || (used.length ? "Built from these checked statements. " + used.slice(0, 4).join(" ") : "")) +
-    (n ? " " + n + " section" + (n === 1 ? "" : "s") + " use" + (n === 1 ? "s" : "") + " the standard text instead." : "") + " Only admins see this mark.";
+    (n ? " " + n + " section" + (n === 1 ? "" : "s") + " use" + (n === 1 ? "s" : "") + " the standard text instead." : "") +
+    (e.fixed ? " " + e.fixed + " sentence" + (e.fixed === 1 ? "" : "s") + " did not match the measured numbers and " + (e.fixed === 1 ? "was" : "were") + " replaced." : "") + " Only admins see this mark.";
   return '<span class="info-i ai-mark" tabindex="0" role="button" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '">\u2726</span>';
 }
 function applyExplanation() {
   var e = SESSION.expl, s = (e && e.sections) || {};
   EXPL_TABS.forEach(function (t) {
     var box = document.querySelector('#spanel-' + t + ' .takeaway[data-summary="' + t + '"]');
-    if (!box) return;
+    if (!box || (t === "ranking" && balanceLead(SESSION.res))) return;      // written about efficiency alone: the Balanced ranking stays
     var hd = box.querySelector(".tk-h"), sb = box.querySelector(".tk-s"), mark = explMarker("tab." + t);
     if (s["tab." + t + ".h"] && hd) { hd.textContent = s["tab." + t + ".h"]; hd.insertAdjacentHTML("beforeend", mark); }
     if (sb) sb.remove();                          // the headline is the finding: no "why" line under it
@@ -958,7 +998,7 @@ function weightsText(w) {
 }
 function presetRank(res, preset) {
   var p8 = res.phase8 || {}, w = Object.assign({}, preset.weights);
-  w.accuracy = 0;                       // sessions rank on efficiency only; reference labels are a validity check
+  w.accuracy = 0;                       // the SAW score is efficiency only (correct answers enter through the Balanced score)
   var tot = ["accuracy", "latency", "vram", "tokens"].reduce(function (a, k) { return a + (+w[k] || 0); }, 0) || 1;
   Object.keys(w).forEach(function (k) { w[k] = (+w[k] || 0) / tot; });
   var rows = (p8.normalised || []).map(function (n) {
@@ -970,7 +1010,7 @@ function presetRank(res, preset) {
 function weightsCard(res) {
   var p8 = res.phase8 || {}, presets = (SETTINGS && SETTINGS.weight_presets) || [], ew = (res.phase8_efficiency_only || {}).weights || p8.weights;
   return '<div class="card" id="svc-weights-card"><h2>SAW weights</h2><p class="small" id="svc-weights-used"><b>The score uses</b> ' +
-    esc(weightsText(ew) || "weights that were not recorded") + '. <span class="muted">It measures efficiency only. Agreement with reference labels is a validity check under Output Reliability, not a criterion.</span></p>' +
+    esc(weightsText(ew) || "weights that were not recorded") + '. <span class="muted">It measures efficiency only. The Balanced score combines it with correct answers.</span></p>' +
     (presets.length ? '<div class="row"><div class="field"><label for="svc-preset">Re-rank with one of your presets (view only)</label><select id="svc-preset"><option value="">Stored weights</option>' +
       presets.map(function (p, i) { return '<option value="' + i + '">' + esc(p.name) + '</option>'; }).join("") + '</select></div></div><div id="svc-preset-view"></div>'
       : '<p class="muted small">Add weight presets in Settings to re-rank here (view only).</p>') +
@@ -1019,7 +1059,9 @@ function tiles(res) {
   var low = orl.slice().sort(function (a, b) { return (a.valid_rate || 0) - (b.valid_rate || 0); })[0];
   t.push('<div class="tile" data-metric="valid"><div class="k">Valid answers</div><div class="v">' + (low ? fmtPct(low.valid_rate) : "—") + '</div><div class="w">' +
     esc(!low ? "not recorded" : orl.every(function (m) { return m.valid_rate === 1; }) ? "every model, every flow" : "lowest for " + nick(low.model)) + '</div></div>');
-  if (res.ids) t.push('<div class="tile" data-metric="ids"><div class="k">IDS gate</div><div class="v">' + fmtPct(res.ids.llm_calls_saved_share) + ' saved</div><div class="w">' +
+  var gt = res.ids && !res.ids.sampled ? INSIGHTS.gateTotals(res) : null;
+  if (gt) t.push('<div class="tile" data-metric="ids"><div class="k">IDS gate cleared</div><div class="v">' + esc(gt.cleared_text) + '</div><div class="w">' + esc(gt.line) + '</div></div>');
+  else if (res.ids) t.push('<div class="tile" data-metric="ids"><div class="k">IDS gate</div><div class="v">' + fmtPct(res.ids.llm_calls_saved_share) + ' saved</div><div class="w">' +
     esc(res.ids.sampled ? fmtNum(res.ids.n_alerts) + " of " + fmtNum(res.ids.n_flows_in) + " flows flagged, " + fmtNum(res.ids.n_triaged) + " triaged"
       : fmtNum(res.ids.n_alerts) + " of " + fmtNum(res.ids.n_flows_in) + " flows sent to the LLM") + '</div></div>');
   var tg = isSmall(res) ? [] : ((res.triage || {}).per_model || []).filter(function (m) { return m.gate; });
@@ -1100,7 +1142,7 @@ function overviewTab(res) {
   // the triage gate first (labelled input), then efficiency: the same rule as the PDF report and a Size & agents group
   var gv = window.INSIGHTS && INSIGHTS.gateVerdict ? INSIGHTS.gateVerdict(res) : null, eff = rel ? headline(rel, pm) : oneHeadline(res);
   var gateLine = gv ? gv.sub + " " + (rel ? "On resource efficiency alone: " + eff + (/[.!?]$/.test(eff) ? "" : ".") : eff.replace(/^.*? takes /, "It takes ")) : "";
-  h.push('<div class="card" id="svc-verdict-card"><h2 class="headline" id="svc-headline">' + esc(gv ? gv.head : eff) + '</h2>' +
+  h.push('<div class="card" id="svc-verdict-card"><h2 class="headline headline-2" id="svc-headline">' + esc(gv ? gv.head : eff) + '</h2>' +
     (gv ? '<p class="verdict-note" id="svc-gate-line">' + esc(gateLine) + '</p>' : '') +
     (vNote ? '<p class="verdict-note" id="svc-verdict-note">' + esc(vNote) + '</p>' : '') + (rel ? tiles(res) : kpiTiles(res)) +
     '<p id="svc-env" class="small" style="margin:6px 0 0">' + (real ? '<span class="chip ok">Real GPU, ' + esc(gpuShort(env.gpu_name) || "unknown") + '</span>'
@@ -1149,7 +1191,7 @@ function overviewTab(res) {
     '<th class="num">Working VRAM' + tip("The memory the agent calls add, without the model weights") + '</th><th class="num">Total peak VRAM' + tip("Model weights + working memory") + '</th>' +
     '<th class="num">Cost / 1k flows</th><th class="num">Energy / flow</th>' +
     '<th class="num">Valid answers' + tip("Share of flows with a usable answer (see Output Reliability)") + '</th><th class="num">SAW (efficiency)</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-    '<p class="muted small">The SAW score uses latency, VRAM and tokens only.' + tip("AgentMeter measures how efficiently LLMs run the SOC workload. The reference labels only check that the output is valid.") + '</p></div>');
+    '<p class="muted small">The SAW score uses latency, VRAM and tokens only.' + tip("It measures how efficiently each model runs the work. Correct answers are counted in the Balanced score at the top.") + '</p></div>');
   return h.join("");
 }
 // Overview: key findings and the per-criterion profile (INSIGHTS, insights.js)
@@ -1589,6 +1631,13 @@ function idsCard(res) {
   var d = res.ids;
   if (!d) return "";
   var m = d.model || {}, i = d.ids || {}, lab = d.labelled, nRun = (res.session || {}).n_flows;
+  var gt = !d.sampled ? INSIGHTS.gateTotals(res) : null;
+  if (gt) {
+    var by = [gt.rf != null ? fmtNum(gt.rf) + " by the Random Forest" : "", gt.suricata != null ? fmtNum(gt.suricata) + " by Suricata" : ""].filter(Boolean);
+    return '<div class="card" id="rel-ids"><h2>Where did the alerts come from?' + infoI("The gate checked the whole capture before the benchmark. A flow is flagged when the Random Forest or Suricata flags it, so some are flagged by both. Only flagged flows can go to the LLMs, so its detection rates cannot be measured on this session's alerts alone.") + '</h2>' +
+      '<p class="rsec-a">' + esc(gt.line) + '.</p>' +
+      '<p class="small muted">' + (by.length ? "Flagged " + esc(by.join(" and ")) + (gt.both ? ", " + fmtNum(gt.both) + " of them by both" : "") + ". " : "") + 'The gate cleared ' + esc(gt.cleared_text) + ' of the flows without an LLM call. Random Forest <span class="mono">' + esc(m.version || m.name || "—") + '</span>, threshold ' + fmtNum(d.threshold, 3) + '.</p></div>';
+  }
   if (!d.sampled && d.n_alerts === d.n_flows_in && nRun != null && nRun < d.n_alerts) {
     return '<div class="card" id="rel-ids"><h2>Where did the alerts come from?' + infoI("The IDS scored the upload and only the flows it flagged were prepared. Its detection rates cannot be measured on a set of alerts only.") + '</h2>' +
       '<p class="rsec-a">' + esc(fmtNum(nRun) + " alerts triaged, picked from the " + fmtNum(d.n_alerts) + " the IDS flagged.") + '</p>' +

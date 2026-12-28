@@ -317,3 +317,28 @@ describe("a run's model size, agents and group are known before it finishes", ()
     expect(s.experiment ?? null).toBeNull();
   });
 });
+
+describe("the Balanced score of sessions stored before it", () => {
+  it("copies the answer counts from the stored results once, saves them and ranks on them", async () => {
+    const u = await user();
+    await register();
+    await benchmarkFor(u);
+    const summary = structuredClone(F.summaries[0]);
+    summary.session_id = summary.job_id = SID;
+    const row: any = Object.values(summary.metrics)[0], model = Object.keys(summary.metrics)[0];
+    summary.metrics = { [model]: row };
+    const want = { balanced: row.balanced, a: row.answers };
+    for (const k of ["answers", "macro_f1", "balanced"]) delete row[k];
+    await backendCall("PUT", `/api/backend/sessions/${SID}/summary`, { summary });
+    const results = { session: { accuracy_available: true }, per_model: [{ model, accuracy: { confusion: want.a.confusion } }],
+      triage: { gate: want.a.limits, per_model: [{ model, missed_attacks: want.a.missed, n_attacks: want.a.n_attacks, false_escalations: want.a.fe, n_benign: want.a.n_benign }] },
+      output_reliability: { per_model: [{ model, valid_rate: want.a.valid_rate }] } };
+    await backendCall("PUT", `/api/backend/sessions/${SID}/results`, null, { raw: JSON.stringify(results) });
+    const got = (await api("/api/leaderboard?sort=balanced", { token: u.token })).data.groups[0].rows[0];
+    expect(got.balanced).toBeCloseTo(want.balanced, 9);
+    const saved = JSON.parse(((await E.DB.prepare("SELECT summary_json FROM sessions WHERE id=?").bind(SID).first()) as any).summary_json);
+    expect(saved.metrics[model].answers).toEqual(want.a);
+    expect(saved.metrics[model].saw_eff_composite_100).toBe(row.saw_eff_composite_100);
+    expect(Object.keys(saved).sort()).toEqual(Object.keys(summary).sort());
+  });
+});

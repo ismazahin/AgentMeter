@@ -103,17 +103,18 @@ function renderPrepWhere(d) {
 // Both read only the sessions the viewer may see (a user's own; an admin everyone's, or one owner's),
 // so the rankings are built from the same rule the server applies. Nothing here changes a value:
 // ranks and values come from the server; Overall counts places from them.
-var LB_COLS = [["saw_eff_composite_100", "SAW (efficiency)", function (v) { return fmtNum(v, 1); }], ["mean_latency_s", "Latency / flow", fmtTime], ["mean_peak_vram_mb", "Working VRAM", fmtMB], ["total_peak_mb", "Total peak VRAM", fmtMB],
+var LB_COLS = [["balanced", "Balanced score", function (v) { return fmtNum(v, 1); }], ["saw_eff_composite_100", "SAW (efficiency)", function (v) { return fmtNum(v, 1); }], ["mean_latency_s", "Latency / flow", fmtTime], ["mean_peak_vram_mb", "Working VRAM", fmtMB], ["total_peak_mb", "Total peak VRAM", fmtMB],
                ["mean_tokens_per_flow", "Tokens / flow", function (v) { return fmtNum(v); }], ["cost_per_1k_flows_usd", "Cost / 1k flows", fmtUsd], ["wh_per_flow", "Energy / flow", fmtWh]];
-var LB_MEASURES = [["efficiency", "SAW score"], ["latency", "Latency"], ["vram", "VRAM"], ["total_vram", "Total VRAM"], ["tokens", "Tokens"], ["cost", "Cost"], ["energy", "Energy"]];
+var LB_MEASURES = [["balanced", "Balanced score"], ["efficiency", "SAW score"], ["latency", "Latency"], ["vram", "VRAM"], ["total_vram", "Total VRAM"], ["tokens", "Tokens"], ["cost", "Cost"], ["energy", "Energy"]];
 var LB = { tab: "setup", data: null, info: {} };
 var LB_TABS = ["setup", "overall"];
 var LBF = (function () {
-  var d = { owner: "", gpu: "", set: "", input: "", demo: false, sort: "efficiency", setup: "", model: "", size: "4bit", agents: "4", kind: "models", sg: "", sgm: "latency_s" };
-  try { var k = JSON.parse(localStorage.getItem("agentmeter.lbf") || "{}"); Object.keys(d).forEach(function (x) { if (k[x] != null) d[x] = k[x]; }); } catch (e) { /* defaults */ }
+  var d = { owner: "", gpu: "", set: "", input: "", demo: false, sort: "balanced", setup: "", model: "", size: "4bit", agents: "4", kind: "models", sg: "", sgm: "latency_s" };
+  try { var k = JSON.parse(localStorage.getItem("agentmeter.lbf") || "{}"); if (k.v !== 2) { delete k.sort; delete k.setup; }      // the Balanced score came later: start on it once
+    Object.keys(d).forEach(function (x) { if (k[x] != null) d[x] = k[x]; }); } catch (e) { /* defaults */ }
   return d;
 })();
-function lbSave() { try { localStorage.setItem("agentmeter.lbf", JSON.stringify(LBF)); } catch (e) { /* not kept */ } }
+function lbSave() { try { localStorage.setItem("agentmeter.lbf", JSON.stringify(Object.assign({ v: 2 }, LBF))); } catch (e) { /* not kept */ } }
 function lbTab(t, routed) {
   LB.tab = t;
   LB_TABS.forEach(function (x) {
@@ -132,9 +133,12 @@ function lbUrl() {                       // the chosen setup or model in the add
   try { history.replaceState(null, "", "#/leaderboard?" + q); } catch (e) { /* address unchanged */ }
   lbSave();
 }
-function gKey(g) { return String(g.prepared_set_sha256) + "|" + (g.gpu || "") + "|" + (g.settings_fingerprint || ""); }
+function gKey(g) { return g.pooled ? "all|" + (g.gpu || "") + "|" + (g.settings_fingerprint || "") : String(g.prepared_set_sha256) + "|" + (g.gpu || "") + "|" + (g.settings_fingerprint || ""); }
 function gInfo(sid) { return LB.info[sid] || {}; }
+// the measure a setup is ranked on (a setup without labels has no Balanced score, so efficiency there)
+function gBy(g) { return g.ranked_by || LB.data.sort_metric; }
 function gName(g) {
+  if (g.pooled) return "All captures together";
   for (var i = 0; i < (g.sessions || []).length; i++) {
     var rn = gInfo(g.sessions[i]).run_name;
     if (rn) return String(rn).split("/").pop().replace(/_\d{8}-\d{6}_[0-9a-f]+$/, "");
@@ -171,6 +175,7 @@ function showOwners() { return false; }
 function lbFetch(sort) {
   var q = "/api/leaderboard?view=per_setup&sort=" + enc(sort);
   return api(q).then(function (r) {
+    if (!r.ok && r.status === 400 && sort === "balanced") return lbFetch("efficiency");      // a server without the Balanced score yet
     if (!r.ok || r.data.sessions_info) return r;
     return allSessions().then(function (a) {                  // a single GPU server: no owners, names from its list
       var info = {}; ((a.ok && a.data.sessions) || []).forEach(function (s) { info[s.session_id] = { owner: s.owner || null, title: s.title || "", run_name: s.run_name, finished_at: s.finished_at || s.created_at, metrics: null }; });
@@ -182,7 +187,7 @@ function lbFetch(sort) {
 function lbDemoShown() { var all = LB.data.groups || []; return all.length > 0 && all.every(function (g) { return g.demo; }); }
 function lbGroups() {
   var demo = lbDemoShown();
-  return (LB.data.groups || []).filter(function (g) {
+  return (LB.data.pooled || []).concat(LB.data.groups || []).filter(function (g) {
     var v = gVariant(g);
     return (demo || !g.demo) && (!LBF.gpu || g.gpu === LBF.gpu) && (!LBF.input || g.input_type === LBF.input) && (!LBF.set || gName(g) === LBF.set) &&
       (!LBF.size || v.precision === LBF.size) && (!LBF.agents || String(v.agents) === String(LBF.agents));
@@ -227,7 +232,7 @@ function loadLeaderboard() {
   host.innerHTML = skel(5, true);
   $("lb-lede").textContent = CP ? "Rank and compare the models you ran. Models are only ranked against others on the same flows, GPU and settings."
     : "Rank and compare models. Models are only ranked and compared against others on the same flows, GPU and settings.";
-  var sort = LB.tab === "overall" ? "efficiency" : LBF.sort;
+  var sort = LB.tab === "overall" ? "balanced" : LBF.sort;
   lbFetch(sort).then(function (r) {
     if (!r.ok) { host.innerHTML = '<div class="notice error">' + esc(r.data.error) + '</div>'; return; }
     LB.data = r.data; LB.info = r.data.sessions_info || {}; LB.scope = r.data.scope;
@@ -243,12 +248,21 @@ function lbRender() {
 }
 function lbEmpty(host) {
   var all = LB.data.groups || [];
-  if (!all.length) {
+  if (!all.length && !(LB.data.not_ranked || []).length) {
     host.innerHTML = '<div class="card empty" id="lb-none"><p>' + (CP ? "You have not finished a benchmark yet." : "No finished sessions yet.") +
       '</p><a class="btn primary" href="#/new">New benchmark</a></div>';
   } else {
-    host.innerHTML = '<div class="card empty" id="lb-filtered"><p>No setup matches these filters.</p></div>';
+    host.innerHTML = '<div class="card empty" id="lb-filtered"><p>' + (all.length ? "No setup matches these filters." : "No ranked setup yet.") + '</p></div>' + lbNotRanked();
   }
+}
+// sessions left out of every ranking, and why (said on the page, with a link to each: nothing is deleted)
+var NOT_RANKED_WHY = "The models chose from an older list of attack names that does not match this capture, so their answers cannot be scored fairly.";
+function lbNotRanked() {
+  var l = LB.data.not_ranked || [], n = l.length;
+  if (!n) return "";
+  return '<details class="info lb-not-ranked" id="lb-not-ranked"><summary>Not ranked: wrong attack names (' + n + ' session' + (n === 1 ? "" : "s") + ')</summary><p class="small muted">' + NOT_RANKED_WHY +
+    ' The results are kept.</p><ul class="small list">' + l.map(function (x) {
+      return '<li><a href="#/session/' + enc(x.session_id) + '">' + esc(gInfo(x.session_id).title || shortId(x.session_id)) + '</a> <span class="muted">' + esc([(x.models || []).map(nick).join(", "), fmtNum(x.n_flows) + " flows", x.finished_at ? fmtDate(x.finished_at) : ""].filter(Boolean).join(", ")) + '</span></li>'; }).join("") + '</ul></details>';
 }
 // ---- By setup ----
 function renderBySetup() {
@@ -261,19 +275,19 @@ function renderBySetup() {
   }
   var g = gs.filter(function (x) { return gKey(x) === LBF.setup; })[0] || gs[0];
   LBF.setup = gKey(g);
-  host.innerHTML = '<div class="md2"><div class="slist" id="lb-slist"><div class="slist-h"><span>Setups</span><span>Most sessions first</span></div>' +
+  host.innerHTML = '<div class="md2"><div class="slist" id="lb-slist"><div class="slist-h"><span>Setups</span><span></span></div>' +
     gs.map(function (x) {
-      var rk = ranked(x), n = (x.rows || []).length, lead = rk[0];
+      var rk = ranked(x), n = (x.rows || []).length, lead = rk[0], by = gBy(x), col = colOf(by);
       return '<button type="button" class="sitem" data-setup="' + esc(gKey(x)) + '" aria-current="' + String(x === g) + '">' +
         '<span class="t"><span>' + esc(gName(x)) + ' ' + gVariantChip(x) + gLabChip(x) + '</span>' + (rk.length < 2 ? '<span class="badge-ne">Not enough</span>'
           : '<span class="small muted"><span class="mini" aria-hidden="true">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < n ? "f" : "") + '"></i>'; }).join("") + '</span>' + n + ' models</span>') + '</span>' +
-        '<span class="m">' + esc((x.gpu || "GPU") + ", " + (x.input_type || "") + ", " + fmtNum(x.n_flows_per_session) + " flows, " + x.n_sessions + " session" + (x.n_sessions === 1 ? "" : "s")) + (x.demo ? ", demo" : "") + '</span>' +
+        '<span class="m">' + esc((x.gpu || "GPU") + ", " + (x.input_type || "") + ", " + (x.pooled ? x.n_captures + " captures, " : "") + fmtNum(x.n_flows_per_session) + " flows, " + x.n_sessions + " session" + (x.n_sessions === 1 ? "" : "s")) + (x.demo ? ", demo" : "") + '</span>' +
         '<span class="lead">' + (rk.length < 2 ? '<span class="muted">Only ' + esc(nick((x.rows[0] || {}).model || "")) + ' so far</span>'
-          : (rk.length > 1 && lead[LB.data.sort_metric] != null && colOf(LB.data.sort_metric)[2](rk[1][LB.data.sort_metric]) === colOf(LB.data.sort_metric)[2](lead[LB.data.sort_metric])
-             ? '<span class="trophy tie" aria-hidden="true">=</span><b>Tie</b> ' + esc(colOf(LB.data.sort_metric)[2](lead[LB.data.sort_metric]))
-             : '<span class="trophy" aria-hidden="true">1</span><b>' + esc(nick(lead.model)) + '</b> ' + esc(colOf(LB.data.sort_metric)[2](lead[LB.data.sort_metric])))) +
+          : (rk.length > 1 && lead[by] != null && col[2](rk[1][by]) === col[2](lead[by])
+             ? '<span class="trophy tie" aria-hidden="true">=</span><b>Tie</b> ' + esc(col[2](lead[by]))
+             : '<span class="trophy" aria-hidden="true">1</span><b>' + esc(nick(lead.model)) + '</b> ' + esc(col[2](lead[by])))) +
         (showOwners() ? avatars(gPeople(x.sessions)) : "") + '</span></button>';
-    }).join("") + lbHiddenNote() + '</div><div class="lpanel card" id="lb-panel">' + setupPanel(g) + '</div></div>';
+    }).join("") + lbHiddenNote() + lbNotRanked() + '</div><div class="lpanel card" id="lb-panel">' + setupPanel(g) + '</div></div>';
   host.querySelectorAll("[data-setup]").forEach(function (b) {
     b.addEventListener("click", function () {
       LBF.setup = b.getAttribute("data-setup"); renderBySetup(); lbUrl();
@@ -358,7 +372,7 @@ function sgRender() {
       return '<button type="button" class="sitem" data-sg="' + esc(x.id) + '" aria-current="' + String(x === g) + '">' +
         '<span class="t"><span>' + esc(x.name) + '</span><span class="chip">' + x.n_setups + ' setups</span></span>' +
         '<span class="m">' + esc(gpuShortName(x.gpu) + ", " + (x.input_type || "") + ", " + fmtNum(x.n_flows) + " alerts, " + x.models.map(nick).join(", ")) + (x.demo ? ", demo" : "") + '</span>' +
-        '<span class="lead">' + (lead.length === 1 ? '<span class="trophy" aria-hidden="true">1</span><b>' + esc(sgLabel(lead[0])) + '</b> ' + esc(m[2](lead[0][m[0]]))
+        '<span class="lead">' + (x.not_ranked ? '<span class="muted">Not ranked: wrong attack names</span>' : lead.length === 1 ? '<span class="trophy" aria-hidden="true">1</span><b>' + esc(sgLabel(lead[0])) + '</b> ' + esc(m[2](lead[0][m[0]]))
           : lead.length > 1 ? '<span class="trophy tie" aria-hidden="true">=</span><b>Tie</b> ' + esc(lead.map(sgLabel).join(", ")) : esc(x.models.length > 1 ? x.models.length + " models" : "")) +
         (showOwners() && x.owner ? avatars([x.owner]) : "") + '</span></button>';
     }).join("") + '</div><div class="lpanel card" id="lb-sgpanel">' + sgPanel(g) + '</div></div>';
@@ -384,7 +398,8 @@ function sgPanel(g) {
   var h = '<h2 id="lb-sg-h">' + esc(g.name) + ' · ' + esc(one ? nick(g.models[0]) : g.models.length + " models") + ' at ' + g.n_setups + ' setups</h2>' +
     '<div class="sg-same" id="lb-sg-same">' + same.map(function (s) { return '<span class="chip ok">' + esc(s) + '</span>'; }).join("") + '<span class="chip">varies: model size, agents</span>' +
       infoI("These runs come from one upload run at several setups, so the alerts, GPU and settings are the same and only the model size and the number of agents differ. Cost uses one GPU price per hour for every setup. Results within 10% on time, cost and energy, or 5% on tokens and memory, share a place.") + '</div>' +
-    '<p class="sg-answer" id="lb-sg-answer">' + esc(sgAnswer(g)) + '</p>' +
+    (g.not_ranked ? '<p class="notice warn small" id="lb-sg-not-ranked"><b>Not ranked: wrong attack names.</b> ' + NOT_RANKED_WHY + ' The measured values are shown without places.</p>'
+      : '<p class="sg-answer" id="lb-sg-answer">' + esc(sgAnswer(g)) + '</p>') +
     '<div class="seg" role="group" aria-label="Rank by" id="lb-sgm">' + SG_MEASURES.map(function (x) { return '<button type="button" data-sgm="' + x[0] + '" aria-pressed="' + String(x[0] === m[0]) + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>';
   if (one) {
     var rk = INSIGHTS.rankSetups(g, m[0], g.models[0]), max = Math.max.apply(null, rk.rows.map(function (r) { return r[m[0]] || 0; }).concat([1e-9]));
@@ -425,7 +440,7 @@ function lbHiddenNote() {
   return n ? '<p class="small muted lb-hidden" id="lb-hidden">' + n + ' setup' + (n === 1 ? " is" : "s are") + ' at another model size or number of agents. Choose them under Model size and Agents.</p>' : "";
 }
 function setupPanel(g) {
-  var key = LB.data.sort_metric, col = colOf(key), hi = LB.data.higher_is_better, rk = ranked(g), people = gPeople(g.sessions);
+  var key = gBy(g), col = colOf(key), hi = LB.data.higher_is_better, bal = key === "balanced", rk = ranked(g), people = gPeople(g.sessions);
   var vals = rk.map(function (r) { return r[key]; }), best = vals.length ? (hi ? Math.max.apply(null, vals) : Math.min.apply(null, vals)) : 0;
   var w = function (v) { return v == null || !best ? 0 : Math.max(3, Math.min(100, hi ? 100 * v / best : 100 * best / v)); };
   var mine = CP && !seesAll();
@@ -442,26 +457,46 @@ function setupPanel(g) {
     var sids = r.sessions || [], v = r[key], tie = nTied > 1 && tiedLead(r);
     return '<tr class="' + (r.rank === 1 || tie ? "first" : "") + (tie ? " tied" : "") + '" data-model="' + esc(r.model) + '"><td class="rn">' +
       (r.rank == null ? '<span class="muted small">not ranked</span>' : '<span' + (tie ? ' title="Tied for first"' : '') + '>' + (tie ? "=1" : r.rank) + '</span>') +
-      '</td><td class="nm">' + mdot(r.model) + esc(nick(r.model)) + extraTag(r.model) + '</td><td class="bar-c" aria-hidden="true"><div class="rbar"><b style="width:' + w(v) + '%;--mc:' + modelVar(r.model) + '"></b></div></td>' +
-      '<td class="v">' + (v == null ? '<span class="muted">not measured</span>' : esc(col[2](v))) + '</td>' +
-      '<td>' + (showOwners() ? avatars(gPeople(sids)) + " " : "") + '<span class="small muted">' + r.n_sessions + ' run' + (r.n_sessions === 1 ? "" : "s") + '</span></td>' +
+      '</td><td class="nm">' + mdot(r.model) + esc(nick(r.model)) + extraTag(r.model) + (bal ? balSafe(r) : "") + '</td>' + (bal ? "" : '<td class="bar-c" aria-hidden="true"><div class="rbar"><b style="width:' + w(v) + '%;--mc:' + modelVar(r.model) + '"></b></div></td>') +
+      '<td class="v">' + (v == null ? '<span class="muted">not measured</span>' : esc(col[2](v))) + '</td>' + (bal ? balCells(r) :
+      '<td>' + (showOwners() ? avatars(gPeople(sids)) + " " : "") + '<span class="small muted">' + r.n_sessions + ' run' + (r.n_sessions === 1 ? "" : "s") + '</span></td>') +
       '<td style="width:36px"><button type="button" class="xbtn" data-open="' + i + '" aria-expanded="false" aria-label="Sessions behind ' + esc(nick(r.model)) + '">▾</button></td></tr>';
   }).join("");
   var gap = "";
-  if (LBF.sort !== "efficiency" && rk.length >= 2 && rk[0][key] != null && rk[1][key] != null) {
-    var d = Math.abs(rk[0][key] - rk[1][key]), pts = key === "saw_eff_composite_100";
+  if (key !== "saw_eff_composite_100" && rk.length >= 2 && rk[0][key] != null && rk[1][key] != null) {
+    var d = Math.abs(rk[0][key] - rk[1][key]), pts = bal || key === "saw_eff_composite_100";
     gap = '<p class="gap-note" id="lb-gap">' + ((pts ? d < 0.05 : d === 0) ? esc(nick(rk[0].model)) + ' and ' + esc(nick(rk[1].model)) + ' tie on ' + esc(col[1]) + '. More flows or another run can tell them apart.'
       : esc(nick(rk[0].model)) + ' leads ' + esc(nick(rk[1].model)) + ' by <b>' + esc(pts ? fmtNum(d, 1) + " points" : col[2](d)) + '</b>.') + ' Click a model to see the sessions behind it.</p>';
   }
-  return '<h2 id="lb-panel-h">' + esc(gName(g)) + ' ' + gLabChip(g) + '</h2><p class="sub">' + esc((g.gpu || "GPU") + ", " + (g.input_type || "") + ", " + fmtNum(g.n_flows_per_session) + " flows per session, " +
-      g.n_sessions + " session" + (g.n_sessions === 1 ? "" : "s")) + (showOwners() && people.length ? " by " + esc(people.map(meName).join(", ")) : "") + (g.demo ? ", demo runs" : "") + '.' + infoI(LB.data.rule || "") + '</p>' +
+  return '<h2 id="lb-panel-h">' + esc(gName(g)) + ' ' + gLabChip(g) + '</h2><p class="sub">' + esc((g.gpu || "GPU") + ", " + (g.input_type || "") + ", " + (g.pooled ? fmtNum(g.n_flows_per_session) + " flows from " + g.n_captures + " captures, the newest run of each" : fmtNum(g.n_flows_per_session) + " flows per session, " +
+      g.n_sessions + " session" + (g.n_sessions === 1 ? "" : "s"))) + (showOwners() && people.length ? " by " + esc(people.map(meName).join(", ")) : "") + (g.demo ? ", demo runs" : "") + '.' + infoI(LB.data.rule || "") + '</p>' +
     (gIsLab(g) ? '<p class="notice small" style="margin:0 0 10px">An own-capture setup: the traffic comes from staged attacks, labelled from the attack log and scored on the lab-v1 input and the lab-6 classes. It is ranked only against other own-capture runs on the same setup, never pooled with public-dataset runs.</p>' : "") +
+    (LBF.sort === "balanced" && !bal ? '<p class="notice small" id="lb-no-labels">This setup has no labels, so correct answers were not checked. It is ranked on efficiency only.</p>' : "") +
     '<div class="seg" role="group" aria-label="Rank by" id="lb-sort">' + LB_MEASURES.map(function (m) {
       return '<button type="button" data-sort="' + m[0] + '" aria-pressed="' + String(m[0] === LBF.sort) + '">' + esc(m[1]) + '</button>'; }).join("") + '</div>' + ne +
-    '<div class="table-wrap"><table class="lb-table rk" id="lb-table-0"><thead><tr><th class="num">Rank</th><th>Model</th><th><span class="sr-only">Bar</span></th><th class="num">' + esc(col[1]) +
-      (hi ? " (higher is better)" : " (lower is better)") + '</th><th>' + (showOwners() ? "Run by" : "Runs") + '</th><th><span class="sr-only">Sessions</span></th></tr></thead><tbody>' + rows + '</tbody></table></div>' + gap +
-    whyOrder(g) + '<div class="actions" style="margin-top:16px"><a class="btn" href="#/trends">Consistency</a></div>';
+    '<div class="table-wrap"><table class="lb-table rk" id="lb-table-0"><thead><tr><th class="num">Rank</th><th>Model</th>' + (bal ? "" : '<th><span class="sr-only">Bar</span></th>') + '<th class="num">' + esc(bal ? "Balanced" : col[1]) +
+      (bal ? "" : hi ? " (higher is better)" : " (lower is better)") + '</th>' + (bal ? '<th class="num">Efficiency</th><th class="num">Correctness</th><th class="num">Accuracy</th>' : '<th>' + (showOwners() ? "Run by" : "Runs") + '</th>') + '<th><span class="sr-only">Sessions</span></th></tr></thead><tbody>' + rows + '</tbody></table></div>' + gap +
+    (bal ? BAL_HOW : "") + whyOrder(g) + '<div class="actions" style="margin-top:16px"><a class="btn" href="#/trends">Consistency</a></div>';
 }
+// the parts of the Balanced score beside it
+function balCells(r) {
+  var n = function (v) { return '<td class="num">' + (v == null ? "—" : esc(fmtNum(v, 1))) + '</td>'; };
+  return n(r.saw_eff_composite_100) + n(r.macro_f1 == null ? null : 100 * r.macro_f1) + '<td class="num muted">' + (r.accuracy == null ? "—" : fmtPct(r.accuracy)) + '</td>';
+}
+// the safety check under a model's name: passes, or what it fails on
+function balSafe(r) {
+  var s = r.safety, bad = [];
+  if (s && !s.pass) {
+    var L = s.limits, p = function (v) { return fmtNum(100 * v, 0) + "%"; };
+    if (s.missed != null && s.missed > L.max_missed_attack_rate) bad.push("misses " + p(s.missed) + " of attacks");
+    if (s.false_alarms != null && s.false_alarms > L.max_false_escalation_rate) bad.push(p(s.false_alarms) + " false alarms");
+    if (s.valid_rate != null && s.valid_rate < L.min_valid_rate) bad.push(p(s.valid_rate) + " usable answers");
+  }
+  return !s ? '<span class="lb-safe">Safety check: not checked</span>' : s.pass ? '<span class="lb-safe"><span class="chip ok">Passes the safety check</span></span>'
+    : '<span class="lb-safe"><span class="chip bad">Fails the safety check</span><br>' + esc(bad.join(", ").replace(/^./, function (c) { return c.toUpperCase(); })) + '</span>';
+}
+var BAL_HOW = '<div class="why-card card" id="lb-balance-how"><h3 style="margin-top:0">How the Balanced score works</h3><p style="margin:0">It combines efficiency and correctness (macro-F1), both out of 100. A model must do well on both, because a low value on either side pulls the score down. Accuracy is shown beside it and is not in the score.</p>' +
+  '<p class="small muted" style="margin:8px 0 0">Balanced = 2 × efficiency × correctness ÷ (efficiency + correctness). This formula was chosen after seeing the first lab benchmarks and stays fixed for the next ones. An attack type with only a few alerts makes the score less certain.</p></div>';
 // ---- Why this order: where each model's SAW score points come from (speed, GPU memory, tokens) ----
 // Points are stored with each session (weight x normalised value x 100, adding up to its score); a
 // setup's points are the flow-weighted mean over its sessions, like its score. The sentence is worked
@@ -504,7 +539,7 @@ function whySentence(a, b, pa, pb) {
 }
 function whyOrder(g) {
   var rk = ranked(g);
-  if (LBF.sort !== "efficiency" || rk.length < 2) return "";
+  if (gBy(g) !== "saw_eff_composite_100" || rk.length < 2) return "";
   var pts = {}; rk.forEach(function (r) { pts[r.model] = whyPoints(r); });
   var any = rk.filter(function (r) { return pts[r.model]; }), weights = any.length ? pts[any[0].model].weights : null;
   var best = {};
@@ -559,13 +594,13 @@ function wirePanel(g) {
       if (open) return;
       tr.classList.add("open"); b.setAttribute("aria-expanded", "true"); b.textContent = "▴";
       var row = document.createElement("tr"); row.className = "exp";
-      row.innerHTML = '<td colspan="6">' + sessionsBehind(r.sessions || [], r.model, LB.data.sort_metric, colOf(LB.data.sort_metric)) + '</td>';
+      row.innerHTML = '<td colspan="' + tr.children.length + '">' + sessionsBehind(r.sessions || [], r.model, gBy(g), colOf(gBy(g))) + '</td>';
       tr.after(row);
     });
   });
   addExports($("lb-groups"));
 }
-// ---- Overall: places counted from the same per-setup ranking (by SAW score) ----
+// ---- Overall: places counted from the same per-setup ranking (by Balanced score) ----
 function overallStats(gs) {
   var st = {}, setups = gs.filter(function (g) { return ranked(g).length >= 2; });
   gs.forEach(function (g, gi) {
@@ -573,11 +608,11 @@ function overallStats(gs) {
     (g.rows || []).forEach(function (r) {
       var s = st[r.model] = st[r.model] || { model: r.model, wins: 0, setups: 0, beaten: [], sessions: [], places: {} };
       r.sessions.forEach(function (x) { if (s.sessions.indexOf(x) < 0) s.sessions.push(x); });
-      if (rk.length < 2) { s.places[gi] = { ne: true, v: r[LB.data.sort_metric], sessions: r.sessions }; return; }
+      if (rk.length < 2) { s.places[gi] = { ne: true, v: r[gBy(g)], sessions: r.sessions }; return; }
       if (r.rank == null) return;
       s.setups++; if (r.rank === 1) s.wins++;
       s.beaten.push((rk.length - r.rank) / (rk.length - 1));
-      s.places[gi] = { place: r.rank, of: rk.length, v: r[LB.data.sort_metric], sessions: r.sessions };
+      s.places[gi] = { place: r.rank, of: rk.length, v: r[gBy(g)], sessions: r.sessions };
     });
   });
   var rows = Object.keys(st).map(function (m) { var s = st[m]; s.rate = s.setups ? s.wins / s.setups : 0; s.rb = s.beaten.length ? s.beaten.reduce(function (a, b) { return a + b; }, 0) / s.beaten.length : 0; return s; })
@@ -599,7 +634,7 @@ function renderOverall() {
   // places are counted on standard setups only (4-bit, 4 agents), so runs of one upload at other
   // sizes or numbers of agents never count as extra wins
   var size = LBF.size, agents = LBF.agents; LBF.size = "4bit"; LBF.agents = "4";
-  var host = $("lb-overall"), gs = lbGroups(); LBF.size = size; LBF.agents = agents;
+  var host = $("lb-overall"), gs = lbGroups().filter(function (g) { return !g.pooled; }); LBF.size = size; LBF.agents = agents;
   if (!gs.length) { lbEmpty(host); return; }
   var o = overallStats(gs), rows = o.rows;
   if (!rows.length) {
@@ -613,7 +648,7 @@ function renderOverall() {
   LBF.model = sel.model;
   var top = rows.slice(0, 3), order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : [top[0]];
   var pct = function (x) { return Math.round(x * 100) + "%"; };
-  host.innerHTML = '<div class="ov-band" id="lb-podium"><div class="ov-band-h"><h2>Who wins most often</h2><p>A win is 1st place on a setup with 2 or more models. Ranked by SAW score (efficiency).' + infoI("Counted over " + o.n_setups + " setup" + (o.n_setups === 1 ? "" : "s") + " with 2 or more models" + (o.single ? ", " + o.single + " with one model left out" : "") + ". Rivals beaten is the share of the other models it placed above, averaged over its setups.") + '</p></div>' +
+  host.innerHTML = '<div class="ov-band" id="lb-podium"><div class="ov-band-h"><h2>Who wins most often</h2><p>A win is 1st place on a setup with 2 or more models. Ranked by Balanced score, or by efficiency where there are no labels.' + infoI("Counted over " + o.n_setups + " setup" + (o.n_setups === 1 ? "" : "s") + " with 2 or more models" + (o.single ? ", " + o.single + " with one model left out" : "") + ". Rivals beaten is the share of the other models it placed above, averaged over its setups.") + '</p></div>' +
     '<div class="pod3 n' + order.length + '">' + order.map(function (s) {
       var w = s === top[0];
       return '<div class="pcol' + (w ? " w" : "") + (s.rank === 3 ? " p3" : "") + '"><button type="button" class="pcard" data-model="' + esc(s.model) + '" aria-label="' + esc(nick(s.model) + ", " + ordinal(s.rank) + ", " + s.wins + " wins of " + s.setups + " setups") + '">' +
@@ -630,7 +665,7 @@ function renderOverall() {
         '<span class="w">' + s.wins + '/' + s.setups + '<small>beat ' + pct(s.rb) + '</small></span></button>';
     }).join("") +
     '<div class="legend2" aria-hidden="true"><span><span class="strip"><i class="p1">1</i></span> won</span><span><span class="strip"><i>2</i></span> place</span><span><span class="strip"><i class="nr"></i></span> not run</span><span><span class="strip"><i class="ne">n</i></span> not enough</span></div>' +
-    '<p class="small muted lb-hidden" id="lb-overall-std">Places are counted on standard setups only (4-bit, 4 agents), so one upload never counts more than once.</p>' +
+    '<p class="small muted lb-hidden" id="lb-overall-std">Places are counted on standard setups only (4-bit, 4 agents), so one upload never counts more than once.</p>' + lbNotRanked() +
     '</div><div class="lpanel card" id="lb-mpanel">' + modelPanel(sel, gs) + '</div></div>';
   host.querySelectorAll("[data-model]").forEach(function (b) {
     if (b.tagName !== "BUTTON") return;
@@ -652,19 +687,19 @@ function modelPanel(s, gs) {
     '<div class="table-wrap"><table class="lb-table rk" id="lb-overall-table"><thead><tr><th>Setup</th><th>Place</th><th><span class="sr-only">Bar</span></th><th class="num">' + esc(col[1]) + '</th><th>' + (showOwners() ? "Run by" : "Runs") + '</th><th><span class="sr-only">Sessions</span></th></tr></thead><tbody>' +
     gs.map(function (g, gi) {
       var p = s.places[gi]; if (!p) return "";
-      var best = ranked(g)[0], w = p.v == null || !best || !best[LB.data.sort_metric] ? 0 : Math.max(3, Math.min(100, 100 * p.v / best[LB.data.sort_metric]));
+      var best = ranked(g)[0], w = p.v == null || !best || !best[gBy(g)] ? 0 : Math.max(3, Math.min(100, 100 * p.v / best[gBy(g)]));
       return '<tr data-gi="' + gi + '"' + (!p.ne && p.place === 1 ? ' class="first"' : "") + '><td><b>' + esc(gName(g)) + '</b><br><span class="small muted">' + esc((g.gpu || "") + ", " + (g.input_type || "") + ", " + fmtNum(g.n_flows_per_session) + " flows") + '</span></td>' +
         '<td><span class="place' + (p.ne ? " ne" : p.place === 1 ? " p1" : "") + '">' + (p.ne ? "not enough" : ordinal(p.place) + " of " + p.of) + '</span></td>' +
-        '<td class="bar-c" aria-hidden="true"><div class="rbar"><b style="width:' + (p.ne ? 60 : w) + '%;--mc:' + modelVar(s.model) + '"></b></div></td><td class="v">' + (p.v == null ? "" : esc(col[2](p.v))) + '</td>' +
+        '<td class="bar-c" aria-hidden="true"><div class="rbar"><b style="width:' + (p.ne ? 60 : w) + '%;--mc:' + modelVar(s.model) + '"></b></div></td><td class="v">' + (p.v == null ? "" : esc(col[2](p.v)) + (gBy(g) !== LB.data.sort_metric ? '<br><span class="small muted">efficiency</span>' : "")) + '</td>' +
         '<td>' + (showOwners() ? avatars(gPeople(p.sessions)) + " " : "") + '<span class="small muted">' + p.sessions.length + ' run' + (p.sessions.length === 1 ? "" : "s") + '</span></td>' +
         '<td style="width:36px"><button type="button" class="xbtn" data-open="' + gi + '" aria-expanded="false" aria-label="Sessions behind this place">▾</button></td></tr>';
     }).join("") + '</tbody></table></div>';
 }
 function wireModelPanel(s, gs) {
-  var p = $("lb-mpanel"), key = LB.data.sort_metric, col = colOf(key);
+  var p = $("lb-mpanel");
   p.querySelectorAll("[data-open]").forEach(function (b) {
     b.addEventListener("click", function () {
-      var tr = b.closest("tr"), gi = +b.getAttribute("data-open"), pl = s.places[gi], g = gs[gi], open = tr.classList.contains("open");
+      var tr = b.closest("tr"), gi = +b.getAttribute("data-open"), pl = s.places[gi], g = gs[gi], key = gBy(g), col = colOf(key), open = tr.classList.contains("open");
       p.querySelectorAll("tr.exp").forEach(function (x) { x.remove(); });
       p.querySelectorAll("tr.open").forEach(function (x) { x.classList.remove("open"); x.querySelector("[data-open]").textContent = "▾"; x.querySelector("[data-open]").setAttribute("aria-expanded", "false"); });
       if (open) return;

@@ -45,7 +45,7 @@ _DIR = Path(__file__).resolve().parent / "report_templates"
 # Written into every PDF's metadata (Keywords). scripts/rebuild_pdfs.py --stale-only rebuilds a stored
 # PDF only when it lacks the current marker, so each rental redoes nothing that is already current.
 # Raise the number whenever the report's layout or content rules change.
-LAYOUT = "agentmeter-report-layout-6"   # 6: enterprise redesign, cover and contents, scope before evidence, findings and remediation
+LAYOUT = "agentmeter-report-layout-7"   # 7: page 1 leads with the Balanced score, the safety check beside it
 
 
 # ---------------------------------------------------------------- number formats (as the web shows them)

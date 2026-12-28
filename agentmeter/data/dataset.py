@@ -12,6 +12,7 @@ id / drop columns) must never appear in feature_prompt.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -95,6 +96,58 @@ def build_feature_prompt(features: dict[str, Any], max_chars: int | None = None,
     return prompt
 
 
+_SERVICES = {21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 443: "HTTPS", 445: "SMB",
+             3306: "MySQL", 3389: "RDP", 8080: "HTTP"}
+
+
+def build_alert_prompt(features: dict[str, Any], context: dict[str, Any], max_chars: int | None = None, *,
+                       request: dict[str, Any] | None = None, suricata: dict[str, Any] | None = None) -> str:
+    """The alert summary of prompt version triage-4 (lab sessions): the flow features that describe a
+    connection, in plain names and units, then the related alerts (data/context.py). The features'
+    times are microseconds. No address, client port, label, tool or signature text is shown."""
+    def num(name: str) -> float | None:
+        try:
+            v = float(features[name])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return v if math.isfinite(v) else None
+
+    def show(v: float) -> str:
+        return f"{v:,.0f}" if abs(v) >= 100 or v == int(v) else f"{v:.3g}"
+
+    client, server = ("Bwd", "Fwd") if int(context.get("server_first") or 0) else ("Fwd", "Bwd")
+    total = {"Fwd": "Total Fwd Packets", "Bwd": "Total Backward Packets"}
+    port = int(context["server_port"])
+    lines = ["Alert: one network connection flagged by an IDS.",
+             f"- Server port: {port}" + (f" ({_SERVICES[port]})" if port in _SERVICES else "")]
+    if context.get("protocol"):
+        lines.append(f"- Protocol: {context['protocol']}")
+
+    def pair(title: str, a: str, b: str, unit: str = "") -> None:
+        x, y = num(a), num(b)
+        if x is not None and y is not None:
+            lines.append(f"- {title}: {show(x)}{unit} from the client, {show(y)}{unit} from the server")
+
+    if (d := num("Flow Duration")) is not None:
+        lines.append(f"- Duration: {show(d / 1e6)} seconds")
+    pair("Packets", total[client], total[server])
+    pair("Data", f"Total Length of {client} Packets", f"Total Length of {server} Packets", " bytes")
+    pair("Average packet size", f"{client} Packet Length Mean", f"{server} Packet Length Mean", " bytes")
+    if (g := num("Flow IAT Max")) is not None:
+        lines.append(f"- Longest pause between packets: {show(g / 1e6)} seconds")
+    flags = [f"{int(v)} {n}" for n in ("SYN", "FIN", "RST", "PSH") if (v := num(f"{n} Flag Count")) is not None]
+    if flags:
+        lines.append(f"- TCP flags: {', '.join(flags)}")
+    lines += [f"Related alerts between the same two machines, within {int(context['window_s'])} seconds (this alert included):",
+              f"- All alerts: {int(context['alerts'])}",
+              f"- Alerts to the same server port: {int(context['alerts_same_port'])}",
+              f"- Different server ports: {int(context['server_ports'])}"]
+    lines += _detail_block("Request details (web flow):", request, _REQUEST_FIELDS)
+    lines += _detail_block("Network sensor context:", suricata, _SURICATA_FIELDS)
+    prompt = "\n".join(lines)
+    return prompt if max_chars is None or len(prompt) <= max_chars else prompt[:max_chars].rstrip() + "\n- [truncated]"
+
+
 class DatasetLoader:
     """Loads a network-flow CSV and produces isolated, blind test scenarios."""
 
@@ -114,6 +167,8 @@ class DatasetLoader:
         # lab-v1: a lab prepared set carries per-flow Nginx and Suricata joins beside
         # the flows CSV. When present they add the Request details / sensor blocks.
         self.lab_details: bool = bool(config.get("dataset.lab_details", False))
+        # triage-4: the short alert summary (build_alert_prompt) instead of every raw feature
+        self.alert_summary: bool = bool(config.get("dataset.alert_summary", False))
 
     def load(self) -> list[Scenario]:
         if not self.path.exists():
@@ -160,14 +215,20 @@ class DatasetLoader:
         # lab-v1: per-flow Nginx and Suricata joins, keyed by flow_id (the id column).
         http_by_flow, suri_by_flow = self._load_lab_details()
 
+        context_by_flow = self._load_context()
+
         scenarios: list[Scenario] = []
         for i, (_, row) in enumerate(feature_df.iterrows()):
             features = row.to_dict()
             scenario_id = id_values[i] if id_values is not None else f"row_{i:04d}"
             request = http_by_flow.get(scenario_id)
             suricata = suri_by_flow.get(scenario_id)
-            prompt = build_feature_prompt(features, self.max_feature_chars,
-                                          request=request, suricata=suricata)
+            if self.alert_summary:
+                prompt = build_alert_prompt(features, context_by_flow[scenario_id], self.max_feature_chars,
+                                            request=request, suricata=suricata)
+            else:
+                prompt = build_feature_prompt(features, self.max_feature_chars,
+                                              request=request, suricata=suricata)
             scenarios.append(
                 Scenario(
                     scenario_id=scenario_id,
@@ -178,6 +239,15 @@ class DatasetLoader:
                 )
             )
         return scenarios
+
+    def _load_context(self) -> dict[str, dict]:
+        """{flow_id: row} of the session's alert_context.csv. A missing file is an error: the run would
+        silently measure another prompt."""
+        if not self.alert_summary:
+            return {}
+        from .context import ALERT_CONTEXT_CSV
+        df = pd.read_csv(self.path.parent / ALERT_CONTEXT_CSV, dtype={"flow_id": str})
+        return {r["flow_id"]: r for r in df.to_dict("records")}
 
     def _load_lab_details(self) -> tuple[dict[str, dict], dict[str, dict]]:
         """Read the lab prepared set's http_details.csv and suricata_alerts.csv (they

@@ -38,7 +38,8 @@ import yaml
 
 from ..config import PROJECT_ROOT, load_config
 from ..ingest.csv_input import OTHER_ATTACK
-from ..pipeline.agents import PROMPT_VERSION
+from ..data.context import ALERT_CONTEXT_CSV, alert_context
+from ..pipeline.agents import prompt_version
 from ..pipeline.triage import (OTHER_ATTACK_CLASSTYPE, OTHER_ATTACK_PRIORITY, gate_config, severity_table,
                                triage_table)
 from ..ingest.unified import load_input_run
@@ -123,7 +124,7 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
     data["triage"] = triage_table(data)            # the policy this session is triaged under
     data["severity"] = severity_table(data)
     data["triage_gate"] = gate_config(data)
-    data.setdefault("pipeline", {})["prompt_version"] = PROMPT_VERSION
+    data.setdefault("pipeline", {})["prompt_version"] = prompt_version(data)
     # the cell of an experiment: model size (quantization) and pipeline size; 4-bit, 4 agents by default
     from .experiment import ExperimentError, apply_variant
     try:
@@ -164,6 +165,10 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
         if not len(scen):
             raise SessionError("no alert of the chosen attack classes in this data")
     scen.to_csv(run_dir / SCENARIOS_CSV, index=False)
+    summary = is_lab and bool(data.get("alert_summary"))
+    (run_dir / ALERT_CONTEXT_CSV).unlink(missing_ok=True)
+    if summary:           # counted over every alert of the prepared set, before the user's sample
+        alert_context(run.selected).to_csv(run_dir / ALERT_CONTEXT_CSV, index=False)
     if ids_info is not None:                       # the IDS that decided which flows were triaged
         data["ids"] = {**ids_info["model"], "threshold": ids_info["threshold"]}
     else:
@@ -201,6 +206,8 @@ def prepare_session(run_dir: str | Path, models: list[str], *,
         # suricata_alerts.csv) beside the flows CSV; the loader adds the Request details
         # and sensor blocks to the prompt. The model-visible fields are whitelisted.
         "lab_details": is_lab,
+        # prompt version triage-4: the short alert summary and its related alerts
+        **({"alert_summary": True} if summary else {}),
     }
     if is_lab:
         # the agents' input contract for lab data; part of the settings fingerprint so a

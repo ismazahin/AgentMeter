@@ -74,6 +74,11 @@ classes:
   - Slow DoS
   - Web Attack
 
+# The agents read a short alert summary with units and the number of related alerts instead of the
+# 78 raw features (prompt version triage-4). It never says what an attack looks like or which label
+# to choose: no detection help of any kind may be added to the prompts (the owner's rule).
+alert_summary: true
+
 mitre:
   Benign: "N/A - No adversary technique"
   Port Scan: "T1046 - Network Service Discovery"

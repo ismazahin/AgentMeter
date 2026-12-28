@@ -9,8 +9,9 @@ Each agent function has the signature:
     agent(state, provider, config) -> dict   # partial state update
 
 Prompts here enforce OUTPUT FORMAT only (so the harness can parse verdicts
-reliably) — they deliberately do NOT add detection intelligence. Making the
-pipeline "smarter" at detection is out of scope (Tahap 1 guardrail).
+reliably) — they deliberately do NOT add detection intelligence, in any version: no label
+descriptions, no examples, no hints about which label to choose (Tahap 1 guardrail, and the
+owner's standing rule since 2026-12-29). What may change is how the alert's own data is shown.
 """
 from __future__ import annotations
 
@@ -29,6 +30,15 @@ from .triage import priority_of, severity_of, severity_table, triage_table
 # "triage-3": every agent reads the outputs of all earlier agents; only the first agent and the
 #             one that gives the label also read the flow's features.
 PROMPT_VERSION = "triage-3"
+# "triage-4": a config with `alert_summary` (lab sessions). The first and the label agent read a short
+#             alert summary with units and the number of related alerts instead of the 78 raw features
+#             (data/dataset.py build_alert_prompt). No detection help: see the module's rule above.
+SUMMARY_PROMPT_VERSION = "triage-4"
+
+
+def prompt_version(config_data: dict) -> str:
+    """The prompt version a config runs with."""
+    return SUMMARY_PROMPT_VERSION if config_data.get("alert_summary") else PROMPT_VERSION
 
 # System prompts define each agent's role. The mock keys off the role word;
 # the real HF model is steered by them too. "Be concise" bounds the free-text
@@ -218,6 +228,8 @@ def _user_prompt(name: str, state: dict, order: list[str], config: Config) -> st
         parts.append(f"Earlier agents:\n{hist}")
     if gets_features(name, order):
         parts.append(f"Raw features:\n{state['feature_prompt']}" if hist or kind != "text" else state["feature_prompt"])
+    if kind == "text" and config.get("alert_summary"):      # length only: long answers were cut off at the token cap
+        parts.append("Use at most 60 words.")
     if kind == "label":
         parts.append("Your entire answer must be exactly one label from the list above.")
     elif kind == "verdict":

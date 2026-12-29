@@ -44,6 +44,7 @@ dataset:
   max_feature_chars: 4000
   label_map: {}         # no remapping — DoS Hulk is a first-class label
   drop_labels: []       # no dropping — all rows kept
+  clear_features: true  # triage-5: show the flow with units + a plain connection summary (no raw unitless dump)
 
 pipeline:
   agents:

@@ -34,11 +34,20 @@ PROMPT_VERSION = "triage-3"
 #             alert summary with units and the number of related alerts instead of the 78 raw features
 #             (data/dataset.py build_alert_prompt). No detection help: see the module's rule above.
 SUMMARY_PROMPT_VERSION = "triage-4"
+# "triage-5": a config with `clear_features` (public CSV sessions). The raw CSV flow is shown with
+#             units and a plain-language connection summary first (data/dataset.py
+#             build_clear_feature_prompt). Same no-detection-help rule: units and structure only.
+CLEAR_PROMPT_VERSION = "triage-5"
 
 
 def prompt_version(config_data: dict) -> str:
     """The prompt version a config runs with."""
-    return SUMMARY_PROMPT_VERSION if config_data.get("alert_summary") else PROMPT_VERSION
+    if config_data.get("alert_summary"):
+        return SUMMARY_PROMPT_VERSION
+    ds = config_data.get("dataset")
+    if config_data.get("clear_features") or (isinstance(ds, dict) and ds.get("clear_features")):
+        return CLEAR_PROMPT_VERSION
+    return PROMPT_VERSION
 
 # System prompts define each agent's role. The mock keys off the role word;
 # the real HF model is steered by them too. "Be concise" bounds the free-text

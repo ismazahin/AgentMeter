@@ -148,6 +148,91 @@ def build_alert_prompt(features: dict[str, Any], context: dict[str, Any], max_ch
     return prompt if max_chars is None or len(prompt) <= max_chars else prompt[:max_chars].rstrip() + "\n- [truncated]"
 
 
+# Units for the clear CSV prompt (triage-5). CICIDS2017 raw columns carry NO units in
+# their names, so the default prompt shows bare numbers (e.g. "Flow Duration: 119000000").
+# These maps attach the real unit to the load-bearing columns: the time columns are in
+# microseconds, the length/size columns are in bytes. The rate columns ("Flow Bytes/s",
+# "Flow Packets/s", ...) already name their unit, so they are left alone. This is data
+# clarity only: no column is interpreted and no class is hinted.
+_MICRO_COLS = frozenset({
+    "Flow Duration", "Flow IAT Mean", "Flow IAT Std", "Flow IAT Max", "Flow IAT Min",
+    "Fwd IAT Total", "Fwd IAT Mean", "Fwd IAT Std", "Fwd IAT Max", "Fwd IAT Min",
+    "Bwd IAT Total", "Bwd IAT Mean", "Bwd IAT Std", "Bwd IAT Max", "Bwd IAT Min",
+    "Active Mean", "Active Std", "Active Max", "Active Min",
+    "Idle Mean", "Idle Std", "Idle Max", "Idle Min",
+})
+_BYTE_COLS = frozenset({
+    "Total Length of Fwd Packets", "Total Length of Bwd Packets",
+    "Fwd Packet Length Max", "Fwd Packet Length Min", "Fwd Packet Length Mean", "Fwd Packet Length Std",
+    "Bwd Packet Length Max", "Bwd Packet Length Min", "Bwd Packet Length Mean", "Bwd Packet Length Std",
+    "Min Packet Length", "Max Packet Length", "Packet Length Mean", "Packet Length Std",
+    "Fwd Header Length", "Bwd Header Length", "Fwd Header Length.1",
+    "Average Packet Size", "Avg Fwd Segment Size", "Avg Bwd Segment Size",
+    "Subflow Fwd Bytes", "Subflow Bwd Bytes", "Init_Win_bytes_forward", "Init_Win_bytes_backward",
+    "Fwd Avg Bytes/Bulk", "Bwd Avg Bytes/Bulk", "min_seg_size_forward",
+})
+
+
+def _unit_suffix(name: str) -> str:
+    if name in _MICRO_COLS:
+        return " \u00b5s"
+    if name in _BYTE_COLS:
+        return " bytes"
+    return ""
+
+
+def build_clear_feature_prompt(features: dict[str, Any], max_chars: int | None = None) -> str:
+    """Prompt version triage-5: the same raw flow, presented clearly for a public CSV.
+
+    CICIDS2017 columns are bare, unitless numbers. This builds a short "Connection summary"
+    of the load-bearing fields with real units (seconds, bytes, named port, TCP flags), then
+    lists every raw feature with a unit suffix where one is known. Nothing is hidden and no
+    column is reordered away; the summary is a readable restatement, not a classification.
+    No detection help: the summary states neutral facts only and never names or hints a class.
+    """
+    def num(name: str) -> float | None:
+        try:
+            v = float(features[name])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return v if math.isfinite(v) else None
+
+    def show(v: float) -> str:
+        return f"{v:,.0f}" if abs(v) >= 100 or v == int(v) else f"{v:.3g}"
+
+    lines = ["Connection summary (the same flow, in plain units):"]
+    if (p := num("Destination Port")) is not None:
+        port = int(p)
+        lines.append(f"- Destination port: {port}" + (f" ({_SERVICES[port]})" if port in _SERVICES else ""))
+    if (d := num("Flow Duration")) is not None:
+        lines.append(f"- Duration: {show(d / 1e6)} seconds")
+    fp, bp = num("Total Fwd Packets"), num("Total Backward Packets")
+    if fp is not None and bp is not None:
+        lines.append(f"- Packets: {show(fp)} from the client, {show(bp)} from the server")
+    fb, bb = num("Total Length of Fwd Packets"), num("Total Length of Bwd Packets")
+    if fb is not None and bb is not None:
+        lines.append(f"- Data: {show(fb)} bytes from the client, {show(bb)} bytes from the server")
+    if (aps := num("Average Packet Size")) is not None:
+        lines.append(f"- Average packet size: {show(aps)} bytes")
+    byps, pps = num("Flow Bytes/s"), num("Flow Packets/s")
+    if byps is not None and pps is not None:
+        lines.append(f"- Flow rate: {show(byps)} bytes/s, {show(pps)} packets/s")
+    if (g := num("Flow IAT Max")) is not None:
+        lines.append(f"- Longest gap between packets: {show(g / 1e6)} seconds")
+    flags = [f"{int(v)} {n}" for n in ("SYN", "FIN", "RST", "PSH", "ACK", "URG")
+             if (v := num(f"{n} Flag Count")) not in (None, 0)]
+    if flags:
+        lines.append(f"- TCP flags set: {', '.join(flags)}")
+
+    lines += ["", "All flow features:"]
+    for name, value in features.items():
+        lines.append(f"- {name}: {_format_value(value)}{_unit_suffix(name)}")
+    prompt = "\n".join(lines)
+    if max_chars is not None and len(prompt) > max_chars:
+        prompt = prompt[:max_chars].rstrip() + "\n- [truncated]"
+    return prompt
+
+
 class DatasetLoader:
     """Loads a network-flow CSV and produces isolated, blind test scenarios."""
 
@@ -169,6 +254,9 @@ class DatasetLoader:
         self.lab_details: bool = bool(config.get("dataset.lab_details", False))
         # triage-4: the short alert summary (build_alert_prompt) instead of every raw feature
         self.alert_summary: bool = bool(config.get("dataset.alert_summary", False))
+        # triage-5: a clearer presentation of a public CSV flow (units + a plain-language
+        # connection summary, then the full feature list). CSV path only; no lab context needed.
+        self.clear_features: bool = bool(config.get("dataset.clear_features", False))
 
     def load(self) -> list[Scenario]:
         if not self.path.exists():
@@ -226,6 +314,8 @@ class DatasetLoader:
             if self.alert_summary:
                 prompt = build_alert_prompt(features, context_by_flow[scenario_id], self.max_feature_chars,
                                             request=request, suricata=suricata)
+            elif self.clear_features:
+                prompt = build_clear_feature_prompt(features, self.max_feature_chars)
             else:
                 prompt = build_feature_prompt(features, self.max_feature_chars,
                                               request=request, suricata=suricata)

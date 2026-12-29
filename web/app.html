@@ -917,6 +917,12 @@
   .help-dl dd { margin: 0; color: var(--muted-2); }
   @media (max-width: 640px) { .help-dl { grid-template-columns: 1fr; } .help-dl dd { margin-bottom: 6px; } }
   #view-help .card { scroll-margin-top: 80px; }
+  #help-tabs-bar { margin-bottom: 18px; }
+  .help-code { margin: 14px 0 0; padding: 14px 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: pre; color: var(--text); tab-size: 2; }
+  .help-single { display: block; }
+  .help-single .help-txt > p:first-of-type { margin-top: 8px; }
+  .help-lab-table th, .help-lab-table td { vertical-align: top; }
+  .help-lab-table td:first-child { font-weight: 600; white-space: nowrap; }
   svg.frontier { width: 100%; height: auto; max-width: 720px; display: block; }
   svg.frontier .grid { stroke: var(--border); stroke-width: 1; }
   svg.frontier .ax { fill: var(--muted-2); font-size: 11px; }
@@ -1853,6 +1859,121 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
     <div class="page-head"><div>
       <h1 id="h-help">How to use AgentMeter</h1>
     </div></div>
+    <div class="tabs" role="tablist" aria-label="Help sections" id="help-tabs-bar">
+      <button type="button" role="tab" id="helptab-make" data-helptab="make" aria-controls="help-panel-make" aria-selected="true">Make the capture files</button>
+      <button type="button" role="tab" id="helptab-use" data-helptab="use" aria-controls="help-panel-use" aria-selected="false" tabindex="-1">Use AgentMeter</button>
+    </div>
+
+    <div id="help-panel-make" role="tabpanel" aria-labelledby="helptab-make" tabindex="-1">
+      <div class="card" id="make-intro">
+        <h2>What you are building</h2>
+        <p>The traffic AgentMeter benchmarks on is yours. You run staged attacks by hand in a small isolated lab, record the traffic, and keep a log of what you ran. AgentMeter labels every flow from that log — the ground truth — <b>never from a detector</b>, so each model earns both an accuracy and an efficiency score. You end up with three files to upload on New benchmark:</p>
+        <div class="table-wrap"><table class="help-lab-table"><thead><tr><th>File</th><th>Made by</th><th>What it is</th><th>Required</th></tr></thead><tbody>
+          <tr><td>capture.pcap</td><td><span class="mono">tcpdump</span> on the victim</td><td>Every packet of the session. The flows are extracted from it.</td><td>Yes</td></tr>
+          <tr><td>manifest.json</td><td><span class="mono">make_manifest.py</span>, from your attack log</td><td>What ran, from where, against what, and when. This is where the labels come from.</td><td>Yes</td></tr>
+          <tr><td>eve.json</td><td>Suricata on the victim</td><td>The IDS's alerts: picks candidate flows and gives a baseline to score against. Never a label.</td><td>Recommended</td></tr>
+        </tbody></table></div>
+        <p class="help-tip"><b>Safety.</b> Only attack machines you own, on an isolated network with no route to anything else. The commands below are real attack tools.</p>
+        <p class="small muted">This is the short version. The full walkthrough, with every command, is in the <a href="https://github.com/ismazahin/AgentMeter/blob/claude/cool-ride-mitmzl/docs/LAB_MANUAL.md" target="_blank" rel="noopener">Lab manual</a>.</p>
+      </div>
+
+      <div class="card help-single">
+        <div class="help-txt"><span class="help-k">Step 1</span><h2>Set up the lab (once)</h2>
+          <p>Two or three VMs on one <b>host-only</b> network in VMware or VirtualBox (no internet route), for example <span class="mono">192.168.56.0/24</span>.</p>
+        </div>
+        <div class="table-wrap"><table class="help-lab-table"><thead><tr><th>VM</th><th>Role</th><th>Example address</th></tr></thead><tbody>
+          <tr><td>Kali Linux</td><td>attacker</td><td><span class="mono">192.168.56.10</span></td></tr>
+          <tr><td>Ubuntu Server</td><td>victim: the services you attack, plus <span class="mono">tcpdump</span> and Suricata</td><td><span class="mono">192.168.56.20</span></td></tr>
+          <tr><td>any small Linux (optional)</td><td>benign traffic</td><td><span class="mono">192.168.56.30</span></td></tr>
+        </tbody></table></div>
+        <p class="small" style="margin-top:12px">On the victim, install the services and a couple of deliberately weak targets:</p>
+        <pre class="help-code">sudo apt update
+sudo apt install -y openssh-server nginx tcpdump suricata docker.io
+# a deliberately vulnerable web app for the Web Attack class (DVWA), on port 8080
+sudo docker run -d --name dvwa -p 8080:80 vulnerables/web-dvwa
+# a weak test account for the Brute Force class (only in this lab)
+sudo useradd -m labuser &amp;&amp; echo 'labuser:&lt;a weak password that is in your wordlist&gt;' | sudo chpasswd</pre>
+        <ol class="help-keys" style="margin-top:14px">
+          <li><span class="hpin" aria-hidden="true">1</span><span><b>Suricata:</b> set <span class="mono">HOME_NET</span> to your lab range in <span class="mono">suricata.yaml</span>, set the capture interface, load the ET Open rules with <span class="mono">sudo suricata-update</span>, then restart. It writes <span class="mono">/var/log/suricata/eve.json</span>.</span></li>
+          <li><span class="hpin" aria-hidden="true">2</span><span><b>Clocks must agree.</b> A host-only network has no internet for NTP, so turn on the hypervisor's guest time sync, then check <span class="mono">date</span> matches on every VM. Labels are matched by time.</span></li>
+          <li><span class="hpin" aria-hidden="true">3</span><span>Find the victim's interface name with <span class="mono">ip -br addr</span> (for example <span class="mono">ens33</span>).</span></li>
+        </ol>
+      </div>
+
+      <div class="card help-single">
+        <div class="help-txt"><span class="help-k">Step 2</span><h2>Record a session</h2>
+          <p>Keep a session short — <b>10 to 20 minutes</b>, each attack <b>1 to 5 minutes</b>. Uploads are capped at 90 MB per file, and a very large capture is time-sampled during preparation, which can cut an attack short. HTTP Flood makes the most packets, so keep it to about a minute.</p>
+        </div>
+        <p class="small" style="margin-top:12px"><b>2.1</b> &mdash; Start fresh on the victim, then leave <span class="mono">tcpdump</span> running:</p>
+        <pre class="help-code">sudo systemctl stop suricata &amp;&amp; sudo truncate -s 0 /var/log/suricata/eve.json &amp;&amp; sudo systemctl start suricata
+sudo tcpdump -i ens33 -s 0 -w capture.pcap</pre>
+        <p class="small" style="margin-top:12px"><b>2.2</b> &mdash; On Kali, paste this helper. It runs a command and appends one line to <span class="mono">attack_log.txt</span> with the start and end time, so you never type a time by hand:</p>
+        <pre class="help-code">ATTACKER=192.168.56.10
+run_attack() {        # run_attack "&lt;class&gt;" &lt;victim&gt; &lt;command...&gt;
+  local cls="$1" dst="$2"; shift 2
+  local s; s=$(date '+%F %T')
+  "$@"
+  echo "$cls, $ATTACKER, $dst, $s, $(date '+%F %T')" &gt;&gt; attack_log.txt
+}
+echo "# class, from, to, start, end   (Kali local time, zone $(date +%:z))" &gt; attack_log.txt</pre>
+        <p class="small" style="margin-top:12px"><b>2.3</b> &mdash; Start benign traffic on the benign VM and note its start time. Benign is a label like any other, so the capture needs it:</p>
+        <pre class="help-code">date '+%F %T'                         # write this down: the Benign start
+while true; do
+  curl -s http://192.168.56.20/ &gt;/dev/null
+  curl -s http://192.168.56.20:8080/login.php &gt;/dev/null
+  sleep $((RANDOM % 4 + 1))
+done</pre>
+        <p class="small" style="margin-top:12px"><b>2.4</b> &mdash; Run the attacks from Kali one at a time, with a 1 to 2 minute gap, each wrapped in <span class="mono">run_attack</span> so its times are logged — e.g. <span class="mono">run_attack "Port Scan" 192.168.56.20 sudo nmap -sS -p 1-1000 -T4 192.168.56.20</span>:</p>
+        <div class="table-wrap"><table class="help-lab-table"><thead><tr><th>Class</th><th>ATT&amp;CK</th><th>Example command</th></tr></thead><tbody>
+          <tr><td>Port Scan</td><td>T1046</td><td><span class="mono">sudo nmap -sS -p 1-1000 -T4 192.168.56.20</span></td></tr>
+          <tr><td>Brute Force</td><td>T1110.001</td><td><span class="mono">hydra -l labuser -P /usr/share/wordlists/fasttrack.txt -t 4 ssh://192.168.56.20</span></td></tr>
+          <tr><td>HTTP Flood</td><td>T1499.002</td><td><span class="mono">ab -n 20000 -c 50 http://192.168.56.20/</span></td></tr>
+          <tr><td>Slow DoS</td><td>T1499.002</td><td><span class="mono">slowhttptest -c 300 -H -i 10 -r 50 -l 120 -u http://192.168.56.20/</span></td></tr>
+          <tr><td>Web Attack</td><td>T1190</td><td><span class="mono">sqlmap -u "http://192.168.56.20:8080/vulnerabilities/sqli/?id=1&amp;Submit=Submit" --batch --level 2</span></td></tr>
+        </tbody></table></div>
+        <p class="small muted" style="margin-top:10px">Include at least two attack classes and the benign traffic, so accuracy and false alarms can both be measured. You do not need every class in every session.</p>
+        <p class="small" style="margin-top:12px"><b>2.5</b> &mdash; Stop and collect. Stop the benign loop and add its line to <span class="mono">attack_log.txt</span> (<span class="mono">Benign, 192.168.56.30, 192.168.56.20, &lt;start&gt;, &lt;end&gt;</span>), stop <span class="mono">tcpdump</span>, then copy <span class="mono">capture.pcap</span> and <span class="mono">eve.json</span> off the victim and <span class="mono">attack_log.txt</span> off Kali (<span class="mono">scp</span> works across the host-only network).</p>
+      </div>
+
+      <div class="card help-single">
+        <div class="help-txt"><span class="help-k">Step 3</span><h2>Make the manifest</h2>
+          <p>On your laptop (Python 3.9+, nothing to install), from the AgentMeter folder, turn the attack log into <span class="mono">manifest.json</span>:</p>
+        </div>
+        <pre class="help-code">python scripts/make_manifest.py attack_log.txt --pcap capture.pcap --tz +08:00 -o manifest.json</pre>
+        <ol class="help-keys" style="margin-top:14px">
+          <li><span class="hpin" aria-hidden="true">1</span><span><span class="mono">--tz</span> is the zone of the times in your log — the Kali zone printed on the log's first line.</span></li>
+          <li><span class="hpin" aria-hidden="true">2</span><span>It checks every class, converts the times to UTC, tags each attack with its ATT&amp;CK technique, and warns if a window falls outside the capture or two windows overlap. A warning usually means a clock or time-zone mistake — fix the log and run it again.</span></li>
+          <li><span class="hpin" aria-hidden="true">3</span><span><span class="mono">--purpose training</span> marks a capture for retraining the IDS instead of benchmarking. Keep training and benchmark captures separate, so the IDS is never tested on what it learned.</span></li>
+        </ol>
+      </div>
+
+      <div class="card help-single" id="make-upload">
+        <div class="help-txt"><span class="help-k">Step 4</span><h2>Upload and benchmark</h2>
+          <p>Open <a href="#/new">New benchmark</a>. Step 1 is <b>Your capture</b>.</p>
+          <ol class="help-keys">
+            <li><span class="hpin" aria-hidden="true">1</span><span>Choose <span class="mono">capture.pcap</span>, <span class="mono">manifest.json</span> and (recommended) <span class="mono">eve.json</span>.</span></li>
+            <li><span class="hpin" aria-hidden="true">2</span><span>Check <b>What your manifest says</b>: every window, its ATT&amp;CK technique, and the checks.</span></li>
+            <li><span class="hpin" aria-hidden="true">3</span><span><b>Upload and prepare.</b> Flows are extracted, labelled from your manifest, and the IDS gate picks the candidate flows. Then pick the models and run.</span></li>
+          </ol>
+          <p class="help-tip">The screen for this step is shown under <b>Use AgentMeter › Step 1</b>.</p>
+        </div>
+      </div>
+
+      <details class="card help-ref" id="make-labelling">
+        <summary><h2>How flows get labelled</h2></summary>
+        <p class="small muted" style="margin-top:0">For every flow extracted from the capture, the labeller:</p>
+        <ol class="small">
+          <li>Finds windows whose two host IPs are the flow's two endpoints (either direction) <b>and</b> whose time range overlaps the flow (with a 1 second lead and 5 second grace, to catch SYN before and FIN or retries after).</li>
+          <li>If exactly one class matches, the flow is labelled that class.</li>
+          <li>If two different classes match, the flow is excluded (ambiguous, no trustworthy label).</li>
+          <li>If nothing matches but the flow touches the attacker IP, it is excluded (stray attacker traffic).</li>
+          <li>If nothing matches at all, or the flow has no parseable time, it is excluded.</li>
+        </ol>
+        <p class="small">Excluded flows are dropped and counted, never benchmarked. The kept labels are held out and never shown to the models. Practical upshot: cover your normal traffic with Benign windows, keep attack windows tight and non-overlapping, and make sure your capture clock and your window times agree.</p>
+      </details>
+    </div>
+
+    <div id="help-panel-use" role="tabpanel" aria-labelledby="helptab-use" tabindex="-1" hidden>
     <nav class="card help-toc" aria-label="On this page">
       <a href="#help-run"><b>1</b>Upload</a><a href="#help-models"><b>2</b>Pick models</a><a href="#help-watch"><b>3</b>Run</a><a href="#help-read"><b>4</b>Read the results</a>
       <a href="#help-compare"><b>5</b>Compare and plan</a><a href="#help-tidy"><b>6</b>Keep it tidy</a>
@@ -1860,7 +1981,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
     </nav>
     <div class="card help-step" id="help-run">
       <div class="help-txt"><span class="help-k">Step 1</span><h2>Upload your capture</h2><p>A PCAP from your own staged attack, plus a manifest.json of ground truth from your attack log. Optional: Suricata eve.json and an nginx access log.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Browse or drop capture.pcap and manifest.json (plus optional eve.json, nginx log). They are checked at once.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>How many alerts to prepare. Start with 50 to 100.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Upload and prepare. The files are prepared on the GPU server.</span></li></ol></div>
-      <figure class="help-shot"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/01-upload.png" aria-label="Show this screen larger: Upload your capture"><img src="assets/guide/01-upload.png" alt="New benchmark, Upload step: the capture and manifest chosen, the number of alerts, Upload and prepare" loading="lazy" width="2560" height="1840"></button><span class="hring" style="left:49.7%;top:54.4%;width:9.4%;height:4.8%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:22.9%;top:77.8%;width:10.5%;height:5.2%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:23%;top:89.7%;width:7.7%;height:4.8%" aria-hidden="true"><span class="hpin">3</span></span></figure>
+      <figure class="help-shot"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/01-upload.png" aria-label="Show this screen larger: Upload your capture"><img src="assets/guide/01-upload.png" alt="New benchmark, Your capture step: the capture.pcap and manifest.json upload rows, the number of alerts, and Upload and prepare" loading="lazy" width="1197" height="875"></button><span class="hring" style="left:85.4%;top:26.7%;width:7.4%;height:15.2%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:24.3%;top:78.2%;width:11.5%;height:5.9%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:24.3%;top:88.2%;width:15%;height:5.9%" aria-hidden="true"><span class="hpin">3</span></span></figure>
     </div>
     <div class="card help-step flip" id="help-models">
       <div class="help-txt"><span class="help-k">Step 2</span><h2>Pick the models</h2><p>You can pick while your data is still preparing.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Your data, preparing. It turns Ready by itself.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>Tick 1 to 4 models. They run one after another on the same GPU.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Optional: compare model sizes and numbers of agents.</span></li></ol></div>
@@ -1890,7 +2011,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <div class="help-txt"><span class="help-k">Step 6</span><h2>Keep it tidy</h2><p>Sessions lists every run. Rename it, add a note, or delete it.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Tick the sessions you no longer need. A Size &amp; agents row stands for all its runs.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>Delete them in one go, after one confirmation.</span></li></ol></div>
       <figure class="help-shot crop"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/10-sessions.png" aria-label="Show this screen larger: Keep it tidy"><img src="assets/guide/10-sessions.png" alt="Sessions with one row ticked and the Delete bar" loading="lazy" width="2560" height="1840"></button><span class="hring" style="left:24.2%;top:48%;width:1.6%;height:2.7%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:82.6%;top:66.4%;width:11.4%;height:4.8%" aria-hidden="true"><span class="hpin">2</span></span></figure>
     </div>
-    <p class="muted small help-demo-note">The screens above are the real app on demo data, without a GPU, so they show a Demo mode banner and simulated times.</p>
+    <p class="muted small help-demo-note">These screens are the real app. Most run on demo data, so they show a Demo mode banner and simulated times; the upload screen is the live app with the GPU server off.</p>
     <dialog id="help-zoom" class="help-zoom" aria-label="Screen, larger"><form method="dialog"><button type="submit" class="btn small-btn" id="help-zoom-close">Close</button></form><img id="help-zoom-img" alt=""></dialog>
     <div class="card" id="help-tabs">
       <h2>What each tab answers</h2>
@@ -1974,6 +2095,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <details class="info"><summary>Why does my result say "could not be tested" or "tie"?</summary><p class="small">With few flows, a difference can be noise. Performance → Statistics shows how many flows you need for a clear answer.</p></details>
       <details class="info"><summary>Why are cost or energy "not measured"?</summary><p class="small">Cost needs the GPU's hourly price, which is the live Vast.ai price or <span class="mono">AGENTMETER_GPU_USD_PER_HOUR</span> on the GPU server. Energy needs the GPU's power reading, which some cloud GPUs do not expose. Demo runs measure neither.</p></details>
       <details class="info"><summary>Can I bring back the first-visit tips?</summary><p class="small">Yes: <button type="button" class="btn small-btn" id="help-guides-reset">Show the tips again</button> <span class="muted" id="help-guides-done" role="status"></span></p></details>
+    </div>
     </div>
   </section>
 

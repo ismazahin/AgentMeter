@@ -30,6 +30,26 @@ $("view-help").addEventListener("click", function (e) {
   $("help-zoom").showModal(); $("help-zoom-close").focus();
 });
 $("help-zoom").addEventListener("click", function (e) { if (e.target === this) this.close(); });
+// How to use: two subtabs — make the capture files / use AgentMeter
+(function () {
+  var HELP_TABS = ["make", "use"];
+  function helpTab(t) {
+    HELP_TABS.forEach(function (x) {
+      var b = $("helptab-" + x); if (!b) return;
+      b.setAttribute("aria-selected", String(x === t)); b.tabIndex = x === t ? 0 : -1;
+      $("help-panel-" + x).hidden = x !== t;
+    });
+  }
+  document.querySelectorAll("#help-tabs-bar [data-helptab]").forEach(function (b) {
+    b.addEventListener("click", function () { helpTab(b.getAttribute("data-helptab")); });
+    b.addEventListener("keydown", function (ev) {
+      if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+      ev.preventDefault();
+      var t = HELP_TABS[(HELP_TABS.indexOf(b.getAttribute("data-helptab")) + (ev.key === "ArrowRight" ? 1 : HELP_TABS.length - 1)) % HELP_TABS.length];
+      helpTab(t); $("helptab-" + t).focus();
+    });
+  });
+})();
 // Home: a greeting with what needs you now, four numbers about your work, the latest result in one
 // sentence, what to pick up, and the recent sessions grouped like the Sessions list.
 function homeGreeting() {

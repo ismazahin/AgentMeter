@@ -230,8 +230,7 @@ function loadLeaderboard() {
   if (LB.tab === "setup" && LBF.kind === "setups") { loadSetupGroups(); return; }
   var host = LB.tab === "overall" ? $("lb-overall") : $("lb-groups");
   host.innerHTML = skel(5, true);
-  $("lb-lede").textContent = CP ? "Rank and compare the models you ran. Models are only ranked against others on the same flows, GPU and settings."
-    : "Rank and compare models. Models are only ranked and compared against others on the same flows, GPU and settings.";
+  $("lb-lede").textContent = "";
   var sort = LB.tab === "overall" ? "balanced" : LBF.sort;
   lbFetch(sort).then(function (r) {
     if (!r.ok) { host.innerHTML = '<div class="notice error">' + esc(r.data.error) + '</div>'; return; }

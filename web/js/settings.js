@@ -45,7 +45,7 @@ function loadSettings(tab) {
   // without a control plane (one GPU server, no accounts) only Backend exists, kept in this browser
   ["notify", "weights", "account"].forEach(function (x) { $("settab-" + x).hidden = !CP; });
   $("settab-backend").hidden = !!CP;
-  $("set-intro").textContent = CP ? "Your preferences. Changes save as you make them." : "Saved in this browser only.";
+  $("set-intro").textContent = "";
   $("set-error").hidden = true;
   stTab(tab || (CP ? ST.tab : "backend"));
   if (!CP) return;

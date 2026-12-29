@@ -7,8 +7,7 @@ var FLT_TAG = "", FLT_OWNER = "", FLT_GPU = "", FLT_GPUS = [];
 // filters: Search, Owner (admins), Status, GPU, Input. Owner is a permission the server applies
 // (a user only ever gets their own); GPU is filtered here from the GPUs in the list.
 function sessFilters() {
-  $("sess-admin-note").innerHTML = seesAll() ? '<p class="adminnote"><span class="tag-admin">Admin</span>You see everyone\'s sessions. Users see only their own.</p>' : "";
-  $("sessions-lede").textContent = seesAll() ? "Every benchmark run, from every user." : "All your benchmark runs.";
+  $("sess-admin-note").innerHTML = "";
   return loadOwners().then(function (owners) {
     $("flt-owner-box").innerHTML = seesAll() ? fpill("flt-owner", "Owner", ownerOpts(owners), FLT_OWNER, "") : "";
     if ($("flt-owner")) $("flt-owner").addEventListener("change", function () { FLT_OWNER = this.value; loadSessions(); });

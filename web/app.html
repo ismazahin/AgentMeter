@@ -1803,9 +1803,6 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
   <section id="view-offline" class="view" hidden aria-labelledby="h-offline">
     <div class="page-head"><div>
       <h1 id="h-offline">Benchmark the resource efficiency of LLMs on your network flows</h1>
-      <p>AgentMeter <b>measures</b> how efficiently open-source language models triage the alerts an IDS raises, with a 4-agent pipeline as standard.
-        It measures latency, GPU memory, tokens, cost and energy, and checks that every answer is usable. It is a
-        measurement tool, not a threat-detection product, and it makes no security decision about your network.</p>
     </div></div>
     <div class="notice error" id="svc-offline-notice" role="alert">
       <b>GPU backend offline.</b> The benchmark server only runs while a GPU is rented, so new benchmarks and your
@@ -1855,7 +1852,6 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
   <section id="view-help" class="view" hidden aria-labelledby="h-help">
     <div class="page-head"><div>
       <h1 id="h-help">How to use AgentMeter</h1>
-      <p>From a packet capture of your own staged attack to a model you can trust, in six steps. Each step shows the real screen. AgentMeter measures what the work costs (time, GPU memory, tokens, money, energy), and checks that every answer is usable.</p>
     </div></div>
     <nav class="card help-toc" aria-label="On this page">
       <a href="#help-run"><b>1</b>Upload</a><a href="#help-models"><b>2</b>Pick models</a><a href="#help-watch"><b>3</b>Run</a><a href="#help-read"><b>4</b>Read the results</a>
@@ -2204,8 +2200,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
 
   <!-- SESSIONS -->
   <section id="view-sessions" class="view" hidden aria-labelledby="h-sessions">
-    <div class="page-head"><div><h1 id="h-sessions">Sessions</h1>
-      <p><span id="sessions-lede">All your benchmark runs.</span><span class="info-i" tabindex="0" role="button" data-tip="Every benchmark you ran, newest first. Open one to see its results and download its PDF.">i</span></p></div>
+    <div class="page-head"><div><h1 id="h-sessions">Sessions</h1></div>
       <a class="btn primary" href="#/new">New benchmark</a></div>
     <div class="card">
       <div id="sess-admin-note"></div>
@@ -2286,7 +2281,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
   <!-- LEADERBOARD -->
   <section id="view-leaderboard" class="view" hidden aria-labelledby="h-lb">
     <div class="page-head"><div><h1 id="h-lb">Leaderboard</h1>
-      <p id="lb-lede">Rank models. Models are only ranked and compared against others on the same flows, GPU and settings.</p></div></div>
+      <p id="lb-lede"></p></div></div>
     <div class="tabs" role="tablist" aria-label="Leaderboard views" id="lb-tabs">
       <button type="button" role="tab" id="lbtab-setup" data-lbtab="setup" aria-controls="lb-setup-panel" aria-selected="true">By setup</button>
       <button type="button" role="tab" id="lbtab-overall" data-lbtab="overall" aria-controls="lb-overall-panel" aria-selected="false" tabindex="-1">Overall</button>
@@ -2304,9 +2299,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
   <!-- DATA SETS -->
   <!-- COST PLANNER (route #/planner): measured cost per flow -> a daily volume, no GPU -->
   <section id="view-planner" class="view" hidden aria-labelledby="h-planner">
-    <div class="page-head"><div><h1 id="h-planner">Cost planner</h1>
-      <p>What would it take to triage your alerts with each model? Enter how many alerts a day. The time, answers, cost
-        and energy come from your latest benchmark of each model. No GPU needed.</p></div></div>
+    <div class="page-head"><div><h1 id="h-planner">Cost planner</h1></div></div>
     <form class="pl-form" id="pl-form" novalidate>
       <div><label for="pl-flows">Alerts to triage per day</label>
         <input type="text" inputmode="numeric" id="pl-flows" value="10,000" class="pl-num" autocomplete="off">
@@ -2322,15 +2315,13 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
 
   <!-- GPU & QUEUE -->
   <section id="view-queue" class="view" hidden aria-labelledby="h-queue">
-    <div class="page-head"><div><h1 id="h-queue">Queue</h1>
-      <p>Benchmarks running now and the ones waiting their turn. The GPU runs one at a time, first come first served.</p></div>
+    <div class="page-head"><div><h1 id="h-queue">Queue</h1></div>
       <a class="btn" href="#/gpu">GPU details</a></div>
     <div id="qu-running"></div>
     <div id="qu-waiting"></div>
   </section>
   <section id="view-gpu" class="view" hidden aria-labelledby="h-gpu">
-    <div class="page-head"><div><h1 id="h-gpu">GPU &amp; Queue</h1>
-      <p>The GPU server right now, with its live readings, the run on it, the runs waiting and the ones that just finished. One GPU runs one benchmark at a time, in order.</p></div></div>
+    <div class="page-head"><div><h1 id="h-gpu">GPU &amp; Queue</h1></div></div>
     <div id="gq-status"></div>
     <div class="grid2" id="gq-grid"><div id="gq-gpu"></div><div id="gq-prep"></div></div>
     <div id="gq-running"></div>
@@ -2340,8 +2331,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
 
   <!-- REPEATABILITY (route #/trends) -->
   <section id="view-trends" class="view" hidden aria-labelledby="h-trends">
-    <div class="page-head"><div><h1 id="h-trends">Leaderboard</h1>
-      <p>Rank models. Models are only ranked against others on the same flows, GPU and settings.</p></div></div>
+    <div class="page-head"><div><h1 id="h-trends">Leaderboard</h1></div></div>
     <div class="tabs" role="tablist" aria-label="Leaderboard views" id="tr-lb-tabs">
       <a role="tab" href="#/leaderboard" aria-selected="false" tabindex="-1">By setup</a>
       <a role="tab" href="#/leaderboard?tab=overall" aria-selected="false" tabindex="-1">Overall</a>
@@ -2363,7 +2353,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
   <!-- SETTINGS: tabs; every change saves by itself. Account (was Profile) is the last tab. -->
   <section id="view-settings" class="view" hidden aria-labelledby="h-settings">
     <div class="page-head"><div><h1 id="h-settings">Settings</h1>
-      <p id="set-intro">Your preferences. Changes save as you make them.</p></div></div>
+      <p id="set-intro"></p></div></div>
     <div class="tabs" role="tablist" aria-label="Settings" id="set-tabs">
       <button type="button" role="tab" id="settab-notify" data-settab="notify" aria-controls="setp-notify" aria-selected="true">Notifications<span class="settab-n" id="settab-notify-n" hidden>Set up</span></button>
       <button type="button" role="tab" id="settab-weights" data-settab="weights" aria-controls="setp-weights" aria-selected="false" tabindex="-1">Ranking weights</button>
@@ -2452,8 +2442,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
 
   <!-- ADMIN (control plane, admins only) -->
   <section id="view-admin" class="view" hidden aria-labelledby="h-admin">
-    <div class="page-head"><div><h1 id="h-admin">Admin</h1>
-      <p>Keep AgentMeter running for everyone. Secrets are never shown, only whether they are there.</p></div></div>
+    <div class="page-head"><div><h1 id="h-admin">Admin</h1></div></div>
     <div class="tabs" role="tablist" aria-label="Admin" id="adm-tabs">
       <button type="button" role="tab" id="atab-overview" data-atab="overview" aria-controls="at-overview" aria-selected="true">Overview</button>
       <button type="button" role="tab" id="atab-users" data-atab="users" aria-controls="at-users" aria-selected="false" tabindex="-1">Users</button>

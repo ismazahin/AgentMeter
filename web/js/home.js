@@ -66,12 +66,7 @@ function homeTiles(all) {
   $("home-tiles").hidden = false;
 }
 function homeStatus(all, last) {
-  var run = all.filter(function (s) { return s.status === "Running"; }).length, wait = all.filter(function (s) { return s.status === "Queued"; }).length;
-  var t = run ? ["run", run + " run" + (run === 1 ? " is" : "s are") + " in progress" + (wait ? ", " + wait + " waiting" : "") + "."]
-    : wait ? ["run", wait + " run" + (wait === 1 ? " is" : "s are") + " waiting for the GPU."]
-    : !ONLINE && CP ? ["off", "The GPU server is offline. Your results are here to read, new runs start when it is back."]
-    : last ? ["", "Your last run finished " + fmtDate(last.finished_at || last.created_at) + "."] : ["", "Benchmark open LLMs on your own network flows."];
-  $("home-status").innerHTML = '<span class="dot ' + t[0] + '" aria-hidden="true"></span>' + esc(t[1]);
+  $("home-status").innerHTML = "";
 }
 function homeLatest(all, last) {
   var box = $("home-latest");

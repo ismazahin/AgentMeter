@@ -28,13 +28,13 @@ with the one-time copy of that data to Supabase.)
 
 - **Accounts.** At most five, created by an admin (no public sign-up). The first admin is
   created once with `controlplane/scripts/bootstrap-admin.mjs`. Roles: admin, user.
-- **Passwords.** PBKDF2-SHA256 with **40,000 iterations**, a 16-byte random salt per user and
+- **Passwords.** PBKDF2-SHA256 with **210,000 iterations**, a 16-byte random salt per user and
   a server-side **pepper** (control-plane secret `PASSWORD_PEPPER`: the password is HMAC'd
   with it before PBKDF2, so a copy of the database alone is not enough to test guesses).
-  **Trade-off vs OWASP:** OWASP's 2023 guidance for PBKDF2-SHA256 is 600,000 iterations,
-  ~15× more. 40,000 was chosen for the 10 ms CPU limit of the former Cloudflare Worker (it
-  measured 6 ms there). Supabase Edge Functions allow 2 s of CPU per request, so the secret
-  `PBKDF2_ITERATIONS` can now be raised (measure a login first); every user keeps the
+  **Trade-off vs OWASP:** the default is now **210,000**, the OWASP 2023 floor for PBKDF2-SHA256
+  (raised from 40,000, which was chosen for the 10 ms CPU limit of the former Cloudflare Worker).
+  Supabase Edge Functions allow 2 s of CPU per request, so the secret
+  `PBKDF2_ITERATIONS` can be raised further (measure a login first); every user keeps the
   iteration count of their own hash, so existing passwords still verify and new or changed
   ones use the new count. Until then the pepper (offline guessing needs that secret too) and
   an online **login throttle** compensate: 5 failed logins per username per 15 minutes (and
@@ -188,7 +188,7 @@ curl -s https://<project-ref>.supabase.co/functions/v1/agentmeter/api/health
 them; `supabase/config.toml` says the same). `--use-api` bundles on Supabase's side, so Docker
 is not needed. The function gets the database URL and the Storage key from Supabase itself.
 
-Optional secrets (defaults in brackets): `PBKDF2_ITERATIONS` [40000],
+Optional secrets (defaults in brackets): `PBKDF2_ITERATIONS` [210000],
 `BACKEND_OFFLINE_AFTER_S` [180], `RESULTS_INLINE_MAX` [1000000 bytes of results kept in the
 row; larger ones go to Storage], `STORAGE_BUCKET` [agentmeter]. Never set `ALLOW_HTTP_BACKEND`.
 
@@ -343,7 +343,7 @@ like-for-like). Control-plane unit tests: `cd controlplane && npx vitest run` (P
 | resource | free allowance | estimated use |
 |---|---|---|
 | Edge Function calls | 500,000 / month | ~200,000 / month with a GPU running all day, every day: heartbeats ~43,000 (every 60 s), job-status polls by open tabs, navigation |
-| Edge Function CPU | 2 s / request | login: one PBKDF2 hash (40,000 iterations, milliseconds); everything else a few ms: HMAC checks, queries; results are stored and served **unparsed**; Compare / Leaderboard parse only the ~2 KB summaries |
+| Edge Function CPU | 2 s / request | login: one PBKDF2 hash (210,000 iterations, milliseconds); everything else a few ms: HMAC checks, queries; results are stored and served **unparsed**; Compare / Leaderboard parse only the ~2 KB summaries |
 | Database size | 500 MB | 100 KB–1 MB per session (results ≤ 1 MB stay in the row) → 500–5,000 sessions |
 | Storage | 1 GB, 50 MB per file | ~0.3 MB per session (PDF, manifest, features, labels, flows; larger results) |
 | Egress | 5 GB / month | opening a session reads its results once (~0.1–1 MB) |

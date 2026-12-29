@@ -111,19 +111,31 @@ function homeLatest(all, last) {
       '<p class="small muted" style="margin:10px 0 0">Each model at its fastest setup, time per flow.</p>';
   } else {
     var ms = Object.keys(last.metrics), m = function (k) { return last.metrics[k] || {}; };
-    var fast = ms.slice().sort(function (a, b) { return (m(a).mean_latency_s || 1e9) - (m(b).mean_latency_s || 1e9); })[0];
-    var second = ms.filter(function (k) { return k !== fast; }).sort(function (a, b) { return (m(a).mean_latency_s || 1e9) - (m(b).mean_latency_s || 1e9); })[0];
-    var close = second && m(second).mean_latency_s != null && m(fast).mean_latency_s != null && m(second).mean_latency_s <= m(fast).mean_latency_s * 1.1;
-    var answer = ms.length === 1 ? nick(fast) + " takes " + fmtTime(m(fast).mean_latency_s) + " per flow." : close ? "The models are about as fast, " + fmtTime(m(fast).mean_latency_s) + " per flow."
-      : nick(fast) + " is the fastest of " + ms.length + " models, " + fmtTime(m(fast).mean_latency_s) + " per flow.";
+    // Lead with the Balanced score (efficiency + correct answers), the same headline the Leaderboard
+    // and session pages use (INSIGHTS.balanceView). The per-model summary already carries balanced,
+    // macro_f1, accuracy and the efficiency composite. balanceView falls back to efficiency, then to
+    // fastest, when a capture has no labels — so demo / unlabelled runs still read sensibly.
+    var rows = ms.map(function (k) {
+      var x = m(k);
+      return { key: k, name: nick(k), efficiency: x.saw_eff_composite_100, f1: x.macro_f1,
+               balanced: x.balanced, accuracy: x.accuracy, latency: x.mean_latency_s, gate: null };
+    });
+    var bv = (window.INSIGHTS && INSIGHTS.balanceView) ? INSIGHTS.balanceView(rows, { n_flows: last.n_flows }) : null;
+    var topKey = bv && bv.rows[0] ? bv.rows[0].key : null;
+    var ranked = bv ? bv.rows : rows;
+    var scored = bv && (bv.kind === "balanced" || bv.kind === "efficiency");   // a real winner to highlight
     box.innerHTML = head(homeName(last), (last.input_type || "") + ", " + fmtNum(last.n_flows) + " flows, " + (last.gpu || "") + ", " + fmtDate(last.finished_at || last.created_at), "#/session/" + enc(last.session_id)) +
-      '<p class="home-answer" id="home-headline">' + esc(answer) + '</p>' +
-      '<div class="table-wrap"><table id="home-latest-table"><thead><tr><th>Model</th><th class="num">Time per flow</th><th class="num">GPU memory</th><th class="num">Cost / 1,000 flows</th></tr></thead><tbody>' +
-      ms.map(function (k) {
-        var x = m(k);
-        return '<tr' + (k === fast && ms.length > 1 && !close ? ' class="best"' : "") + '><td style="white-space:nowrap">' + mdot(k) + esc(nick(k)) + '</td><td class="num">' + fmtTime(x.mean_latency_s) + '</td><td class="num">' +
+      '<p class="home-answer" id="home-headline">' + esc(bv ? bv.head : (nick(ms[0]) + " — see the session for details.")) + '</p>' +
+      '<div class="table-wrap"><table id="home-latest-table"><thead><tr><th>Model</th><th class="num">Balanced</th><th class="num">Accuracy</th><th class="num">Time per flow</th><th class="num">GPU memory</th><th class="num">Cost / 1,000 flows</th></tr></thead><tbody>' +
+      ranked.map(function (r) {
+        var k = r.key, x = m(k);
+        return '<tr' + (k === topKey && ms.length > 1 && scored ? ' class="best"' : "") + '><td style="white-space:nowrap">' + mdot(k) + esc(nick(k)) + '</td>' +
+          '<td class="num">' + (x.balanced != null ? fmtNum(x.balanced, 1) : "—") + '</td>' +
+          '<td class="num">' + (x.accuracy != null ? fmtNum(x.accuracy * 100, 0) + "%" : "—") + '</td>' +
+          '<td class="num">' + fmtTime(x.mean_latency_s) + '</td><td class="num">' +
           (x.total_peak_mb != null ? fmtNum(x.total_peak_mb / 1024, 1) + " GB" : "—") + '</td><td class="num">' + (x.cost_per_1k_flows_usd != null ? "$" + fmtNum(x.cost_per_1k_flows_usd, x.cost_per_1k_flows_usd >= 0.1 ? 2 : 4) : "—") + '</td></tr>';
-      }).join("") + '</tbody></table></div>';
+      }).join("") + '</tbody></table></div>' +
+      (bv && bv.sub ? '<p class="small muted" style="margin:10px 0 0">' + esc(bv.sub) + '</p>' : "");
   }
   box.hidden = false;
 }

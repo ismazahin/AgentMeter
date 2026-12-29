@@ -54,7 +54,7 @@ function loadPlanner(q) {
 function plPicks() {
   var n = plFlows();
   $("pl-picks").innerHTML = PL_PICKS.map(function (v) { return '<button type="button" data-pl-n="' + v + '" aria-pressed="' + String(n === v) + '">' + fmtNum(v) + '</button>'; }).join("") +
-    (PLAN.alerts != null ? '<button type="button" class="from" data-pl-n="' + PLAN.alerts + '" aria-pressed="' + String(n === PLAN.alerts) + '">Use my last Analyse traffic: ' + fmtNum(PLAN.alerts) + '</button>' : "");
+    (PLAN.alerts != null ? '<button type="button" class="from" data-pl-n="' + PLAN.alerts + '" aria-pressed="' + String(n === PLAN.alerts) + '">Use my last upload: ' + fmtNum(PLAN.alerts) + '</button>' : "");
 }
 function renderPlanner() {
   if (!PLAN.sessions) return;

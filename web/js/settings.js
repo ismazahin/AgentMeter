@@ -573,7 +573,7 @@ function logout() {
 }
 $("cp-logout").addEventListener("click", logout);
 // ---------- top bar menus: Settings (Settings, Admin) and the account menu (Account, Log out) ----------
-var TB_MENUS = [["set-btn", "set-menu", "set-wrap"], ["cp-profile-btn", "cp-menu", "cp-profile"]];
+var TB_MENUS = [["cp-profile-btn", "cp-menu", "cp-profile"]];
 function closeMenu(except) {
   TB_MENUS.forEach(function (m) { if (m[1] !== except) { $(m[1]).hidden = true; $(m[0]).setAttribute("aria-expanded", "false"); } });
 }

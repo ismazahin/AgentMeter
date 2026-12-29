@@ -1727,15 +1727,6 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
         <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       </button>
-        <div class="setmenu" id="set-wrap">
-          <button type="button" class="iconbtn" id="set-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="set-menu" aria-label="Settings menu" title="Settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-          </button>
-          <div class="profile-menu" id="set-menu" role="menu" aria-label="Settings" hidden>
-            <a href="#/settings" role="menuitem" data-nav="settings" id="set-settings"><span>Settings<span class="sub">Defaults, prices, time zone</span></span></a>
-            <a href="#/admin" role="menuitem" data-nav="admin" id="nav-admin" hidden><span>Admin<span class="sub">Users, GPU, audit log</span></span><span class="menu-tag">admin</span></a>
-          </div>
-        </div>
         <div class="profile" id="cp-profile" hidden>
           <button type="button" class="profile-btn" id="cp-profile-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="cp-menu">
             <span class="avatar" id="cp-avatar" aria-hidden="true"></span><span class="profile-name" id="cp-user"></span><span class="role-chip" id="cp-role"></span>
@@ -1743,6 +1734,8 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
           <div class="profile-menu" id="cp-menu" role="menu" hidden>
             <div class="who"><b id="cp-menu-name"></b><div class="small muted" id="cp-menu-role"></div></div>
             <a href="#/settings/account" role="menuitem" data-nav="settings"><span>Account<span class="sub">Password, where you are logged in</span></span></a>
+            <a href="#/settings" role="menuitem" data-nav="settings" id="set-settings"><span>Settings<span class="sub">Notifications, ranking weights</span></span></a>
+            <a href="#/admin" role="menuitem" data-nav="admin" id="nav-admin" hidden><span>Admin<span class="sub">Users, GPU, audit log</span></span><span class="menu-tag">admin</span></a>
             <hr>
             <button type="button" role="menuitem" id="cp-logout" class="menu-out">Log out</button>
           </div>
@@ -1862,7 +1855,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
   <section id="view-help" class="view" hidden aria-labelledby="h-help">
     <div class="page-head"><div>
       <h1 id="h-help">How to use AgentMeter</h1>
-      <p>From a file of network flows to a model you can trust, in six steps. Each step shows the real screen. AgentMeter measures what the work costs (time, GPU memory, tokens, money, energy), and checks that every answer is usable.</p>
+      <p>From a packet capture of your own staged attack to a model you can trust, in six steps. Each step shows the real screen. AgentMeter measures what the work costs (time, GPU memory, tokens, money, energy), and checks that every answer is usable.</p>
     </div></div>
     <nav class="card help-toc" aria-label="On this page">
       <a href="#help-run"><b>1</b>Upload</a><a href="#help-models"><b>2</b>Pick models</a><a href="#help-watch"><b>3</b>Run</a><a href="#help-read"><b>4</b>Read the results</a>
@@ -1870,8 +1863,8 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <a href="#help-tabs">What each tab answers</a><a href="#help-method">Methodology</a><a href="#help-terms">Key terms</a><a href="#help-faq">Common questions</a>
     </nav>
     <div class="card help-step" id="help-run">
-      <div class="help-txt"><span class="help-k">Step 1</span><h2>Upload your flows</h2><p>A CSV of CICFlowMeter flows, with labels if you have them, or a PCAP.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Browse or drop the file. It is checked at once: flows, columns, labels.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>How many alerts to prepare. Start with 50 to 100.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Continue. The file is prepared on the GPU server.</span></li></ol></div>
-      <figure class="help-shot"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/01-upload.png" aria-label="Show this screen larger: Upload your flows"><img src="assets/guide/01-upload.png" alt="New benchmark, Upload step: a file chosen, the number of alerts, Continue" loading="lazy" width="2560" height="1840"></button><span class="hring" style="left:49.7%;top:54.4%;width:9.4%;height:4.8%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:22.9%;top:77.8%;width:10.5%;height:5.2%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:23%;top:89.7%;width:7.7%;height:4.8%" aria-hidden="true"><span class="hpin">3</span></span></figure>
+      <div class="help-txt"><span class="help-k">Step 1</span><h2>Upload your capture</h2><p>A PCAP from your own staged attack, plus a manifest.json of ground truth from your attack log. Optional: Suricata eve.json and an nginx access log.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Browse or drop capture.pcap and manifest.json (plus optional eve.json, nginx log). They are checked at once.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>How many alerts to prepare. Start with 50 to 100.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Upload and prepare. The files are prepared on the GPU server.</span></li></ol></div>
+      <figure class="help-shot"><button type="button" class="help-zoom-btn" data-zoom="assets/guide/01-upload.png" aria-label="Show this screen larger: Upload your capture"><img src="assets/guide/01-upload.png" alt="New benchmark, Upload step: the capture and manifest chosen, the number of alerts, Upload and prepare" loading="lazy" width="2560" height="1840"></button><span class="hring" style="left:49.7%;top:54.4%;width:9.4%;height:4.8%" aria-hidden="true"><span class="hpin">1</span></span><span class="hring" style="left:22.9%;top:77.8%;width:10.5%;height:5.2%" aria-hidden="true"><span class="hpin">2</span></span><span class="hring" style="left:23%;top:89.7%;width:7.7%;height:4.8%" aria-hidden="true"><span class="hpin">3</span></span></figure>
     </div>
     <div class="card help-step flip" id="help-models">
       <div class="help-txt"><span class="help-k">Step 2</span><h2>Pick the models</h2><p>You can pick while your data is still preparing.</p><ol class="help-keys"><li><span class="hpin" aria-hidden="true">1</span><span>Your data, preparing. It turns Ready by itself.</span></li><li><span class="hpin" aria-hidden="true">2</span><span>Tick 1 to 4 models. They run one after another on the same GPU.</span></li><li><span class="hpin" aria-hidden="true">3</span><span>Optional: compare model sizes and numbers of agents.</span></li></ol></div>

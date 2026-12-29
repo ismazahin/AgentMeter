@@ -6,10 +6,11 @@
 // (agentmeter/server/runtoken.py). Refresh tokens are opaque random bytes, stored hashed.
 //
 // Passwords: PBKDF2-SHA256(HMAC-SHA256(PASSWORD_PEPPER, password), 16-byte salt, iterations).
-// Iterations default to 40,000 (chosen for the 10 ms CPU budget of the former Cloudflare Worker;
-// every user row keeps its own count, so raising PBKDF2_ITERATIONS affects new passwords only).
-// OWASP recommends 600,000 for PBKDF2-SHA256; the gap is covered by the secret pepper (a stolen
-// database alone cannot be brute-forced) and the login throttle. See docs/DEPLOY.md.
+// Iterations default to 210,000 — the OWASP floor for PBKDF2-SHA256 (raised from 40,000, which was
+// set for the 10 ms CPU budget of the former Cloudflare Worker; the control plane now runs on
+// Supabase/Deno with no such cap). Every user row keeps its own count, so raising PBKDF2_ITERATIONS
+// affects new/changed passwords only. The secret pepper (a stolen database alone cannot be
+// brute-forced) and the login throttle are defence in depth on top. See docs/DEPLOY.md.
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 

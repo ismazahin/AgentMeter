@@ -1,0 +1,4 @@
+# Cloudflare Pages redirects.
+# The old alternate landing page (web/landing.html) was removed; send its URLs to the real landing.
+/landing      /   301
+/landing.html /   301

@@ -28,7 +28,10 @@ export interface Authed {
   sid: string;
 }
 
-export const iterations = (env: Env) => Math.max(10000, intVar(env.PBKDF2_ITERATIONS, 40000));
+// Default raised from 40k (old Cloudflare Worker 10 ms budget) to 210k now the control plane runs
+// on Supabase/Deno with no such cap. Per-user pw_iter means this applies to new/changed passwords
+// only; set PBKDF2_ITERATIONS to override. OWASP floor for PBKDF2-SHA256 is 210,000.
+export const iterations = (env: Env) => Math.max(10000, intVar(env.PBKDF2_ITERATIONS, 210000));
 export const publicUser = (u: User) => ({
   id: u.id, username: u.username, role: u.role, disabled: !!u.disabled, must_change_pw: !!u.must_change_pw,
   created_at: u.created_at,

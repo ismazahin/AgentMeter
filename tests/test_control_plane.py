@@ -477,8 +477,8 @@ def test_control_plane_settings_cannot_hide_the_demo_banner_or_caveats():
 
 def test_pbkdf2_iterations_are_documented():
     src = (PROJECT_ROOT / "supabase" / "functions" / "agentmeter" / "src" / "auth.ts").read_text()
-    assert "intVar(env.PBKDF2_ITERATIONS, 40000)" in src
-    assert "40,000" in (PROJECT_ROOT / "docs" / "DEPLOY.md").read_text()
+    assert "intVar(env.PBKDF2_ITERATIONS, 210000)" in src
+    assert "210,000" in (PROJECT_ROOT / "docs" / "DEPLOY.md").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -500,14 +500,14 @@ def test_pages_csp_is_strict_and_current():
     spec = importlib.util.spec_from_file_location("csp", PROJECT_ROOT / "scripts" / "csp_headers.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    hdr = (PROJECT_ROOT / "web" / "_headers").read_text()
+    hdr = (PROJECT_ROOT / "web" / "_headers").read_text(encoding="utf-8")
     assert hdr == m.headers(), "run: python scripts/csp_headers.py"
     csp = next(l for l in hdr.splitlines() if "Content-Security-Policy" in l)
     script_src = csp.split("script-src")[1].split(";")[0]
     assert "'unsafe-inline'" not in script_src and "'unsafe-eval'" not in script_src and "*" not in script_src
     assert "frame-ancestors 'self'" in csp and "object-src 'none'" in csp and "base-uri 'none'" in csp
     for page in ("index.html", "app.html", "analysis.html"):
-        html = (PROJECT_ROOT / "web" / page).read_text()
+        html = (PROJECT_ROOT / "web" / page).read_text(encoding="utf-8")
         assert not re.search(r'\son[a-z]+="', html), f"{page}: inline event handler (blocked by the CSP)"
         assert not re.search(r"javascript:", html), page
 

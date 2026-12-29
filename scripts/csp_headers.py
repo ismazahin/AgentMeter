@@ -24,6 +24,11 @@ REPO = Path(__file__).resolve().parents[1]
 WEB = REPO / "web"
 PAGES = ("app.html", "analysis.html")   # index.html (the landing page) has no inline script
 EXTRA_CONNECT: list[str] = ["https://gpu.agentmeter.win"]   # the GPU server's named tunnel (agentmeter.win)
+# Cloudflare Web Analytics (enabled in the Cloudflare dashboard): the beacon script loads from
+# static.cloudflareinsights.com and reports to cloudflareinsights.com. Without these, the strict CSP
+# blocks it and analytics never records. Drop both lines if you turn Web Analytics off.
+CF_ANALYTICS_SCRIPT: list[str] = ["https://static.cloudflareinsights.com"]
+CF_ANALYTICS_CONNECT: list[str] = ["https://cloudflareinsights.com"]
 _INLINE = re.compile(r"<script>(.*?)</script>", re.S)
 
 
@@ -40,10 +45,11 @@ def script_hashes() -> list[str]:
 def csp(extra_connect: list[str] | None = None) -> str:
     extra = list(EXTRA_CONNECT) + (extra_connect if extra_connect is not None
                                    else os.environ.get("AGENTMETER_CSP_CONNECT", "").split())
-    connect = " ".join(["'self'", "https://*.supabase.co", "https://*.trycloudflare.com"] + extra)
+    connect = " ".join(["'self'", "https://*.supabase.co", "https://*.trycloudflare.com"]
+                        + CF_ANALYTICS_CONNECT + extra)
     return "; ".join([
         "default-src 'self'",
-        "script-src 'self' " + " ".join(script_hashes()),
+        "script-src 'self' " + " ".join(script_hashes() + CF_ANALYTICS_SCRIPT),
         "worker-src 'none'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src https://fonts.gstatic.com",
@@ -65,6 +71,8 @@ def headers() -> str:
             # a deploy shows at once on the custom domain too: browsers and Cloudflare's cache on
             # agentmeter.win check for a newer file every time (cheap: unchanged files answer 304)
             "  Cache-Control: no-cache\n"
+            # HTTPS-only: tell browsers to never try http:// for a year (Cloudflare serves TLS).
+            "  Strict-Transport-Security: max-age=31536000; includeSubDomains\n"
             "  X-Content-Type-Options: nosniff\n"
             "  Referrer-Policy: strict-origin-when-cross-origin\n"
             "  X-Frame-Options: SAMEORIGIN\n"

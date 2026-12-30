@@ -982,6 +982,10 @@
   .up-chip.prep { color: var(--accent-text); border-color: var(--accent); }
   .up-chip.ready { color: var(--success); border-color: var(--success); }
   .up-chip.bad { color: var(--danger); border-color: var(--danger); }
+  .cap-acts { white-space: nowrap; }
+  .cap-del { border: 0; background: none; color: var(--danger); font: inherit; font-weight: 600; cursor: pointer; padding: 0; margin-left: 16px; }
+  .cap-del:hover { text-decoration: underline; }
+  .cap-del:disabled { opacity: .5; cursor: default; text-decoration: none; }
   .wait-h { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 2px; }
   .wait-h h2 { margin: 0; overflow-wrap: anywhere; }
   .wait-line { font-size: 18px; margin: 18px 0 6px; }
@@ -2483,6 +2487,7 @@ done</pre>
   </section>
   <section id="view-captures" class="view" hidden aria-labelledby="h-captures">
     <div class="page-head"><div><h1 id="h-captures">Captures</h1></div><a class="btn primary" href="#/new">New benchmark</a></div>
+    <div id="cap-error" class="notice error" role="alert" hidden></div>
     <div id="cap-list"></div>
   </section>
   <section id="view-gpu" class="view" hidden aria-labelledby="h-gpu">

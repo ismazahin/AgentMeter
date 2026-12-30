@@ -59,9 +59,27 @@ function anWaitShort(w) {
 }
 
 // ---------- Captures page (#/captures): your uploaded captures not yet benchmarked, on their own page ----------
+function capDelete(id, nm, btn) {
+  confirmAction({ title: "Delete this capture?", body: "\u201c" + nm + "\u201d is removed and its uploaded file is deleted. This cannot be undone.", ok: "Delete", cancel: "Keep it", danger: true }).then(function (yes) {
+    if (!yes) return;
+    if (btn) btn.disabled = true;
+    if ($("cap-error")) $("cap-error").hidden = true;
+    cpFetch("/api/prep/jobs/" + enc(id) + "/cancel", { method: "POST" }).then(function (r) {
+      if (!r.ok) { if (btn) btn.disabled = false; if ($("cap-error")) showError($("cap-error"), r.data); return; }
+      loadCaptures();
+    }, function () { if (btn) btn.disabled = false; if ($("cap-error")) showError($("cap-error"), { error: "Could not reach the server. Please try again." }); });
+  });
+}
 function loadCaptures() {
   var host = $("cap-list");
   if (!host) return;
+  if (!host._capWired) {
+    host.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-del]"); if (!b) return;
+      capDelete(b.getAttribute("data-del"), b.getAttribute("data-name") || "this capture", b);
+    });
+    host._capWired = true;
+  }
   if (!CP) { host.innerHTML = '<div class="empty"><p class="muted">Captures are stored by the control plane, which this local build is not connected to.</p></div>'; return; }
   host.innerHTML = '<p class="muted">Loading…</p>';
   cpFetch("/api/prep/mine").then(function (r) {
@@ -72,12 +90,12 @@ function loadCaptures() {
       return;
     }
     host.innerHTML = '<p class="muted small" style="margin-top:0">Captures you have uploaded but not benchmarked yet. One leaves this list when you start its benchmark, or after ' + days + ' days.</p>' +
-      '<div class="table-wrap"><table><thead><tr><th>File</th><th class="num">Flows</th><th>Uploaded</th><th>State</th><th><span class="sr-only">Open</span></th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table><thead><tr><th>File</th><th class="num">Flows</th><th>Uploaded</th><th>State</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>' +
       up.map(function (x) {
         var s = AN_STATE[x.status] || [x.status, ""], why = x.status === "waiting" && x.waiting ? anWaitShort(x.waiting) : x.status === "done" ? "choose models next" : "";
         return '<tr><td class="mono small">' + esc(anName(x)) + '</td><td class="num">' + fmtNum(x.max_flows) + '</td><td class="small">' + esc(fmtDate(x.created_at)) +
           '</td><td><span class="up-chip ' + s[1] + '">' + esc(s[0]) + '</span>' + (why ? ' <span class="small muted">' + esc(why) + '</span>' : "") +
-          '</td><td><a href="#/new/prep/' + enc(x.job_id) + '">Open</a></td></tr>';
+          '</td><td class="cap-acts"><a href="#/new/prep/' + enc(x.job_id) + '">Open</a><button type="button" class="cap-del" data-del="' + esc(x.job_id) + '" data-name="' + esc(anName(x)) + '">Delete</button></td></tr>';
       }).join("") + '</tbody></table></div>';
   });
 }

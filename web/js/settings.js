@@ -569,10 +569,12 @@ var LAST_PW = "";
 $("login-pass").addEventListener("input", function () { LAST_PW = $("login-pass").value; });
 function logout() {
   closeMenu();
-  return cpFetch("/api/auth/logout", { method: "POST" }).then(function () { refreshSet(""); needLogin(); });
+  // clear the remembered view so the next login lands on Home, not the page you logged out from
+  // (an idle/forced logout goes through needLogin directly and keeps the hash, so a deep link still resumes)
+  return cpFetch("/api/auth/logout", { method: "POST" }).then(function () { refreshSet(""); location.hash = "#/"; needLogin(); });
 }
 $("cp-logout").addEventListener("click", logout);
-// ---------- top bar menus: Settings (Settings, Admin) and the account menu (Account, Log out) ----------
+// ---------- top bar account menu: Settings (with Account tab), Admin, Log out ----------
 var TB_MENUS = [["cp-profile-btn", "cp-menu", "cp-profile"]];
 function closeMenu(except) {
   TB_MENUS.forEach(function (m) { if (m[1] !== except) { $(m[1]).hidden = true; $(m[0]).setAttribute("aria-expanded", "false"); } });

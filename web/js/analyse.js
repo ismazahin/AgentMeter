@@ -58,6 +58,30 @@ function anWaitShort(w) {
     w.reason === "queue" ? (w.ahead === 1 ? "1 upload ahead" : fmtNum(w.ahead) + " uploads ahead") : "starting next";
 }
 
+// ---------- Captures page (#/captures): your uploaded captures not yet benchmarked, on their own page ----------
+function loadCaptures() {
+  var host = $("cap-list");
+  if (!host) return;
+  if (!CP) { host.innerHTML = '<div class="empty"><p class="muted">Captures are stored by the control plane, which this local build is not connected to.</p></div>'; return; }
+  host.innerHTML = '<p class="muted">Loading…</p>';
+  cpFetch("/api/prep/mine").then(function (r) {
+    if (!r.ok) { host.innerHTML = '<div class="notice error" role="alert">Could not load your captures. ' + esc((r.data && r.data.error) || "Please try again.") + '</div>'; return; }
+    var up = (r.data.uploads || []).filter(function (x) { return x.status !== "uploading"; }), days = fmtNum(r.data.expire_days || 7);
+    if (!up.length) {
+      host.innerHTML = '<div class="empty"><p><b>No captures waiting.</b></p><p class="muted small">When you upload a capture in New benchmark, it stays here until you start its benchmark, or for ' + days + ' days. Then choose the models to run.</p><p style="margin-top:16px"><a class="btn primary" href="#/new">New benchmark</a></p></div>';
+      return;
+    }
+    host.innerHTML = '<p class="muted small" style="margin-top:0">Captures you have uploaded but not benchmarked yet. One leaves this list when you start its benchmark, or after ' + days + ' days.</p>' +
+      '<div class="table-wrap"><table><thead><tr><th>File</th><th class="num">Flows</th><th>Uploaded</th><th>State</th><th><span class="sr-only">Open</span></th></tr></thead><tbody>' +
+      up.map(function (x) {
+        var s = AN_STATE[x.status] || [x.status, ""], why = x.status === "waiting" && x.waiting ? anWaitShort(x.waiting) : x.status === "done" ? "choose models next" : "";
+        return '<tr><td class="mono small">' + esc(anName(x)) + '</td><td class="num">' + fmtNum(x.max_flows) + '</td><td class="small">' + esc(fmtDate(x.created_at)) +
+          '</td><td><span class="up-chip ' + s[1] + '">' + esc(s[0]) + '</span>' + (why ? ' <span class="small muted">' + esc(why) + '</span>' : "") +
+          '</td><td><a href="#/new/prep/' + enc(x.job_id) + '">Open</a></td></tr>';
+      }).join("") + '</tbody></table></div>';
+  });
+}
+
 // ---------- step 1 -> 2: the wizard's upload goes to the preparation service ----------
 // The file is compressed in the browser (gzip) before it is uploaded; preparation opens it. The
 // upload limit (one Storage file) applies to the compressed size, so a CSV several times larger fits.

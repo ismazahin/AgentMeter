@@ -716,6 +716,22 @@
   .pl-filters button { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--border-2); border-radius: 999px; background: var(--surface); color: var(--muted-2); cursor: pointer; }
   .pl-filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
   .pl-filters button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Models filter as a dropdown (multi-select). More specific than ".pl-filters button" so it is not styled as a chip. */
+  .pl-filters .pl-dd { align-items: center; }
+  .pl-dd-wrap { position: relative; display: inline-block; }
+  .pl-filters .pl-dd-btn { font: inherit; font-size: 13px; padding: 4px 32px 4px 12px; min-width: 130px; text-align: left; border: 1px solid var(--border-2); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; position: relative; }
+  .pl-dd-btn::after { content: ""; position: absolute; right: 13px; top: 50%; margin-top: -2px; border: 5px solid transparent; border-top-color: var(--muted-2); pointer-events: none; }
+  .pl-filters .pl-dd-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .pl-filters .pl-dd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pl-dd-menu { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 210px; max-height: 320px; overflow-y: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 34px rgb(0 0 0 / .18); display: flex; flex-direction: column; gap: 2px; }
+  .pl-filters .pl-dd-opt { display: flex; align-items: center; gap: 7px; width: 100%; font: inherit; font-size: 13px; text-align: left; padding: 6px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); cursor: pointer; }
+  .pl-filters .pl-dd-opt:hover { background: var(--surface-2); }
+  .pl-filters .pl-dd-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .pl-filters .pl-dd-opt[aria-pressed="true"] { background: none; color: var(--text); font-weight: 600; }
+  .pl-dd-opt .tick { width: 14px; flex: none; color: var(--accent); font-weight: 700; }
+  .pl-dd-opt[aria-pressed="false"] .tick { visibility: hidden; }
+  .pl-dd-opt .pl-ddm { display: inline-flex; align-items: center; gap: 6px; }
+  .pl-dd-sep { height: 1px; background: var(--border); margin: 4px 2px; }
   .pl-lede { font-size: 14px; color: var(--muted-2); margin: 0 0 10px; }
   table.pl-table td { vertical-align: middle; white-space: nowrap; }
   table.pl-table th, table.pl-table td { padding-left: 8px; padding-right: 8px; }
@@ -1631,8 +1647,8 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
   @media (hover: hover) { :root.side-collapsed .gs-btn:hover { background: var(--surface-2); } }
 }
 /* =====================================================================================
-   Top bar (2026-12-02, owner approved): light/dark, Settings (with Admin inside) and the account
-   menu (Account, Log out) sit top right. Below 1024px the bar sits in the header row. From 1024px it
+   Top bar (2026-12-02, owner approved): light/dark, and the account menu (Settings, Admin, Log out;
+   Account is a tab inside Settings) sit top right. Below 1024px the bar sits in the header row. From 1024px it
    is a fixed bar beside the sidebar, and the sidebar keeps navigation, How to use and the GPU status.
    Menus grow from their button's corner (150ms in, 100ms out), buttons press to 0.97.
    ===================================================================================== */
@@ -1691,6 +1707,25 @@ tr.first .rbar b, tr.best .rbar b { background: var(--cta) !important; }
 }
 body:has(#view-login:not([hidden])) .topbar, :root.boot-login .topbar { display: none; }
 body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
+/* Back button (in the top bar) + the collapse/expand handle on the sidebar's right edge. Wide screens only. */
+.nav-back, .side-handle { display: none; }
+.nav-back svg, .side-handle svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 1024px) {
+  .topbar .nav-back { display: inline-grid; place-items: center; width: 40px; height: 40px; border: 0; background: none; border-radius: 10px; color: var(--muted); cursor: pointer; transition: background-color .16s, color .16s; }
+  .topbar .nav-back svg { width: 16px; height: 16px; }
+  @media (hover: hover) { .topbar .nav-back:hover:not([disabled]) { background: var(--surface-2); color: var(--text); } }
+  .topbar .nav-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .topbar .nav-back[disabled] { opacity: .3; cursor: default; }
+  .side-handle { display: inline-grid; place-items: center; position: fixed; top: 50%; left: calc(var(--side) - 13px); transform: translateY(-50%);
+    width: 26px; height: 48px; z-index: 20; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--muted); cursor: pointer;
+    box-shadow: 0 2px 8px rgb(0 0 0 / .10); transition: left .18s ease, background-color .16s ease, color .16s ease; }
+  .side-handle svg { width: 16px; height: 16px; transition: transform .18s ease; }
+  :root.side-collapsed .side-handle svg { transform: rotate(180deg); }
+  @media (hover: hover) { .side-handle:hover { color: var(--text); background: var(--surface-2); } }
+  .side-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+@media (prefers-reduced-motion: reduce) { .side-handle, .side-handle svg { transition: none !important; } }
+body:has(#view-login:not([hidden])) .side-handle, :root.boot-login .side-handle { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .topbar .profile-menu { animation: none; }
   .topbar .iconbtn, .topbar .profile-btn { transition: background-color 120ms linear; }
@@ -1710,10 +1745,12 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
       <span class="nav-group" aria-hidden="true">Workspace</span>
       <a href="#/" data-nav="home" title="Home"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span class="nl">Home</span></a>
       <a href="#/new" data-nav="new" class="nav-primary" title="New benchmark"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="nl">New Benchmark</span></a>
+      <a href="#/captures" data-nav="captures" title="Captures"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4M3 17l9 4 9-4"/></svg><span class="nl">Captures</span></a>
       <a href="#/sessions" data-nav="sessions" title="Sessions"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span class="nl">Sessions</span></a>
       <a href="#/queue" data-nav="queue" class="nav-sub" title="Queue"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="nl">Queue</span><span class="nav-count" id="nav-queue-n" hidden></span></a>
       <a href="#/leaderboard" data-nav="leaderboard" title="Leaderboard"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11M12 20V4M18 20v-6"/></svg><span class="nl">Leaderboard</span></a>
       <a href="#/planner" data-nav="planner" title="Cost planner"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16l4-4 3 3 5-6"/><circle cx="18" cy="9" r="1.5"/></svg><span class="nl">Cost planner</span></a>
+      <a href="#/gpu" data-nav="gpu" title="GPU & Queue"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg><span class="nl">GPU &amp; Queue</span></a>
     </nav>
     <nav class="sidenav-account" id="side-account" aria-label="Help">
       <span class="nav-group" aria-hidden="true">Help</span>
@@ -1724,7 +1761,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
     </div>
     <!-- top bar (2026-12-02): from 1024px a fixed bar right of the sidebar, narrower in the header row -->
     <div class="topbar" id="topbar">
-  <button type="button" class="side-collapse" id="side-collapse" aria-controls="main-nav" aria-expanded="true" aria-label="Collapse the sidebar" title="Collapse the sidebar">
+  <button type="button" class="nav-back" id="nav-back" aria-label="No previous page" title="No previous page" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
       <span class="topbar-title" id="topbar-title" aria-hidden="true"></span>
@@ -1739,8 +1776,7 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
           </button>
           <div class="profile-menu" id="cp-menu" role="menu" hidden>
             <div class="who"><b id="cp-menu-name"></b><div class="small muted" id="cp-menu-role"></div></div>
-            <a href="#/settings/account" role="menuitem" data-nav="settings"><span>Account<span class="sub">Password, where you are logged in</span></span></a>
-            <a href="#/settings" role="menuitem" data-nav="settings" id="set-settings"><span>Settings<span class="sub">Notifications, ranking weights</span></span></a>
+            <a href="#/settings" role="menuitem" data-nav="settings" id="set-settings"><span>Settings<span class="sub">Account, notifications, ranking weights</span></span></a>
             <a href="#/admin" role="menuitem" data-nav="admin" id="nav-admin" hidden><span>Admin<span class="sub">Users, GPU, audit log</span></span><span class="menu-tag">admin</span></a>
             <hr>
             <button type="button" role="menuitem" id="cp-logout" class="menu-out">Log out</button>
@@ -1750,6 +1786,10 @@ body:has(#view-login:not([hidden])), :root.boot-login body { padding-top: 0; }
     </div>
   </div>
 </header>
+<!-- collapse/expand handle, on the sidebar's right edge (wide screens only) -->
+<button type="button" class="side-handle" id="side-collapse" aria-controls="main-nav" aria-expanded="true" aria-label="Collapse the sidebar" title="Collapse the sidebar">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+</button>
 
 <main class="wrap" id="main" tabindex="-1">
   <div id="gs" class="gs-back" hidden>
@@ -2442,6 +2482,10 @@ done</pre>
     <div id="qu-running"></div>
     <div id="qu-waiting"></div>
   </section>
+  <section id="view-captures" class="view" hidden aria-labelledby="h-captures">
+    <div class="page-head"><div><h1 id="h-captures">Captures</h1></div><a class="btn primary" href="#/new">New benchmark</a></div>
+    <div id="cap-list"></div>
+  </section>
   <section id="view-gpu" class="view" hidden aria-labelledby="h-gpu">
     <div class="page-head"><div><h1 id="h-gpu">GPU &amp; Queue</h1></div></div>
     <div id="gq-status"></div>
@@ -2659,7 +2703,7 @@ done</pre>
     <div class="actions"><button type="button" class="btn" id="name-dlg-cancel">Cancel</button><button type="submit" class="btn primary" value="ok" id="name-dlg-ok">Save name</button></div>
   </form>
 </dialog>
-<footer><div class="wrap">AgentMeter measures how efficiently LLMs run. It looks at speed, memory, tokens, cost and energy. The flows are only its workload, and it isn't a threat detector.</div></footer>
+<footer><div class="wrap">© 2026 AgentMeter</div></footer>
 
 <script src="report.js"></script>
 <script src="insights.js"></script>

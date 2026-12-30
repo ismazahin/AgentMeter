@@ -5,11 +5,10 @@
 // ---------- boot: config.json -> /health -> online | offline ----------
 function badge(h) {
   var b = $("svc-backend-badge");
-  if (!h) { b.className = "chip-gpu off"; b.textContent = "GPU offline, viewing only"; b.title = "No GPU server is connected. Pages show stored results, and new runs wait until it is back."; return; }
+  if (!h) { b.className = "chip-gpu off"; b.textContent = "GPU offline"; b.title = "No GPU server is connected. Pages show stored results, and new runs wait until it is back."; return; }
   if (h.provider === "real") {
-    var g = h.gpu || {};
     b.className = "chip-gpu real";
-    b.textContent = "Real GPU: " + (g.name || "unknown");
+    b.textContent = "GPU online";
   } else { b.className = "chip-gpu demo"; b.textContent = "Demo mode (no GPU)"; }
   b.title = (h.provider === "real" ? "Runs use real models on this GPU" + ((h.gpu || {}).vram_total_mb ? " (" + fmtNum(h.gpu.vram_total_mb / 1024) + " GB)" : "")
                                    : "DEMO (mock). Runs use a fixed heuristic, not a language model") +

@@ -373,7 +373,7 @@ document.addEventListener("focusin", function (ev) {
 function hoverTip(el) { openTip(el, el.getAttribute("data-hover")); if (TIP) { TIP._for = el; TIP._hover = true; } }
 
 // ---------- routing ----------
-var VIEWS = ["home", "planner", "new", "sessions", "queue", "session", "gpu", "leaderboard", "trends", "settings", "admin", "help", "login"];
+var VIEWS = ["home", "planner", "new", "captures", "sessions", "queue", "session", "gpu", "leaderboard", "trends", "settings", "admin", "help", "login"];
 function parseHash() {
   var h = location.hash.replace(/^#\/?/, ""), q = {}, qi = h.indexOf("?");
   if (qi >= 0) { new URLSearchParams(h.slice(qi + 1)).forEach(function (v, k) { q[k] = v; }); h = h.slice(0, qi); }
@@ -416,6 +416,34 @@ function show(view) {
   LAST_VIEW = view;
   document.documentElement.classList.remove("boot-login");      // the first-paint login screen (app.html <head>) has done its job
 }
+// in-app history for the top-bar Back button: the pages visited this session, so Back returns to the
+// previous one. Reset on login/logout so a fresh session starts clean (and Back never leaves the app).
+var NAV_HIST = { stack: [], cur: null, back: false };
+function trackNav() {
+  var h = location.hash || "#/";
+  if (NAV_HIST.back) { NAV_HIST.back = false; }                 // this route() is the Back action itself
+  else if (NAV_HIST.cur != null && NAV_HIST.cur !== h) {
+    NAV_HIST.stack.push(NAV_HIST.cur);
+    if (NAV_HIST.stack.length > 50) NAV_HIST.stack.shift();
+  }
+  NAV_HIST.cur = h;
+  syncBack();
+}
+function syncBack() {
+  var b = $("nav-back"); if (!b) return;
+  var has = NAV_HIST.stack.length > 0;
+  b.disabled = !has;
+  var lbl = has ? "Go back to the previous page" : "No previous page";
+  b.setAttribute("aria-label", lbl); b.title = has ? "Go back" : lbl;
+}
+function navBack() {
+  if (!NAV_HIST.stack.length) return;
+  var target = NAV_HIST.stack.pop();
+  if (target === (location.hash || "#/")) { syncBack(); return; }
+  NAV_HIST.back = true;
+  location.hash = target;
+}
+if ($("nav-back")) $("nav-back").addEventListener("click", navBack);
 function route() {
   pollToken++;                                    // stops every running poll loop
   closeTip();                                     // a popover never outlives its view
@@ -428,7 +456,7 @@ function route() {
   if (v === "analyse") { location.replace(p[1] ? "#/new/prep/" + enc(p[1]) : "#/new"); return; }
   if (v === "datasets" || ((v === "prepared" || v === "run") && p.length === 3)) { location.replace("#/new"); return; }
   if (v === "job" && p[1]) { legacyJob(p[1]); return; }
-  if (CP && !AUTH.user) { show("login"); showLogin(); return; }
+  if (CP && !AUTH.user) { NAV_HIST.stack = []; NAV_HIST.cur = null; syncBack(); show("login"); showLogin(); return; }
   if (v === "compare") {                         // Compare models was folded into By setup: open that session's setup
     LB.focus = r.q.a || String(r.q.sessions || "").split(",")[0] || null;
     if (LB.focus) { LBF.gpu = LBF.set = LBF.input = ""; }
@@ -436,10 +464,12 @@ function route() {
   }
   if (v === "profile") { location.replace(CP ? "#/settings/account" : "#/settings"); return; }   // Profile is Settings › Account now
   if (VIEWS.indexOf(v) < 0 || v === "login" || (v === "admin" && !isAdmin())) v = "home";
+  trackNav();
   show(v);
   if (v === "home") loadHome();
   else if (v === "planner") loadPlanner(r.q);
   else if (v === "new") routeWizard(p, r.q);
+  else if (v === "captures") loadCaptures();
   else if (v === "sessions") loadSessions();
   else if (v === "session" && p[1]) loadSession(p[1], p[2] ? p[2] + (p[3] ? "/" + p[3] : "") : rememberedTab());
   else if (v === "leaderboard") lbTab(r.q.tab === "overall" || r.q.tab === "setup" ? r.q.tab : LB.tab === "compare" ? "setup" : LB.tab);

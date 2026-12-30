@@ -18,6 +18,40 @@ function plChips(kind, label, opts, active, fmt) {
       return '<button type="button" data-pl-f="' + kind + '" data-pl-v="' + esc(String(v)) + '" aria-pressed="' + String(active.indexOf(v) >= 0) + '">' + esc(fmt ? fmt(v) : String(v)) + '</button>';
     }).join("") + '</div>';
 }
+// the Models filter as a multi-select dropdown (study and extra models, any that were measured). The menu
+// stays open while several are ticked; "All models" clears the filter. Extras keep their "extra" tag here.
+function plDDLabel(active) { return !active.length ? "All models" : active.length === 1 ? nick(active[0]) : active.length + " models"; }
+function plModelDropdown(opts, active) {
+  if (!opts || opts.length < 2) return "";
+  var menu = '<button type="button" class="pl-dd-opt pl-dd-all" data-pl-dd-all aria-pressed="' + String(!active.length) + '"><span class="tick" aria-hidden="true">\u2713</span>All models</button><div class="pl-dd-sep" aria-hidden="true"></div>' +
+    opts.map(function (m) {
+      return '<button type="button" class="pl-dd-opt" data-pl-mv="' + esc(m) + '" aria-pressed="' + String(active.indexOf(m) >= 0) + '"><span class="tick" aria-hidden="true">\u2713</span><span class="pl-ddm">' + mdot(m) + esc(nick(m)) + extraTag(m) + '</span></button>';
+    }).join("");
+  return '<div class="pl-fgroup pl-dd" id="pl-model-dd"><span class="pl-flabel">Models</span>' +
+    '<div class="pl-dd-wrap"><button type="button" class="pl-dd-btn' + (active.length ? " on" : "") + '" data-pl-dd-toggle aria-haspopup="true" aria-expanded="false"><span class="pl-dd-lab">' + esc(plDDLabel(active)) + '</span></button>' +
+    '<div class="pl-dd-menu" role="group" aria-label="Filter the models shown" hidden>' + menu + '</div></div></div>';
+}
+// update an open dropdown in place (so the menu does not close while the table re-renders under it)
+function plDDRefresh() {
+  var dd = $("pl-model-dd"); if (!dd) return;
+  var all = PLAN.fModel, allBtn = dd.querySelector("[data-pl-dd-all]");
+  if (allBtn) allBtn.setAttribute("aria-pressed", String(!all.length));
+  dd.querySelectorAll("[data-pl-mv]").forEach(function (b) { b.setAttribute("aria-pressed", String(all.indexOf(b.getAttribute("data-pl-mv")) >= 0)); });
+  var btn = dd.querySelector("[data-pl-dd-toggle]"), lab = dd.querySelector(".pl-dd-lab");
+  if (btn) btn.classList.toggle("on", !!all.length);
+  if (lab) lab.textContent = plDDLabel(all);
+}
+function plDDToggle(btn, force) {
+  var menu = btn.nextElementSibling, want = force == null ? btn.getAttribute("aria-expanded") !== "true" : !!force;
+  if (menu) menu.hidden = !want;
+  btn.setAttribute("aria-expanded", String(want));
+}
+function plDDClose(focus) {
+  var dd = $("pl-model-dd"); if (!dd) return;
+  var btn = dd.querySelector("[data-pl-dd-toggle]");
+  if (!btn || btn.getAttribute("aria-expanded") !== "true") return;
+  plDDToggle(btn, false); if (focus) btn.focus();
+}
 function plFlows() { return Math.max(0, parseInt(String($("pl-flows").value || "0").replace(/[^\d]/g, ""), 10) || 0); }
 function loadPlanner(q) {
   if (q && q.flows) $("pl-flows").value = q.flows;
@@ -56,14 +90,14 @@ function plPicks() {
   $("pl-picks").innerHTML = PL_PICKS.map(function (v) { return '<button type="button" data-pl-n="' + v + '" aria-pressed="' + String(n === v) + '">' + fmtNum(v) + '</button>'; }).join("") +
     (PLAN.alerts != null ? '<button type="button" class="from" data-pl-n="' + PLAN.alerts + '" aria-pressed="' + String(n === PLAN.alerts) + '">Use my last upload: ' + fmtNum(PLAN.alerts) + '</button>' : "");
 }
-function renderPlanner() {
+function renderPlanner(keepDD) {
   if (!PLAN.sessions) return;
   var n = plFlows(), gpu = $("pl-gpu").value || null;
   plPicks();
   var grp = PLAN.groups.filter(function (g) { return g.id === $("pl-from").value; })[0];
   $("pl-price-field").hidden = !grp;
   $("pl-gpu-field").hidden = !!grp || $("pl-gpu").options.length < 2;
-  if (grp) { $("pl-set-field").hidden = true; planGroup(grp, n); return; }
+  if (grp) { $("pl-set-field").hidden = true; planGroup(grp, n, keepDD); return; }
   // models are only compared on the same alerts: one data set at a time
   var sets = INSIGHTS.plannerSets(PLAN.sessions, gpu), ss = $("pl-set"), was = ss.value;
   ss.innerHTML = sets.map(function (g) {
@@ -74,8 +108,8 @@ function renderPlanner() {
   // model filter (standard runs are fixed at 4-bit, 4 agents, so size and agents are not filtered here)
   var avail = INSIGHTS.measuredModels(PLAN.sessions, gpu, set).map(function (m) { return m.model; });
   PLAN.fModel = plKeep(PLAN.fModel, avail);
-  var fh = plChips("model", "Models", avail, PLAN.fModel, nick);
-  $("pl-filters").innerHTML = fh; $("pl-filters").hidden = !fh;
+  if (keepDD === true) { plDDRefresh(); }
+  else { var fh = plModelDropdown(avail, PLAN.fModel); $("pl-filters").innerHTML = fh; $("pl-filters").hidden = !fh; }
   var rows = INSIGHTS.projectCost(PLAN.sessions, { flows: n, gpu: gpu, set: set, models: PLAN.fModel });
   if (!rows.length) {
     $("pl-body").innerHTML = '<p class="muted" id="pl-none" style="margin:0">No model has been benchmarked on a GPU yet, so there is nothing to plan from. ' +
@@ -112,7 +146,7 @@ function renderPlanner() {
   addExports($("pl-body").parentNode.parentNode);
 }
 // one Size & agents group: a row per model and setup, all measured on the same alerts, at one price per hour
-function planGroup(g, n) {
+function planGroup(g, n, keepDD) {
   var pin = $("pl-price");
   if (pin.getAttribute("data-g") !== g.id) { pin.setAttribute("data-g", g.id); pin.value = g.price_per_hour == null ? "" : fmtNum(g.price_per_hour, 2).replace(/,/g, ""); }
   var price = pin.value === "" ? null : Math.max(0, +pin.value);
@@ -122,10 +156,13 @@ function planGroup(g, n) {
   avS.sort(function (a, b) { return ["4bit", "8bit", "16bit"].indexOf(a) - ["4bit", "8bit", "16bit"].indexOf(b); });
   avA.sort(function (a, b) { return a - b; });
   PLAN.fModel = plKeep(PLAN.fModel, avM); PLAN.fSize = plKeep(PLAN.fSize, avS); PLAN.fAgent = plKeep(PLAN.fAgent, avA);
-  var fh = plChips("model", "Models", avM, PLAN.fModel, nick) +
-    plChips("size", "Size", avS, PLAN.fSize, function (p) { return LB_SIZE[p] || p; }) +
-    plChips("agent", "Agents", avA, PLAN.fAgent, function (a) { return a + (a === 1 ? " agent" : " agents"); });
-  $("pl-filters").innerHTML = fh; $("pl-filters").hidden = !fh;
+  if (keepDD === true) { plDDRefresh(); }
+  else {
+    var fh = plModelDropdown(avM, PLAN.fModel) +
+      plChips("size", "Size", avS, PLAN.fSize, function (p) { return LB_SIZE[p] || p; }) +
+      plChips("agent", "Agents", avA, PLAN.fAgent, function (a) { return a + (a === 1 ? " agent" : " agents"); });
+    $("pl-filters").innerHTML = fh; $("pl-filters").hidden = !fh;
+  }
   var match = function (c) {
     return (!PLAN.fModel.length || PLAN.fModel.indexOf(c.model) >= 0) &&
       (!PLAN.fSize.length || PLAN.fSize.indexOf(c.precision) >= 0) &&
@@ -187,7 +224,13 @@ $("pl-from").addEventListener("change", renderPlanner);
 $("pl-set").addEventListener("change", renderPlanner);
 $("pl-price").addEventListener("input", renderPlanner);
 $("pl-filters").addEventListener("click", function (ev) {
-  var b = ev.target.closest && ev.target.closest("[data-pl-f]");
+  var cl = function (s) { return ev.target.closest && ev.target.closest(s); };
+  var tg = cl("[data-pl-dd-toggle]");                       // open/close the Models dropdown
+  if (tg) { plDDToggle(tg); return; }
+  if (cl("[data-pl-dd-all]")) { PLAN.fModel = []; renderPlanner(true); return; }   // "All models" clears it
+  var mv = cl("[data-pl-mv]");                               // toggle one model, menu stays open
+  if (mv) { var m = mv.getAttribute("data-pl-mv"), j = PLAN.fModel.indexOf(m); if (j >= 0) PLAN.fModel.splice(j, 1); else PLAN.fModel.push(m); renderPlanner(true); return; }
+  var b = cl("[data-pl-f]");                                 // size / agents chips
   if (!b) return;
   var kind = b.getAttribute("data-pl-f"), v = b.getAttribute("data-pl-v");
   var key = kind === "model" ? "fModel" : kind === "size" ? "fSize" : "fAgent";
@@ -195,6 +238,9 @@ $("pl-filters").addEventListener("click", function (ev) {
   else { var val = kind === "agent" ? +v : v, i = PLAN[key].indexOf(val); if (i >= 0) PLAN[key].splice(i, 1); else PLAN[key].push(val); }
   renderPlanner();
 });
+// close the Models dropdown on an outside click or Escape
+document.addEventListener("click", function (ev) { var dd = $("pl-model-dd"); if (dd && !dd.contains(ev.target)) plDDClose(false); });
+document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") plDDClose(true); });
 $("pl-form").addEventListener("submit", function (ev) { ev.preventDefault(); renderPlanner(); });
 $("pl-form").addEventListener("click", function (ev) {
   var b = ev.target.closest && ev.target.closest("[data-pl-n]");

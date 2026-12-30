@@ -62,12 +62,12 @@ function anWaitShort(w) {
 function capDelete(id, nm, btn) {
   confirmAction({ title: "Delete this capture?", body: "\u201c" + nm + "\u201d is removed and its uploaded file is deleted. This cannot be undone.", ok: "Delete", cancel: "Keep it", danger: true }).then(function (yes) {
     if (!yes) return;
-    if (btn) btn.disabled = true;
+    if (btn) { btn.disabled = true; btn.textContent = "Deleting…"; }
     if ($("cap-error")) $("cap-error").hidden = true;
-    cpFetch("/api/prep/jobs/" + enc(id) + "/cancel", { method: "POST" }).then(function (r) {
-      if (!r.ok) { if (btn) btn.disabled = false; if ($("cap-error")) showError($("cap-error"), r.data); return; }
+    cpFetch("/api/prep/jobs/" + enc(id), { method: "DELETE" }).then(function (r) {
+      if (!r.ok) { if (btn) { btn.disabled = false; btn.textContent = "Delete"; } if ($("cap-error")) showError($("cap-error"), r.data); return; }
       loadCaptures();
-    }, function () { if (btn) btn.disabled = false; if ($("cap-error")) showError($("cap-error"), { error: "Could not reach the server. Please try again." }); });
+    }, function () { if (btn) { btn.disabled = false; btn.textContent = "Delete"; } if ($("cap-error")) showError($("cap-error"), { error: "Could not reach the server. Please try again." }); });
   });
 }
 function loadCaptures() {
@@ -95,7 +95,7 @@ function loadCaptures() {
         var s = AN_STATE[x.status] || [x.status, ""], why = x.status === "waiting" && x.waiting ? anWaitShort(x.waiting) : x.status === "done" ? "choose models next" : "";
         return '<tr><td class="mono small">' + esc(anName(x)) + '</td><td class="num">' + fmtNum(x.max_flows) + '</td><td class="small">' + esc(fmtDate(x.created_at)) +
           '</td><td><span class="up-chip ' + s[1] + '">' + esc(s[0]) + '</span>' + (why ? ' <span class="small muted">' + esc(why) + '</span>' : "") +
-          '</td><td class="cap-acts"><a href="#/new/prep/' + enc(x.job_id) + '">Open</a><button type="button" class="cap-del" data-del="' + esc(x.job_id) + '" data-name="' + esc(anName(x)) + '">Delete</button></td></tr>';
+          '</td><td class="cap-acts"><a class="btn" href="#/new/prep/' + enc(x.job_id) + '">Open</a><button type="button" class="btn danger" data-del="' + esc(x.job_id) + '" data-name="' + esc(anName(x)) + '">Delete</button></td></tr>';
       }).join("") + '</tbody></table></div>';
   });
 }

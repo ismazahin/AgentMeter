@@ -7,7 +7,7 @@ import { getBackend, heartbeat, register } from "./backend.ts";
 import { authorize } from "./runs.ts";
 import { backendGetFile, backendGetResults, backendListSessions, backendSetIdentity, compareCandidatesRoute, compareMergedRoute, compareRoute, constraintsRoute, deleteSession, getFile, getResults, getSession, jobCreated, jobStatus, commitUpload, leaderboardRoute, listSessions, patchSession, putFile, putResults, putSummary, uploadUrl } from "./sessions.ts";
 import { telegramLinkCheck, telegramLinkStart, telegramTest } from "./notify.ts";
-import { cancelPrepJob, createCaptureJob, createPrepJob, getPrepFile, getPrepJob, listAnalyses, listMyPrep, prepClaim, prepEvents, prepPending, prepRegister, startCaptureJob, startPrepJob } from "./prep.ts";
+import { cancelPrepJob, createCaptureJob, createPrepJob, deletePrepJob, getPrepFile, getPrepJob, listAnalyses, listMyPrep, prepClaim, prepEvents, prepPending, prepRegister, startCaptureJob, startPrepJob } from "./prep.ts";
 import { getLimits, getSettings, putLimits, putSettings } from "./settings.ts";
 import { backendModelState, backendModelVerified, getAdminModels, putAdminModels } from "./models.ts";
 import { type Env, corsHeaders, fail, json } from "./util.ts";
@@ -64,6 +64,7 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/prep\/claim$/, prepClaim],
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/cancel$/, cancelPrepJob],
   ["GET", /^\/api\/prep\/jobs\/([0-9a-f]{32})$/, getPrepJob],
+  ["DELETE", /^\/api\/prep\/jobs\/([0-9a-f]{32})$/, deletePrepJob],
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/start$/, startPrepJob],
   ["GET", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/files\/(manifest\.json|features\.csv|labels\.csv|ids_scores\.csv|ids_pool\.json|ids_flows_identity\.csv|http_details\.csv|suricata_alerts\.csv|lab_manifest\.json)$/, getPrepFile],
   ["POST", /^\/api\/prep\/jobs\/([0-9a-f]{32})\/events$/, prepEvents],

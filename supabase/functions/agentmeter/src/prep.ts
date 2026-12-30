@@ -462,6 +462,21 @@ export async function cancelPrepJob(req: Request, env: Env, id: string): Promise
   return json({ ok: true, status: "cancelled" });
 }
 
+/** DELETE /api/prep/jobs/:id — the owner removes a capture in any state except while it is actively
+ *  preparing: an upload/wait is cancelled, a prepared or failed one has its files and row removed.
+ *  These are captures not yet benchmarked (no session references them). */
+export async function deletePrepJob(req: Request, env: Env, id: string): Promise<Response> {
+  const a = await requireUser(req, env);
+  const r = await load(env, id);
+  if (r.owner_id !== a.user.id) fail(404, "not_found", "no such capture");
+  if (r.status === "running") fail(409, "preparing", "It is being prepared right now, so it can't be removed yet. Try again when it finishes.");
+  const keys = sourceKeys(r);
+  if (r.files_json) { try { for (const f of JSON.parse(r.files_json) as string[]) keys.push(outKey(id, f)); } catch { /* ignore a bad files_json */ } }
+  if (keys.length) await env.STORE.delete(keys).catch(() => {});
+  await env.DB.prepare("DELETE FROM prep_jobs WHERE id=? AND owner_id=?").bind(id, a.user.id).run();
+  return json({ ok: true, deleted: true });
+}
+
 /** GET /api/prep/jobs/:id — the job, its progress log, why it waits and, when done, its files. */
 export async function getPrepJob(req: Request, env: Env, id: string): Promise<Response> {
   await mine(req, env, id);

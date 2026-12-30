@@ -982,10 +982,10 @@
   .up-chip.prep { color: var(--accent-text); border-color: var(--accent); }
   .up-chip.ready { color: var(--success); border-color: var(--success); }
   .up-chip.bad { color: var(--danger); border-color: var(--danger); }
-  .cap-acts { white-space: nowrap; }
-  .cap-del { border: 0; background: none; color: var(--danger); font: inherit; font-weight: 600; cursor: pointer; padding: 0; margin-left: 16px; }
-  .cap-del:hover { text-decoration: underline; }
-  .cap-del:disabled { opacity: .5; cursor: default; text-decoration: none; }
+  .cap-acts { white-space: nowrap; text-align: right; }
+  .cap-acts .btn { min-height: 34px; padding: 0 14px; }
+  .cap-acts .btn + .btn { margin-left: 8px; }
+  .cap-acts .btn.danger:disabled { opacity: .5; cursor: default; }
   .wait-h { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 2px; }
   .wait-h h2 { margin: 0; overflow-wrap: anywhere; }
   .wait-line { font-size: 18px; margin: 18px 0 6px; }

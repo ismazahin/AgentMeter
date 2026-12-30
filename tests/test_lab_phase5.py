@@ -67,6 +67,13 @@ def test_lab_config_loads_with_the_six_classes_and_tables():
     assert triage_table(d)["Benign"] == "Dismiss" and triage_table(d)["Port Scan"] == "Investigate"
 
 
+def test_lab_triage_follows_the_suricata_priority():
+    """The lab policy is not our own choice: High -> Escalate, Medium -> Investigate, Low -> Dismiss."""
+    d = load_config(LAB_CFG).data
+    action = {"High": "Escalate", "Medium": "Investigate", "Low": "Dismiss"}
+    assert triage_table(d) == {c: action[severity_of(c, severity_table(d))["level"]] for c in LAB_CLASSES}
+
+
 def test_study_config_is_untouched():
     c = load_config("configs/run_full_l4.yaml")
     assert "Port Scanning" in c.get("classes") and c.get("class_scheme") is None

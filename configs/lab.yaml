@@ -89,12 +89,16 @@ mitre:
 
 # Triage policy: what an analyst does with each predicted class (Escalate / Investigate /
 # Dismiss). The model never chooses it; it is looked up like the MITRE technique.
+# It follows the severity below, which is Suricata's default priority for the class's classtype:
+# High -> Escalate, Medium -> Investigate, Low -> Dismiss. Adopted 2026-12-31, after the
+# 27 December benchmarks: sessions stored before then keep the policy they ran under
+# (HTTP Flood and Slow DoS were Escalate).
 triage:
   Benign: Dismiss
   Port Scan: Investigate
   Brute Force: Escalate
-  HTTP Flood: Escalate
-  Slow DoS: Escalate
+  HTTP Flood: Investigate
+  Slow DoS: Investigate
   Web Attack: Escalate
 
 # Severity: each class -> a Snort/Suricata classtype; its default priority in

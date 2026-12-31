@@ -222,7 +222,7 @@ service:
   # bursts (a port scan or an HTTP flood lasts seconds), dropping those classes.
   max_pcap_packets: 1000000
   pcap_windows: 10
-  max_pcap_flows: 20000       # PCAP candidate pool: seeded random subsample above this
+  max_pcap_flows: 40000       # PCAP candidate pool: seeded random subsample above this (the largest lab capture has 37,776 flows)
   max_csv_rows: 500000        # CSV candidate pool: stratified sample across the whole file
   # Benchmark sessions a client may start per hour, and how many may wait in the queue.
   # A wizard session (data preparation + its benchmark) counts as ONE. Env overrides:

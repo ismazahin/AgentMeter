@@ -50,10 +50,10 @@ tcpdump -i ens37 -s 0 -w capture.pcap
 Leave `tcpdump` running in that terminal for the whole session.
 
 > The victim's Suricata is tuned for a usable IDS baseline: `HOME_NET` is the victim only
-> (so the attacker counts as external and the ET rules fire), plus one local rule that flags
-> port scans. This is baked into [`scripts/lab_setup_victim.sh`](../scripts/lab_setup_victim.sh)
-> and the `lab ready` snapshot. It catches Port Scan, Brute Force and Web Attack well, HTTP
-> Flood weakly, and misses Slow DoS, so a zero-alert eve.json for a Slow DoS run is expected.
+> (so the attacker counts as external and the ET rules fire). Only the published Emerging
+> Threats Open rules are used, with no custom rule. This is baked into [`scripts/lab_setup_victim.sh`](../scripts/lab_setup_victim.sh)
+> (a `lab ready` snapshot made before 2026-12-31 still has the old custom rule: run the script again). It catches Brute Force and Web Attack, HTTP Flood weakly, and
+> misses Slow DoS and most port scans (the Random Forest catches those), so a zero-alert eve.json for a Slow DoS run is expected.
 > Each session's eve.json is built by an offline Suricata pass over the capture (step 7), not
 > from this live log. Under a flood the live capture drops packets and fills with stream
 > anomalies that no setting removes, while an offline pass over the full tcpdump capture is
